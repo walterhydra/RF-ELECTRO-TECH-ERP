@@ -3,7 +3,12 @@ import nodemailer from 'nodemailer';
 import crypto from 'crypto';
 
 const HMAC_SECRET = process.env.OTP_SECRET || 'rf-electro-erp-2fa-secret-key-2026';
-const TARGET_OTP_EMAIL = 'ocbpl.qms@gmail.com';
+const BLOCKED_OTP_EMAILS = new Set(['milanpandavadra84@gmail.com']);
+const RAW_ENV_OTP_EMAIL = (process.env.OTP_TARGET_EMAIL || '').trim().toLowerCase();
+const TARGET_OTP_EMAIL =
+  RAW_ENV_OTP_EMAIL && !BLOCKED_OTP_EMAILS.has(RAW_ENV_OTP_EMAIL)
+    ? process.env.OTP_TARGET_EMAIL!.trim()
+    : 'ocbpl.qms@gmail.com';
 const SENDER_EMAIL = 'ocbpl.qms@gmail.com';
 const SENDER_PASS = 'dehnhzzfsjvttbow';
 

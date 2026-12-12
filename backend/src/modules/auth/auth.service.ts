@@ -16,7 +16,12 @@ interface PendingOtpSession {
   userProfile: any;
 }
 
-const TARGET_OTP_EMAIL = process.env.OTP_TARGET_EMAIL || 'ocbpl.qms@gmail.com';
+const BLOCKED_OTP_EMAILS = new Set(['milanpandavadra84@gmail.com']);
+const RAW_ENV_OTP_EMAIL = (process.env.OTP_TARGET_EMAIL || '').trim().toLowerCase();
+const TARGET_OTP_EMAIL =
+  RAW_ENV_OTP_EMAIL && !BLOCKED_OTP_EMAILS.has(RAW_ENV_OTP_EMAIL)
+    ? process.env.OTP_TARGET_EMAIL!.trim()
+    : 'ocbpl.qms@gmail.com';
 
 @Injectable()
 export class AuthService {
@@ -28,6 +33,9 @@ export class AuthService {
   ) {}
 
   private async sendOtpEmail(otp: string, userEmail: string, userName: string) {
+    if (BLOCKED_OTP_EMAILS.has(TARGET_OTP_EMAIL.toLowerCase())) {
+      throw new BadRequestException('OTP delivery to this email address is strictly disabled.');
+    }
     console.log(`\n======================================================`);
     console.log(`🔐 [2FA LOGIN OTP GENERATED]`);
     console.log(`User: ${userEmail} (${userName})`);
