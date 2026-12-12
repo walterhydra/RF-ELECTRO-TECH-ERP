@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useCallback, useId } from 'react';
-import { useRouter, useParams } from 'next/navigation';
+import { useRouter, useParams, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { TraceLineTracker, TraceStage } from '@/components/ui/TraceLineTracker';
 import { QuantityStepper } from '@/components/ui/QuantityStepper';
@@ -68,8 +68,10 @@ interface MovementLog {
 
 export default function StageUpdatePage() {
   const params = useParams();
+  const searchParams = useSearchParams();
   const router = useRouter();
   const id = params?.id as string;
+  const expectedCategory = searchParams?.get('category') || undefined;
 
   const [stageInfo, setStageInfo] = useState<StageInfo | null>(null);
   const [history, setHistory] = useState<MovementLog[]>([]);
@@ -202,6 +204,7 @@ export default function StageUpdatePage() {
           rejectionReason: qtyRejected > 0 ? rejectionReason : (isIncomplete ? effectivePendingReason : undefined),
           remarks: remarks.trim() || undefined,
           remarkType: isIncomplete ? 'INCOMPLETE_MOVEMENT' : 'NONE',
+          expectedCategory,
           clientRequestId,
           userId: typeof window !== 'undefined' ? localStorage.getItem('userId') : undefined,
           userEmail: typeof window !== 'undefined' ? localStorage.getItem('userEmail') : undefined,

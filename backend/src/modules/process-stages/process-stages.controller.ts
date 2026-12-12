@@ -36,8 +36,8 @@ export class ProcessStagesController {
 
   @Get('flows')
   @ApiOperation({ summary: 'List all process flow masters' })
-  async findAllFlows() {
-    return this.processStagesService.findAllFlows();
+  async findAllFlows(@Query('category') category?: string) {
+    return this.processStagesService.findAllFlows(category);
   }
 
   @Get('flows/:id')

@@ -35,6 +35,13 @@ import {
 import { Portal } from '@/components/ui/Portal';
 import { getApiBaseUrl, fetchApi } from '@/lib/utils';
 import { LiveCameraScannerModal, parseScannedJobCode } from '@/components/scanner/LiveCameraScannerModal';
+import {
+  CATEGORY_MISMATCH_ERROR,
+  getCardCategory,
+  getFlowStagesForJob,
+  JOB_CATEGORY_META,
+  JobCategory,
+} from '@/lib/job-category';
 
 // Process Flow PF-01 19 Predefined Stages (Matching Database ProcessStage Master)
 const PF01_STAGES = [
@@ -64,6 +71,10 @@ const PF01_STAGES = [
 interface JobCard {
   id: string;
   jobCardNo: string;
+  category?: JobCategory;
+  flowStages?: string[];
+  jobFlowSelection?: string;
+  processFlowMaster?: any;
   customerPartNo: string;
   rfePartCode: string;
   customerCode: string;
@@ -162,6 +173,7 @@ export default function JobMovementUpdatePage() {
   const [selectedJob, setSelectedJob] = useState<JobCard | null>(null);
   const [userRole, setUserRole] = useState<'MASTER' | 'SUPER_USER' | 'NORMAL'>('MASTER');
   const [assignedStage, setAssignedStage] = useState<string>('ALL');
+  const [activeCategory, setActiveCategory] = useState<JobCategory>('D');
   const [toast, setToast] = useState<string | null>(null);
 
   // Load stored job cards and user role/stage from localStorage
@@ -223,20 +235,29 @@ export default function JobMovementUpdatePage() {
           const mapped: JobCard[] = data.flatMap((j: any) => {
             const masterPcbQty = j.totalPcbQty || j.custPnlQty || (j.prodPnlQty ? j.prodPnlQty * 4 : 160);
             const masterAreaSqm = j.custPnlAreaSqm || j.prodPnlAreaSqm || 45;
+            const cardCat = getCardCategory(j);
+            const flowStages = getFlowStagesForJob(j);
 
             if (j.subJobCards && j.subJobCards.length > 0) {
               const mappedSubs: JobCard[] = j.subJobCards.map((sub: any) => {
                 const subPcbQty = sub.totalPcbQty || sub.qty || masterPcbQty;
                 const subAreaSqm = sub.custPnlAreaSqm || sub.prodPnlAreaSqm || masterAreaSqm;
-                const rawStage = sub.currentStage?.name || j.currentStageName || PF01_STAGES[0];
-                let stageIdx = sub.currentStage?.defaultOrder
-                  ? Math.min(Math.max(0, sub.currentStage.defaultOrder - 1), 19)
+                const rawStage = sub.currentStage?.name || j.currentStageName || flowStages[0] || PF01_STAGES[0];
+                const flowMatchIdx = flowStages.findIndex((s) => s.toLowerCase() === rawStage.toLowerCase());
+                let stageIdx = flowMatchIdx >= 0
+                  ? flowMatchIdx
+                  : sub.currentStage?.defaultOrder
+                  ? Math.min(Math.max(0, sub.currentStage.defaultOrder - 1), Math.max(0, flowStages.length - 1))
                   : PF01_STAGES.findIndex((s) => s.toLowerCase() === rawStage.toLowerCase());
                 if (stageIdx < 0) stageIdx = 0;
 
                 return {
                   id: sub.id,
                   jobCardNo: sub.subJobCardNo || j.jobCardNo,
+                  category: cardCat,
+                  flowStages,
+                  jobFlowSelection: j.processFlowMaster?.name || JOB_CATEGORY_META[cardCat].defaultFlow,
+                  processFlowMaster: j.processFlowMaster,
                   customerPartNo: j.customerPartNo || j.product?.code || '—',
                   rfePartCode: j.rfePartCode || j.product?.specCardNo || '—',
                   customerCode: j.customerCode || j.customerPO?.customer?.code || '—',
@@ -248,7 +269,7 @@ export default function JobMovementUpdatePage() {
                   prodPnlAreaSqm: subAreaSqm,
                   custPnlAreaSqm: subAreaSqm,
                   currentStageIndex: stageIdx,
-                  currentStageName: PF01_STAGES[stageIdx] || rawStage,
+                  currentStageName: flowStages[stageIdx] || rawStage,
                   status: (sub.status === 'CREATED' || sub.status === 'PENDING_LAUNCH' || sub.status === 'NOT_LAUNCHED' || j.status === 'CREATED' || j.status === 'NOT_LAUNCHED') ? 'UNLAUNCHED' : sub.status,
                   createdAt: j.createdAt,
                 };
@@ -278,13 +299,18 @@ export default function JobMovementUpdatePage() {
               return Array.from(stageMap.values());
             }
 
-            const rawStage = j.currentStageName || j.currentStage?.name || PF01_STAGES[0];
-            let stageIdx = PF01_STAGES.findIndex((s) => s.toLowerCase() === rawStage.toLowerCase());
+            const rawStage = j.currentStageName || j.currentStage?.name || flowStages[0] || PF01_STAGES[0];
+            const flowMatchIdx = flowStages.findIndex((s) => s.toLowerCase() === rawStage.toLowerCase());
+            let stageIdx = flowMatchIdx >= 0 ? flowMatchIdx : PF01_STAGES.findIndex((s) => s.toLowerCase() === rawStage.toLowerCase());
             if (stageIdx < 0) stageIdx = 0;
 
             return [{
               id: j.id,
               jobCardNo: j.jobCardNo,
+              category: cardCat,
+              flowStages,
+              jobFlowSelection: j.processFlowMaster?.name || JOB_CATEGORY_META[cardCat].defaultFlow,
+              processFlowMaster: j.processFlowMaster,
               customerPartNo: j.customerPartNo || j.product?.code || '—',
               rfePartCode: j.rfePartCode || j.product?.specCardNo || '—',
               customerCode: j.customerCode || j.customerPO?.customer?.code || '—',
@@ -296,7 +322,7 @@ export default function JobMovementUpdatePage() {
               prodPnlAreaSqm: masterAreaSqm,
               custPnlAreaSqm: masterAreaSqm,
               currentStageIndex: stageIdx,
-              currentStageName: PF01_STAGES[stageIdx] || rawStage,
+              currentStageName: flowStages[stageIdx] || rawStage,
               status: (j.status === 'CREATED' || j.status === 'PENDING_LAUNCH' || j.status === 'NOT_LAUNCHED') ? 'UNLAUNCHED' : j.status,
               createdAt: j.createdAt,
             }];
@@ -414,6 +440,10 @@ export default function JobMovementUpdatePage() {
   const handleAdvanceStage = (jobId: string) => {
     const targetJob = jobs.find((j) => j.id === jobId);
     if (targetJob) {
+      if (getCardCategory(targetJob) !== activeCategory) {
+        showToastMsg(CATEGORY_MISMATCH_ERROR);
+        return;
+      }
       const isUnlaunched = targetJob.status === 'UNLAUNCHED' || (targetJob.status as string) === 'CREATED' || (targetJob.status as string) === 'PENDING_LAUNCH';
       if (isUnlaunched) {
         showToastMsg('This Job Card is UNLAUNCHED. Please release/launch it into Stage 1 Production before moving stages.');
@@ -425,6 +455,10 @@ export default function JobMovementUpdatePage() {
 
   const handleFullJobMovement = () => {
     if (!selectedJob) return;
+    if (getCardCategory(selectedJob) !== activeCategory) {
+      showToastMsg(CATEGORY_MISMATCH_ERROR);
+      return;
+    }
     const isUnlaunched = selectedJob.status === 'UNLAUNCHED' || (selectedJob.status as string) === 'CREATED' || (selectedJob.status as string) === 'PENDING_LAUNCH';
     if (isUnlaunched) {
       showToastMsg('Action Rejected: Unlaunched Job Card cannot be moved to next stage. Release/Launch it first!');
@@ -447,9 +481,10 @@ export default function JobMovementUpdatePage() {
     const nextStageSqm = Number((forwardedPcbQty * sqmPerPcb).toFixed(2));
     const effectiveReason = rejectionReasonInput || remarksText || (actualRejected > 0 ? `${actualRejected} PCB(s) rejected at ${selectedJob.currentStageName}` : 'Stage Movement');
 
-    const currentIndex = PF01_STAGES.indexOf(selectedJob.currentStageName);
+    const jobFlowStages = getFlowStagesForJob(selectedJob);
+    const currentIndex = selectedJob.currentStageIndex >= 0 ? selectedJob.currentStageIndex : jobFlowStages.indexOf(selectedJob.currentStageName);
     const nextIndex = currentIndex + 1;
-    const nextStageName = PF01_STAGES[nextIndex] || '20. PACKING';
+    const nextStageName = jobFlowStages[nextIndex] || jobFlowStages[jobFlowStages.length - 1] || '20. PACKING';
 
     // 1. INSTANT OPTIMISTIC UI & IN-FLIGHT TRACKING (0ms)
     inFlightMovements.current.set(jobId, { stageIdx: nextIndex, stageName: nextStageName, timestamp: Date.now() });
@@ -490,7 +525,7 @@ export default function JobMovementUpdatePage() {
                 prodPnlAreaSqm: nextStageSqm,
                 custPnlAreaSqm: nextStageSqm,
                 rejectedPcbQty: (j.rejectedPcbQty || 0) + actualRejected,
-                status: nextIndex >= PF01_STAGES.length ? 'COMPLETED' : 'IN_PROGRESS',
+                status: nextIndex >= jobFlowStages.length ? 'COMPLETED' : 'IN_PROGRESS',
               }
             : j
         );
@@ -520,6 +555,7 @@ export default function JobMovementUpdatePage() {
         let res = await fetchApi(`/job-cards/${targetEndpoint}/move-stage`, {
           method: 'POST',
           body: JSON.stringify({
+            expectedCategory: activeCategory,
             cardId: jobId && !jobId.startsWith('jc-part-') ? jobId : undefined,
             jobCardNo: jobCardNo,
             subJobCardNo: (selectedJob as any).subJobCardNo || jobCardNo,
@@ -558,6 +594,10 @@ export default function JobMovementUpdatePage() {
   const handleJobDispatch = (jobId: string) => {
     const targetJob = jobs.find((j) => j.id === jobId);
     if (!targetJob) return;
+    if (getCardCategory(targetJob) !== activeCategory) {
+      showToastMsg(CATEGORY_MISMATCH_ERROR);
+      return;
+    }
 
     // 1. INSTANT OPTIMISTIC UI & LOCAL STORAGE UPDATE (0ms)
     let updatedList: JobCard[] = [];
@@ -580,6 +620,7 @@ export default function JobMovementUpdatePage() {
         await fetchApi(`/job-cards/${jobId}/move-stage`, {
           method: 'POST',
           body: JSON.stringify({
+            expectedCategory: activeCategory,
             jobCardNo: targetJob.jobCardNo,
             status: 'COMPLETED',
             remark: 'Direct Job Dispatch from Packing stage',
@@ -601,6 +642,10 @@ export default function JobMovementUpdatePage() {
 
   const handlePartialJobMovement = () => {
     if (!selectedJob) return;
+    if (getCardCategory(selectedJob) !== activeCategory) {
+      showToastMsg(CATEGORY_MISMATCH_ERROR);
+      return;
+    }
     const isUnlaunched = selectedJob.status === 'UNLAUNCHED' || (selectedJob.status as string) === 'CREATED' || (selectedJob.status as string) === 'PENDING_LAUNCH';
     if (isUnlaunched) {
       showToastMsg('Action Rejected: Unlaunched Job Card cannot be split/moved. Release/Launch it first!');
@@ -626,9 +671,10 @@ export default function JobMovementUpdatePage() {
     const remArea = Number(Math.max(0, totalArea - sqmMoved).toFixed(2));
     const effectiveReason = pendingWorkReason === 'Other / Custom Pending Reason' ? (customPendingReason || 'Pending PCB Work') : pendingWorkReason;
 
-    const currentIndex = PF01_STAGES.indexOf(selectedJob.currentStageName);
-    const nextIndex = Math.min(currentIndex + 1, PF01_STAGES.length - 1);
-    const nextStageName = PF01_STAGES[nextIndex];
+    const jobFlowStages = getFlowStagesForJob(selectedJob);
+    const currentIndex = selectedJob.currentStageIndex >= 0 ? selectedJob.currentStageIndex : jobFlowStages.indexOf(selectedJob.currentStageName);
+    const nextIndex = Math.min(currentIndex + 1, Math.max(0, jobFlowStages.length - 1));
+    const nextStageName = jobFlowStages[nextIndex] || '20. PACKING';
     const baseJc = selectedJob.jobCardNo;
     const movedTempId = `jc-part-${Date.now()}-moved`;
     const movedSubNo = `${baseJc}-A`;
@@ -695,6 +741,7 @@ export default function JobMovementUpdatePage() {
         await fetchApi(`/job-cards/${targetEndpoint}/move-partial`, {
           method: 'POST',
           body: JSON.stringify({
+            expectedCategory: activeCategory,
             cardId: targetJobId,
             jobCardNo: targetJobCardNo,
             subJobCardNo: targetJobCardNo,
@@ -732,6 +779,7 @@ export default function JobMovementUpdatePage() {
   const isShearingStage = assignedStage.includes('SHEARING') || assignedStage.includes('1.') || assignedStage.toLowerCase().includes('shearing');
 
   const filteredJobs = jobs.filter((j) => {
+    if (getCardCategory(j) !== activeCategory) return false;
     const isUnlaunched =
       j.status === 'UNLAUNCHED' ||
       (j.status as string) === 'CREATED' ||
@@ -773,8 +821,8 @@ export default function JobMovementUpdatePage() {
     if (!clean) return;
 
     const lower = clean.toLowerCase();
-    // Search for matches in active jobs (exact or prefix matching for job card no or sub-lot no)
-    const matches = jobs.filter(
+    // Search across ALL jobs first so we can explicitly detect and report D/S/M category mismatches!
+    const allMatches = jobs.filter(
       (j) =>
         j.jobCardNo.toLowerCase() === lower ||
         j.id.toLowerCase() === lower ||
@@ -782,16 +830,23 @@ export default function JobMovementUpdatePage() {
         j.jobCardNo.toLowerCase().includes(lower)
     );
 
-    if (matches.length === 1) {
-      setSelectedJob(matches[0]);
-      setMovementTab('VIEW');
-      setBarcodeInput('');
-      showToastMsg(`⚡ Scanned & Loaded: ${matches[0].jobCardNo} (${matches[0].currentStageName})`);
-    } else if (matches.length > 1) {
-      // Multiple active lots found for this Job Card No (from partial movements)
-      setMultiLotCandidates(matches);
-      setBarcodeInput('');
-      showToastMsg(`Found ${matches.length} active lots for ${clean}. Please select one below.`);
+    if (allMatches.length > 0) {
+      const sameCategoryMatches = allMatches.filter((j) => getCardCategory(j) === activeCategory);
+      if (sameCategoryMatches.length === 0) {
+        showToastMsg(CATEGORY_MISMATCH_ERROR);
+        setBarcodeInput('');
+        return;
+      }
+      if (sameCategoryMatches.length === 1) {
+        setSelectedJob(sameCategoryMatches[0]);
+        setMovementTab('VIEW');
+        setBarcodeInput('');
+        showToastMsg(`⚡ Scanned & Loaded: ${sameCategoryMatches[0].jobCardNo} (${sameCategoryMatches[0].currentStageName})`);
+      } else {
+        setMultiLotCandidates(sameCategoryMatches);
+        setBarcodeInput('');
+        showToastMsg(`Found ${sameCategoryMatches.length} active lots for ${clean}. Please select one below.`);
+      }
     } else {
       showToastMsg(`No job found for scanned code: "${clean}"`);
     }
@@ -897,6 +952,43 @@ export default function JobMovementUpdatePage() {
               + Launch New Job
             </Link>
           )}
+        </div>
+      </div>
+
+      {/* Strict D / S / M Category Workflow Selector */}
+      <div className="bg-white border border-slate-200/90 rounded-2xl p-3 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+        <div className="flex items-center gap-2">
+          <Layers className="w-4 h-4 text-slate-700 shrink-0" />
+          <span className="text-xs font-extrabold text-slate-800 uppercase tracking-wider">
+            Process Flow Category
+          </span>
+          <span className="hidden md:inline text-[11px] text-slate-500">• Independent Movement &amp; Strict Validation</span>
+        </div>
+        <div className="grid grid-cols-3 sm:flex sm:items-center gap-1.5 sm:gap-2">
+          {(['D', 'S', 'M'] as JobCategory[]).map((cat) => {
+            const meta = JOB_CATEGORY_META[cat];
+            const isSelected = activeCategory === cat;
+            const catCount = jobs.filter((j) => getCardCategory(j) === cat).length;
+            return (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => {
+                  setActiveCategory(cat);
+                  setMultiLotCandidates([]);
+                }}
+                className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 border transition-all cursor-pointer ${
+                  isSelected ? meta.activeTabClass : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                }`}
+              >
+                <span className="font-mono font-black">{cat}</span>
+                <span className="hidden sm:inline">{meta.shortLabel}</span>
+                <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono ${isSelected ? 'bg-white/20 text-white' : 'bg-slate-200 text-slate-700'}`}>
+                  {catCount}
+                </span>
+              </button>
+            );
+          })}
         </div>
       </div>
 
@@ -1043,8 +1135,9 @@ export default function JobMovementUpdatePage() {
         ) : (
           filteredJobs.map((j) => {
             const overdue = isOverdue(j.targetDate);
-            const stageIndex = PF01_STAGES.indexOf(j.currentStageName);
-            const progressPct = Math.round(((stageIndex + 1) / PF01_STAGES.length) * 100);
+            const jFlowStages = getFlowStagesForJob(j);
+            const stageIndex = j.currentStageIndex >= 0 ? j.currentStageIndex : jFlowStages.indexOf(j.currentStageName);
+            const progressPct = Math.round(((Math.max(0, stageIndex) + 1) / Math.max(1, jFlowStages.length)) * 100);
 
             return (
               <div
@@ -1352,7 +1445,9 @@ export default function JobMovementUpdatePage() {
                   const actualRejected = Math.min(Math.max(0, parsedRejection), currentPcbQty);
                   const forwardedPcbQty = Math.max(0, currentPcbQty - actualRejected);
                   const nextStageSqm = Number((forwardedPcbQty * sqmPerPcb).toFixed(2));
-                  const isPackingStage = selectedJob.currentStageName.includes('PACKING') || selectedJob.currentStageIndex === PF01_STAGES.length - 1;
+                  const selStages = getFlowStagesForJob(selectedJob);
+                  const selStageIdx = selectedJob.currentStageIndex >= 0 ? selectedJob.currentStageIndex : selStages.indexOf(selectedJob.currentStageName);
+                  const isPackingStage = selectedJob.currentStageName.includes('PACKING') || selStageIdx >= selStages.length - 1;
 
                   return (
                     <div className="space-y-4 text-xs font-sans">
@@ -1362,7 +1457,7 @@ export default function JobMovementUpdatePage() {
                           Move Job Card No. <strong className="text-blue-950 font-mono font-black">{selectedJob.jobCardNo}</strong> to the next process.
                         </p>
                         <div className="mt-2 text-[11px] sm:text-xs font-extrabold text-blue-800 bg-white px-2.5 sm:px-3 py-1.5 rounded-xl border border-blue-200 inline-block font-mono max-w-full truncate">
-                          Current: {selectedJob.currentStageName} ➔ Next: {PF01_STAGES[selectedJob.currentStageIndex + 1] || '20. PACKING (COMPLETED)'}
+                          Current: {selectedJob.currentStageName} ➔ Next: {selStages[selStageIdx + 1] || `${selStages[selStages.length - 1] || '20. PACKING'} (COMPLETED)`}
                         </div>
                       </div>
 

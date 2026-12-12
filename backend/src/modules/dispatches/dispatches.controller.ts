@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Patch, Body, Param, UseGuards, Request, UseInterceptors, UploadedFile } from '@nestjs/common';
+import { Controller, Get, Post, Patch, Body, Param, Query, UseGuards, Request, UseInterceptors, UploadedFile } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { DispatchesService } from './dispatches.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -45,8 +45,8 @@ export class DispatchesController {
   @Get()
   @Public()
   @RequirePermissions('production.view', 'sales.po.view')
-  getAllDispatches() {
-    return this.dispatchesService.getAllDispatches();
+  getAllDispatches(@Query('category') category?: string) {
+    return this.dispatchesService.getAllDispatches(category);
   }
 
   @Get(':id')

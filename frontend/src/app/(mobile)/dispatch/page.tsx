@@ -5,11 +5,13 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { PackageCheck, Truck, ArrowLeft, RefreshCw, FileText, CheckCircle2, ChevronRight, Loader2 } from 'lucide-react';
 import { fetchApi } from '@/lib/utils';
+import { getCardCategory, JOB_CATEGORY_META, JobCategory } from '@/lib/job-category';
 
 export default function MobileDispatchPage() {
   const router = useRouter();
   const [dispatches, setDispatches] = useState<any[]>([]);
   const [readyJobCards, setReadyJobCards] = useState<any[]>([]);
+  const [activeCategory, setActiveCategory] = useState<JobCategory>('D');
   const [isLoading, setIsLoading] = useState(true);
 
   const loadData = async () => {
@@ -77,6 +79,28 @@ export default function MobileDispatchPage() {
         </button>
       </div>
 
+      {/* 3 Separate Dispatch Options */}
+      <div className="grid grid-cols-3 gap-2">
+        {(['D', 'S', 'M'] as JobCategory[]).map((cat) => {
+          const meta = JOB_CATEGORY_META[cat];
+          const isSelected = activeCategory === cat;
+          return (
+            <button
+              key={cat}
+              type="button"
+              onClick={() => setActiveCategory(cat)}
+              className={`py-2 px-2 rounded-xl text-[11px] font-bold border transition-all ${
+                isSelected
+                  ? 'bg-emerald-500 text-slate-950 border-emerald-400'
+                  : 'bg-slate-900 text-slate-300 border-slate-800'
+              }`}
+            >
+              {meta.shortLabel} Dispatch
+            </button>
+          );
+        })}
+      </div>
+
       {isLoading ? (
         <div className="flex flex-col items-center justify-center p-8 bg-slate-900 border border-slate-800 rounded-2xl">
           <Loader2 className="w-8 h-8 text-emerald-400 animate-spin mb-2" />
@@ -85,18 +109,23 @@ export default function MobileDispatchPage() {
       ) : (
         <>
           {/* Ready for Dispatch */}
+          {(() => {
+            const catReady = readyJobCards.filter((jc) => getCardCategory(jc) === activeCategory);
+            const catDispatches = dispatches.filter((d) => (d.jobCard ? getCardCategory(d.jobCard) : (d.category || 'D')) === activeCategory);
+            return (
+              <>
           <div className="space-y-2">
             <h2 className="text-xs font-mono font-bold uppercase tracking-wider text-slate-400 flex items-center justify-between">
-              <span>Ready for Dispatch ({readyJobCards.length})</span>
-              <span className="text-emerald-400 font-bold">{readyJobCards.length} Lots</span>
+              <span>{JOB_CATEGORY_META[activeCategory].dispatchTitle} ({catReady.length})</span>
+              <span className="text-emerald-400 font-bold">{catReady.length} Lots</span>
             </h2>
-            {readyJobCards.length === 0 ? (
+            {catReady.length === 0 ? (
               <div className="bg-slate-900 border border-slate-800 rounded-xl p-4 text-center text-xs text-slate-400">
-                No job cards currently awaiting dispatch in Packing.
+                No {activeCategory} Number job cards currently awaiting dispatch in Packing.
               </div>
             ) : (
               <div className="space-y-2">
-                {readyJobCards.slice(0, 5).map((jc: any) => (
+                {catReady.slice(0, 5).map((jc: any) => (
                   <div
                     key={jc.id}
                     className="bg-slate-900 border border-slate-800 rounded-xl p-3 flex items-center justify-between"
@@ -104,7 +133,7 @@ export default function MobileDispatchPage() {
                     <div>
                       <span className="font-mono font-bold text-xs text-emerald-400">{jc.jobCardNo}</span>
                       <p className="text-[11px] text-slate-300">{jc.product?.name || jc.customerPartNo || 'PCB'}</p>
-                      <p className="text-[10px] text-slate-500 font-mono">Qty: {jc.totalQty || 0} PCS</p>
+                      <p className="text-[10px] text-slate-500 font-mono">RFE: {jc.rfePartCode || '—'} • Qty: {jc.totalQty || 0} PCS</p>
                     </div>
                     <Link
                       href="/dispatches"
@@ -121,18 +150,18 @@ export default function MobileDispatchPage() {
           {/* Recent Dispatches */}
           <div className="space-y-2 pt-2">
             <h2 className="text-xs font-mono font-bold uppercase tracking-wider text-slate-400 flex items-center justify-between">
-              <span>Recent Dispatches ({dispatches.length})</span>
+              <span>Recent {activeCategory} Dispatches ({catDispatches.length})</span>
               <Link href="/dispatches" className="text-emerald-400 font-bold hover:underline">
                 View All
               </Link>
             </h2>
-            {dispatches.length === 0 ? (
+            {catDispatches.length === 0 ? (
               <div className="bg-slate-900 border border-slate-800 rounded-xl p-4 text-center text-xs text-slate-400">
-                No dispatches logged in database yet.
+                No {activeCategory} Number dispatches logged in database yet.
               </div>
             ) : (
               <div className="space-y-2">
-                {dispatches.slice(0, 8).map((d: any) => (
+                {catDispatches.slice(0, 8).map((d: any) => (
                   <Link
                     key={d.id}
                     href={`/challan-pdf/${d.id}`}
@@ -169,6 +198,9 @@ export default function MobileDispatchPage() {
               </div>
             )}
           </div>
+              </>
+            );
+          })()}
         </>
       )}
     </div>

@@ -49,4 +49,9 @@ export class StageUpdateDto {
   @IsOptional()
   @IsString()
   clientRequestId?: string;
+
+  @ApiPropertyOptional({ description: 'Expected Job Card Category (D, S, M) for strict workflow validation' })
+  @IsOptional()
+  @IsString()
+  expectedCategory?: string;
 }

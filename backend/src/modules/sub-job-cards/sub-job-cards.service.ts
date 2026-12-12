@@ -3,6 +3,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { SubJobCardStatus } from '@prisma/client';
 import * as qrcode from 'qrcode';
 import { StageUpdateDto } from './sub-job-cards.dto';
+import { assertCategoryMatches, resolveEffectiveJobCategory } from '../../common/utils/job-category.util';
 
 @Injectable()
 export class SubJobCardsService {
@@ -58,7 +59,7 @@ export class SubJobCardsService {
     return subCard;
   }
 
-  async findByQrValue(qrValue: string) {
+  async findByQrValue(qrValue: string, expectedCategory?: string) {
     if (!qrValue) {
       throw new NotFoundException('QR Code value parameter is empty');
     }
@@ -97,9 +98,15 @@ export class SubJobCardsService {
     });
 
     if (subCards.length > 0) {
+      if (expectedCategory) {
+        for (const sc of subCards) {
+          assertCategoryMatches(expectedCategory, sc.jobCard || {});
+        }
+      }
       return {
         type: 'SUB_JOB_CARD_LIST',
         count: subCards.length,
+        category: resolveEffectiveJobCategory(subCards[0]?.jobCard || {}),
         data: subCards.length === 1 ? subCards[0] : subCards,
       };
     }
@@ -129,8 +136,12 @@ export class SubJobCardsService {
     });
 
     if (jobCard) {
+      if (expectedCategory) {
+        assertCategoryMatches(expectedCategory, jobCard);
+      }
       return {
         type: 'JOB_CARD',
+        category: resolveEffectiveJobCategory(jobCard),
         data: jobCard,
       };
     }
@@ -283,6 +294,11 @@ export class SubJobCardsService {
 
   async executeStageUpdate(id: string, dto: StageUpdateDto, user: any) {
     const subCard: any = await this.findOne(id);
+
+    const expectedCategory = dto.expectedCategory || (dto as any).category;
+    if (expectedCategory) {
+      assertCategoryMatches(expectedCategory, subCard.jobCard || {});
+    }
 
     if (subCard.status === SubJobCardStatus.COMPLETED) {
       throw new BadRequestException('This Sub Job Card is already completed and cannot be updated');

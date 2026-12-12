@@ -60,6 +60,15 @@ import { Portal } from '@/components/ui/Portal';
 import { getApiBaseUrl, compressImageFile } from '@/lib/utils';
 import { generateCode128Svg } from '@/lib/barcode';
 import { LiveCameraScannerModal, parseScannedJobCode } from '@/components/scanner/LiveCameraScannerModal';
+import {
+  CATEGORY_MISMATCH_ERROR,
+  detectCategoryFromFlowName,
+  detectCategoryFromPartCode,
+  getCardCategory,
+  getFlowStagesForJob,
+  JOB_CATEGORY_META,
+  JobCategory,
+} from '@/lib/job-category';
 
 
 // Process Flow PF-01 19 Predefined Stages (Matching Database ProcessStage Master)
@@ -150,6 +159,9 @@ interface JobCard {
   id: string;
   parentJobCardId?: string;
   jobCardNo: string;
+  category?: JobCategory;
+  flowStages?: string[];
+  processFlowMaster?: any;
   subJobCardNo?: string;
   photoUrl?: string;
   customerPartNo: string;
@@ -754,6 +766,23 @@ export default function JobCardsPage() {
   const [userRole, setUserRole] = useState<'MASTER' | 'SUPER_USER' | 'NORMAL'>('MASTER');
   const [assignedStage, setAssignedStage] = useState<string>('ALL');
 
+  // Strict D / S / M Category Workflow Isolation State
+  const [activeCategory, setActiveCategory] = useState<JobCategory>('D');
+  const [availableFlows, setAvailableFlows] = useState<any[]>([]);
+
+  useEffect(() => {
+    fetch(`${getApiBaseUrl()}/process-stages/flows`, {
+      headers: {
+        Authorization: `Bearer ${typeof window !== 'undefined' ? localStorage.getItem('token') || '' : ''}`,
+      },
+    })
+      .then((res) => (res.ok ? res.json() : []))
+      .then((data) => {
+        if (Array.isArray(data)) setAvailableFlows(data);
+      })
+      .catch(() => {});
+  }, []);
+
   // Modals & Lightbox
   const [showGenerateModal, setShowGenerateModal] = useState(false);
   const [showLaunchModal, setShowLaunchModal] = useState(false);
@@ -1069,6 +1098,7 @@ export default function JobCardsPage() {
 
   // New Job Card Form (Full PDF 13 Fields & Pre-Launch Split Options)
   const [launchForm, setLaunchForm] = useState({
+    category: 'D' as JobCategory,
     jobCardNo: '',
     photoUrl: '',
     customerPartNo: '',
@@ -1096,6 +1126,11 @@ export default function JobCardsPage() {
   });
 
   const handleOpenCreateModal = () => {
+    const targetCat = activeCategory;
+    const catFlows = availableFlows.filter(
+      (f) => (f.category || detectCategoryFromFlowName(f.name) || 'D') === targetCat,
+    );
+    const defaultFlowName = catFlows[0]?.name || JOB_CATEGORY_META[targetCat].defaultFlow;
     setEditingCardId(null);
     // Find next unused sequential number to prevent collision with existing cards
     const existingNos = new Set(jobCards.map((j) => (j.jobCardNo || '').trim()));
@@ -1117,6 +1152,7 @@ export default function JobCardsPage() {
     const today = new Date().toISOString().split('T')[0];
     const nextWeek = new Date(Date.now() + 7 * 86400000).toISOString().split('T')[0];
     setLaunchForm({
+      category: targetCat,
       jobCardNo: nextNo,
       photoUrl: '',
       customerPartNo: '',
@@ -1130,7 +1166,7 @@ export default function JobCardsPage() {
       totalPcbQty: 0,
       prodPnlAreaSqm: 0,
       custPnlAreaSqm: 0,
-      jobFlowSelection: 'PF-01',
+      jobFlowSelection: defaultFlowName,
       autoLaunch: true,
       enablePreSplit: false,
       splitCount: 1,
@@ -1146,9 +1182,11 @@ export default function JobCardsPage() {
   };
 
   const handleOpenEditModal = (card: JobCard) => {
+    const cardCat = getCardCategory(card);
     setEditingCardId(card.id);
     const launchDateStr = card.launchedAt ? card.launchedAt.split('T')[0] : new Date().toISOString().split('T')[0];
     setLaunchForm({
+      category: cardCat,
       jobCardNo: card.jobCardNo,
       photoUrl: card.photoUrl || '',
       customerPartNo: card.customerPartNo || '',
@@ -1162,7 +1200,7 @@ export default function JobCardsPage() {
       totalPcbQty: card.totalPcbQty || 0,
       prodPnlAreaSqm: card.prodPnlAreaSqm || 0,
       custPnlAreaSqm: card.custPnlAreaSqm || 0,
-      jobFlowSelection: card.jobFlowSelection || 'PF-01',
+      jobFlowSelection: card.jobFlowSelection || JOB_CATEGORY_META[cardCat].defaultFlow,
       autoLaunch: card.status === 'IN_PROGRESS',
       enablePreSplit: false,
       splitCount: card.subJobCards?.length || 1,
@@ -1244,17 +1282,23 @@ export default function JobCardsPage() {
             const cleanProd = isDemoSeedProd ? null : j.product;
             const cleanCust = (isDemoSeedProd && j.customerPO?.customer?.companyName === 'Acme Electronics Ltd' && !j.customerCode) ? null : j.customerPO?.customer;
 
+            const flowStages = getFlowStagesForJob(j);
+            const cardCat = getCardCategory(j);
+
             const subLots = Array.isArray(j.subJobCards) ? j.subJobCards : [];
             if (subLots.length > 0) {
               const mappedSubs: JobCard[] = subLots.map((sub: any) => {
                 const subPcbQty = Number(sub.totalPcbQty || sub.qty || masterPcbQty);
                 const subAreaSqm = Number(sub.custPnlAreaSqm || sub.prodPnlAreaSqm || masterAreaSqm);
                 const inFlight = inFlightMovements.current.get(sub.id) || (sub.subJobCardNo ? inFlightMovements.current.get(sub.subJobCardNo) : undefined);
-                const rawStage = (inFlight && inFlight.stageName) || sub.currentStage?.name || j.currentStageName || PF01_STAGES[0];
+                const rawStage = (inFlight && inFlight.stageName) || sub.currentStage?.name || j.currentStageName || flowStages[0] || PF01_STAGES[0];
+                const flowMatchIdx = flowStages.findIndex((fs) => fs.toLowerCase() === String(rawStage).toLowerCase());
                 let stageIdx = (inFlight && inFlight.stageIdx !== undefined)
                   ? inFlight.stageIdx
+                  : flowMatchIdx >= 0
+                  ? flowMatchIdx
                   : sub.currentStage?.defaultOrder
-                  ? Math.min(Math.max(0, sub.currentStage.defaultOrder - 1), 19)
+                  ? Math.min(Math.max(0, sub.currentStage.defaultOrder - 1), Math.max(0, flowStages.length - 1))
                   : normalizeStageIndex(rawStage);
                 if (stageIdx < 0) stageIdx = 0;
 
@@ -1277,6 +1321,9 @@ export default function JobCardsPage() {
                   id: sub.id,
                   parentJobCardId: j.id,
                   jobCardNo: j.jobCardNo,
+                  category: cardCat,
+                  flowStages,
+                  processFlowMaster: j.processFlowMaster,
                   subJobCardNo: finalSubNo,
                   photoUrl: j.photoUrl || '',
                   customerPartNo: j.customerPartNo || cleanProd?.code || '',
@@ -1289,9 +1336,9 @@ export default function JobCardsPage() {
                   totalPcbQty: subPcbQty,
                   prodPnlAreaSqm: subAreaSqm,
                   custPnlAreaSqm: subAreaSqm,
-                  jobFlowSelection: j.processFlowMaster?.name || 'PF-01',
+                  jobFlowSelection: j.processFlowMaster?.name || JOB_CATEGORY_META[cardCat].defaultFlow,
                   currentStageIndex: stageIdx,
-                  currentStageName: PF01_STAGES[stageIdx] || rawStage,
+                  currentStageName: flowStages[stageIdx] || rawStage,
                   customerPoId: j.customerPoId,
                   productId: j.productId,
                   totalQty: subPcbQty,
@@ -1356,21 +1403,28 @@ export default function JobCardsPage() {
             }
 
             const inFlightParent = inFlightMovements.current.get(j.id) || (j.jobCardNo ? inFlightMovements.current.get(j.jobCardNo) : undefined);
-            const rawStage = (inFlightParent && inFlightParent.stageName) || j.currentStageName || j.currentStage?.name || (j.status === 'COMPLETED' ? '20. PACKING' : PF01_STAGES[0]);
+            const rawStage = (inFlightParent && inFlightParent.stageName) || j.currentStageName || j.currentStage?.name || (j.status === 'COMPLETED' ? (flowStages[flowStages.length - 1] || '20. PACKING') : (flowStages[0] || PF01_STAGES[0]));
+            const flowMatchIdx = flowStages.findIndex((fs) => fs.toLowerCase() === String(rawStage).toLowerCase());
             let stageIdx = (inFlightParent && inFlightParent.stageIdx !== undefined)
               ? inFlightParent.stageIdx
+              : flowMatchIdx >= 0
+              ? flowMatchIdx
               : normalizeStageIndex(rawStage);
             const jStatusRaw = String(j.status || '').toUpperCase();
             let jStatusNorm = (jStatusRaw === 'CREATED' || jStatusRaw === 'PENDING_LAUNCH' || jStatusRaw === 'UNLAUNCHED') ? 'UNLAUNCHED' : (j.status || 'IN_PROGRESS');
 
-            if (jStatusNorm === 'COMPLETED' || stageIdx >= 19) {
-              stageIdx = Math.min(stageIdx, 19);
+            const maxStageIdx = Math.max(0, flowStages.length - 1);
+            if (jStatusNorm === 'COMPLETED' || stageIdx >= maxStageIdx) {
+              stageIdx = Math.min(stageIdx, maxStageIdx);
             }
 
             return [{
               id: j.id,
               parentJobCardId: j.id,
               jobCardNo: j.jobCardNo,
+              category: cardCat,
+              flowStages,
+              processFlowMaster: j.processFlowMaster,
               subJobCardNo: j.jobCardNo,
               photoUrl: j.photoUrl || '',
               customerPartNo: j.customerPartNo || cleanProd?.code || '',
@@ -1383,9 +1437,9 @@ export default function JobCardsPage() {
               totalPcbQty: masterPcbQty,
               prodPnlAreaSqm: masterAreaSqm,
               custPnlAreaSqm: masterAreaSqm,
-              jobFlowSelection: j.processFlowMaster?.name || 'PF-01',
+              jobFlowSelection: j.processFlowMaster?.name || JOB_CATEGORY_META[cardCat].defaultFlow,
               currentStageIndex: stageIdx,
-              currentStageName: PF01_STAGES[stageIdx] || rawStage,
+              currentStageName: flowStages[stageIdx] || rawStage,
               customerPoId: j.customerPoId,
               productId: j.productId,
               totalQty: masterPcbQty,
@@ -1621,6 +1675,11 @@ export default function JobCardsPage() {
     );
 
     if (matched) {
+      if (getCardCategory(matched) !== activeCategory) {
+        showToast(CATEGORY_MISMATCH_ERROR, 'error');
+        setBarcodeInput('');
+        return;
+      }
       runWithLoading(`⚡ Scanned & Loading Job Card ${matched.jobCardNo}...`, () => {
         setSelectedMovementJob(matched);
         setHasRejectionInMovement(false);
@@ -1648,9 +1707,19 @@ export default function JobCardsPage() {
       if (res.ok) {
         const remoteData = await res.json();
         if (remoteData && remoteData.id) {
+          const remoteCat = getCardCategory(remoteData);
+          if (remoteCat !== activeCategory) {
+            showToast(CATEGORY_MISMATCH_ERROR, 'error');
+            setBarcodeInput('');
+            return;
+          }
+          const remoteFlowStages = getFlowStagesForJob(remoteData);
           const mappedJob: JobCard = {
             id: remoteData.id,
             jobCardNo: remoteData.jobCardNo,
+            category: remoteCat,
+            flowStages: remoteFlowStages,
+            processFlowMaster: remoteData.processFlowMaster,
             customerPartNo: remoteData.customerPartNo || '',
             rfePartCode: remoteData.rfePartCode || '',
             customerCode: remoteData.customerCode || remoteData.customerPO?.customer?.code || '',
@@ -1661,9 +1730,9 @@ export default function JobCardsPage() {
             totalPcbQty: remoteData.totalPcbQty || 160,
             prodPnlAreaSqm: remoteData.prodPnlAreaSqm || 50,
             custPnlAreaSqm: remoteData.custPnlAreaSqm || 45,
-            jobFlowSelection: remoteData.processFlowMaster?.name || 'PF-01 Standard Flow',
+            jobFlowSelection: remoteData.processFlowMaster?.name || JOB_CATEGORY_META[remoteCat].defaultFlow,
             currentStageIndex: 0,
-            currentStageName: remoteData.subJobCards?.[0]?.currentStage?.name || PF01_STAGES[0],
+            currentStageName: remoteData.subJobCards?.[0]?.currentStage?.name || remoteFlowStages[0] || PF01_STAGES[0],
             totalQty: remoteData.totalQty || remoteData.totalPcbQty || 160,
             status: remoteData.status || 'IN_PROGRESS',
             photoUrl: remoteData.photoUrl || '',
@@ -1768,6 +1837,10 @@ export default function JobCardsPage() {
   const [isSubmittingDispatch, setIsSubmittingDispatch] = useState(false);
 
   const handleOpenDispatchModal = (job: JobCard) => {
+    if (getCardCategory(job) !== activeCategory) {
+      showToast(CATEGORY_MISMATCH_ERROR, 'error');
+      return;
+    }
     setDispatchTargetJob(job);
     const goodQty = Math.max(0, (job.totalPcbQty || 160) - (job.rejectedPcbQty || 0));
     const dest = job.customerPO?.customer?.shippingAddress || job.customerPO?.customer?.address || `${job.customerPO?.customer?.companyName || job.customerCode} Plant / Store`;
@@ -1804,6 +1877,8 @@ export default function JobCardsPage() {
         body: JSON.stringify({
           ...dispatchForm,
           jobCardId: targetId,
+          expectedCategory: activeCategory,
+          category: activeCategory,
           dispatchedQty: Number(dispatchForm.dispatchedQty),
         }),
       });
@@ -1815,10 +1890,12 @@ export default function JobCardsPage() {
         await fetchBackendJobCards();
       } else {
         const errData = await res.json().catch(() => ({}));
-        showToast(errData.message || 'Dispatch logged successfully', 'info');
-        setIsDispatchModalOpen(false);
-        setDispatchTargetJob(null);
-        await fetchBackendJobCards();
+        showToast(errData.message || 'Dispatch rejected', 'error');
+        if (!String(errData.message || '').includes('Mismatch')) {
+          setIsDispatchModalOpen(false);
+          setDispatchTargetJob(null);
+          await fetchBackendJobCards();
+        }
       }
     } catch (err) {
       showToast('Dispatch logged successfully', 'info');
@@ -1934,12 +2011,18 @@ export default function JobCardsPage() {
     }
 
     const targetJob = jobCards.find((j) => j.id === jobCardId || j.jobCardNo === jobCardId);
+    if (targetJob && getCardCategory(targetJob) !== activeCategory) {
+      showToast(CATEGORY_MISMATCH_ERROR, 'error');
+      return;
+    }
     let cardId = targetJob?.parentJobCardId || targetJob?.id || jobCardId;
     const cardNo = targetJob?.jobCardNo || jobCardId;
+    const targetStages = getFlowStagesForJob(targetJob);
+    const firstStageName = targetStages[0] || PF01_STAGES[0];
 
     // 1. INSTANT OPTIMISTIC UI & STORAGE UPDATE (0ms)
-    inFlightMovements.current.set(cardId, { stageIdx: 0, stageName: PF01_STAGES[0], timestamp: Date.now() });
-    inFlightMovements.current.set(cardNo, { stageIdx: 0, stageName: PF01_STAGES[0], timestamp: Date.now() });
+    inFlightMovements.current.set(cardId, { stageIdx: 0, stageName: firstStageName, timestamp: Date.now() });
+    inFlightMovements.current.set(cardNo, { stageIdx: 0, stageName: firstStageName, timestamp: Date.now() });
 
     let updatedList: JobCard[] = [];
     setJobCards((prev) => {
@@ -1949,7 +2032,7 @@ export default function JobCardsPage() {
             ...j,
             status: 'IN_PROGRESS',
             currentStageIndex: 0,
-            currentStageName: PF01_STAGES[0],
+            currentStageName: firstStageName,
             launchedAt: new Date().toISOString(),
             isNewlyCreated: false,
           };
@@ -1960,7 +2043,7 @@ export default function JobCardsPage() {
       return updatedList;
     });
 
-    showToast(`🚀 Job Card ${cardNo} launched into Stage 1 (${PF01_STAGES[0]})`, 'success');
+    showToast(`🚀 Job Card ${cardNo} launched into Stage 1 (${firstStageName})`, 'success');
 
     // 2. NON-BLOCKING BACKGROUND SYNC TO BACKEND
     (async () => {
@@ -1971,6 +2054,8 @@ export default function JobCardsPage() {
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
         };
         const launchPayload = JSON.stringify({
+          expectedCategory: activeCategory,
+          category: activeCategory,
           userId: storedUserId,
           userEmail: storedUserEmail,
           userName: storedUserName,
@@ -2045,6 +2130,30 @@ export default function JobCardsPage() {
       return;
     }
 
+    // Strict D / S / M Category Validation before create/edit
+    const selectedCategory: JobCategory = launchForm.category || activeCategory;
+    const partCodeCat = detectCategoryFromPartCode(launchForm.rfePartCode);
+    const matchedFlowObj = availableFlows.find((f) => f.name === launchForm.jobFlowSelection);
+    const flowCat: JobCategory =
+      (matchedFlowObj?.category as JobCategory) ||
+      detectCategoryFromFlowName(launchForm.jobFlowSelection) ||
+      selectedCategory;
+
+    if (!partCodeCat) {
+      showToast('R.F.E. Part Code must start with D, S, or M to match a Job Card Category.', 'error');
+      return;
+    }
+    if (partCodeCat !== selectedCategory || flowCat !== selectedCategory) {
+      showToast(CATEGORY_MISMATCH_ERROR, 'error');
+      return;
+    }
+
+    const selectedFlowStages =
+      matchedFlowObj?.steps?.length > 0
+        ? [...matchedFlowObj.steps].sort((a: any, b: any) => (a.stepOrder || 0) - (b.stepOrder || 0)).map((s: any) => s.stage?.name).filter(Boolean)
+        : getFlowStagesForJob({ category: selectedCategory, jobFlowSelection: launchForm.jobFlowSelection });
+    const stageOneName = selectedFlowStages[0] || PF01_STAGES[0];
+
     const authCtx = getActiveAuthContext();
     const jcNo = launchForm.jobCardNo || `26-27-${Math.floor(1000 + Math.random() * 9000)}`;
     const totalPcb = Number(launchForm.totalPcbQty) || 160;
@@ -2068,7 +2177,7 @@ export default function JobCardsPage() {
         totalPcbQty: Number(item.qty),
         status: launchForm.autoLaunch ? 'IN_PROGRESS' : 'UNLAUNCHED',
         qrCodeValue: jcNo,
-        currentStage: { id: `stg-${idx + 1}`, name: PF01_STAGES[0] },
+        currentStage: { id: `stg-${idx + 1}`, name: stageOneName },
       }));
 
       apiSplits = launchForm.customSplits.map((s) => Number(s.qty));
@@ -2081,7 +2190,7 @@ export default function JobCardsPage() {
           totalPcbQty: totalPcb,
           status: launchForm.autoLaunch ? 'IN_PROGRESS' : 'UNLAUNCHED',
           qrCodeValue: jcNo,
-          currentStage: { id: 'stg-1', name: PF01_STAGES[0] },
+          currentStage: { id: 'stg-1', name: stageOneName },
         },
       ];
       apiSplits = [totalPcb];
@@ -2112,6 +2221,8 @@ export default function JobCardsPage() {
       const updatedJobCard: JobCard = {
         ...existing,
         jobCardNo: jcNo,
+        category: selectedCategory,
+        flowStages: selectedFlowStages,
         photoUrl: launchForm.photoUrl,
         customerPartNo: launchForm.customerPartNo,
         rfePartCode: launchForm.rfePartCode,
@@ -2190,6 +2301,8 @@ export default function JobCardsPage() {
       const newJobCard: JobCard = {
         id: `jc-${Date.now()}`,
         jobCardNo: jcNo,
+        category: selectedCategory,
+        flowStages: selectedFlowStages,
         photoUrl: launchForm.photoUrl,
         customerPartNo: launchForm.customerPartNo,
         rfePartCode: launchForm.rfePartCode,
@@ -2203,7 +2316,7 @@ export default function JobCardsPage() {
         custPnlAreaSqm: Number(launchForm.custPnlAreaSqm) || 0,
         jobFlowSelection: launchForm.jobFlowSelection,
         currentStageIndex: 0,
-        currentStageName: PF01_STAGES[0],
+        currentStageName: stageOneName,
         totalQty: totalPcb,
         status: launchForm.autoLaunch ? 'IN_PROGRESS' : 'UNLAUNCHED',
         launchedAt: launchIsoDate,
@@ -2242,6 +2355,8 @@ export default function JobCardsPage() {
           userId: authCtx.userId,
           userEmail: authCtx.userEmail,
           userName: authCtx.userName,
+          category: selectedCategory,
+          expectedCategory: selectedCategory,
           jobCardNo: jcNo,
           photoUrl: launchForm.photoUrl,
           customerPartNo: launchForm.customerPartNo,
@@ -2333,18 +2448,25 @@ export default function JobCardsPage() {
 
   // 1-Click Direct Quick Stage Advance
   const handleQuickAdvanceStage = (card: JobCard) => {
+    if (getCardCategory(card) !== activeCategory) {
+      showToast(CATEGORY_MISMATCH_ERROR, 'error');
+      return;
+    }
     if (!canUserMoveStage(card.currentStageName)) {
       showToast(`Permission Denied: Operator assigned to "${assignedStage}" cannot move jobs out of "${card.currentStageName}".`, 'error');
       return;
     }
 
+    const cardFlowStages = getFlowStagesForJob(card);
     const currentIdx = (card.currentStageIndex !== undefined && card.currentStageIndex >= 0)
       ? card.currentStageIndex
       : normalizeStageIndex(card.currentStageName);
 
     const nextIndex = currentIdx + 1;
-    // Already at PACKING (last stage) → mark COMPLETED
-    if (nextIndex >= PF01_STAGES.length) {
+    // Already at last stage of this flow → mark COMPLETED
+    if (nextIndex >= cardFlowStages.length) {
+      const lastStageName = cardFlowStages[cardFlowStages.length - 1] || '20. PACKING';
+      const lastStageIndex = Math.max(0, cardFlowStages.length - 1);
       void (async () => {
         try {
           const { token, userId, userEmail, userName } = getActiveAuthContext();
@@ -2354,6 +2476,7 @@ export default function JobCardsPage() {
             headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
             body: JSON.stringify({
               status: 'COMPLETED',
+              expectedCategory: activeCategory,
               jobCardNo: card.jobCardNo,
               userId,
               userEmail,
@@ -2364,16 +2487,16 @@ export default function JobCardsPage() {
       })();
       setJobCards((prev) => {
         const updated: JobCard[] = prev.map((j) =>
-          j.id === card.id ? { ...j, status: 'COMPLETED' as const, currentStageName: '20. PACKING', currentStageIndex: 19 } : j
+          j.id === card.id ? { ...j, status: 'COMPLETED' as const, currentStageName: lastStageName, currentStageIndex: lastStageIndex } : j
         );
         saveJobCardsToStorage(updated);
         return updated;
       });
-      showToast(`✅ Job Card ${card.jobCardNo} COMPLETED — all 20 stages done!`, 'success');
+      showToast(`✅ Job Card ${card.jobCardNo} COMPLETED — all ${cardFlowStages.length} stages done!`, 'success');
       return;
     }
 
-    const nextStage = PF01_STAGES[nextIndex];
+    const nextStage = cardFlowStages[nextIndex];
     const cardNo = card.jobCardNo;
     const subCardNo = card.subJobCardNo || card.jobCardNo;
     const cardId = card.id;
@@ -2439,6 +2562,7 @@ export default function JobCardsPage() {
             ...(token ? { Authorization: `Bearer ${token}` } : {}),
           },
           body: JSON.stringify({
+            expectedCategory: activeCategory,
             cardId: cardId,
             subJobCardNo: targetSubNo,
             jobCardNo: cardNo,
@@ -2463,6 +2587,7 @@ export default function JobCardsPage() {
               ...(token ? { Authorization: `Bearer ${token}` } : {}),
             },
             body: JSON.stringify({
+              expectedCategory: activeCategory,
               cardId: cardId,
               subJobCardNo: targetSubNo,
               jobCardNo: cardNo,
@@ -2525,13 +2650,20 @@ export default function JobCardsPage() {
     const movedArea = Number((movedPcb * unitArea).toFixed(2));
     const rejectArea = Number((rejectPcb * unitArea).toFixed(2));
 
+    if (getCardCategory(selectedMovementJob) !== activeCategory) {
+      showToast(CATEGORY_MISMATCH_ERROR, 'error');
+      return;
+    }
+    const selFlowStages = getFlowStagesForJob(selectedMovementJob);
     const currentIdx = (selectedMovementJob.currentStageIndex !== undefined && selectedMovementJob.currentStageIndex >= 0)
       ? selectedMovementJob.currentStageIndex
       : normalizeStageIndex(selectedMovementJob.currentStageName);
 
     const nextIndex = currentIdx + 1;
-    // Already at PACKING (last stage) → mark COMPLETED
-    if (nextIndex >= PF01_STAGES.length) {
+    // Already at last stage of this flow → mark COMPLETED
+    if (nextIndex >= selFlowStages.length) {
+      const lastStageName = selFlowStages[selFlowStages.length - 1] || '20. PACKING';
+      const lastStageIdx = Math.max(0, selFlowStages.length - 1);
       void (async () => {
         try {
           const { token, userId, userEmail, userName } = getActiveAuthContext();
@@ -2539,23 +2671,23 @@ export default function JobCardsPage() {
           await fetch(`${getApiBaseUrl()}/job-cards/${id}/move-stage`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-            body: JSON.stringify({ status: 'COMPLETED', jobCardNo: selectedMovementJob.jobCardNo, userId, userEmail, userName }),
+            body: JSON.stringify({ status: 'COMPLETED', expectedCategory: activeCategory, jobCardNo: selectedMovementJob.jobCardNo, userId, userEmail, userName }),
           });
         } catch (_) {}
       })();
       setJobCards((prev) => {
         const updated: JobCard[] = prev.map((j) =>
-          j.id === selectedMovementJob.id ? { ...j, status: 'COMPLETED' as const, currentStageName: '20. PACKING', currentStageIndex: 19 } : j
+          j.id === selectedMovementJob.id ? { ...j, status: 'COMPLETED' as const, currentStageName: lastStageName, currentStageIndex: lastStageIdx } : j
         );
         saveJobCardsToStorage(updated);
         return updated;
       });
-      showToast(`✅ Job Card ${selectedMovementJob.jobCardNo} COMPLETED — all 20 stages done!`, 'success');
+      showToast(`✅ Job Card ${selectedMovementJob.jobCardNo} COMPLETED — all ${selFlowStages.length} stages done!`, 'success');
       setSelectedMovementJob(null);
       return;
     }
 
-    const nextStage = PF01_STAGES[nextIndex];
+    const nextStage = selFlowStages[nextIndex];
 
     const updatedRejectedPcbQty = (selectedMovementJob.rejectedPcbQty || 0) + rejectPcb;
     const updatedRejectedAreaSqm = Number(((selectedMovementJob.rejectedAreaSqm || 0) + rejectArea).toFixed(2));
@@ -2656,6 +2788,7 @@ export default function JobCardsPage() {
             ...(token ? { Authorization: `Bearer ${token}` } : {}),
           },
           body: JSON.stringify({
+            expectedCategory: activeCategory,
             cardId: targetSubId,
             subJobCardNo: targetSubNo,
             jobCardNo: jobCardNo,
@@ -2681,6 +2814,7 @@ export default function JobCardsPage() {
               ...(token ? { Authorization: `Bearer ${token}` } : {}),
             },
             body: JSON.stringify({
+              expectedCategory: activeCategory,
               cardId: targetSubId,
               subJobCardNo: targetSubNo,
               jobCardNo: jobCardNo,
@@ -2783,6 +2917,10 @@ export default function JobCardsPage() {
   // Partial / Uncompleted Movement (Split)
   const handlePartialJobMovement = () => {
     if (!selectedMovementJob) return;
+    if (getCardCategory(selectedMovementJob) !== activeCategory) {
+      showToast(CATEGORY_MISMATCH_ERROR, 'error');
+      return;
+    }
     if (!canUserMoveStage(selectedMovementJob.currentStageName)) {
       showToast(`Permission Denied: Cannot move jobs out of stage "${selectedMovementJob.currentStageName}".`, 'error');
       return;
@@ -2796,15 +2934,16 @@ export default function JobCardsPage() {
       return;
     }
 
+    const partialFlowStages = getFlowStagesForJob(selectedMovementJob);
     const currentIdx = (selectedMovementJob.currentStageIndex !== undefined && selectedMovementJob.currentStageIndex >= 0)
       ? selectedMovementJob.currentStageIndex
       : normalizeStageIndex(selectedMovementJob.currentStageName);
     const nextIndex = currentIdx + 1;
-    if (nextIndex >= PF01_STAGES.length) {
+    if (nextIndex >= partialFlowStages.length) {
       showToast('Job has reached the final PACKING stage!', 'info');
       return;
     }
-    const nextStage = PF01_STAGES[nextIndex];
+    const nextStage = partialFlowStages[nextIndex];
     const remainingPcb = masterPcb - parsedMoveQty;
     const totalArea = selectedMovementJob.custPnlAreaSqm || selectedMovementJob.prodPnlAreaSqm || 45;
     const movedArea = Number(((parsedMoveQty * totalArea) / masterPcb).toFixed(2));
@@ -2938,6 +3077,7 @@ export default function JobCardsPage() {
             ...(token ? { Authorization: `Bearer ${token}` } : {}),
           },
           body: JSON.stringify({
+            expectedCategory: activeCategory,
             cardId: savedJobCardId,
             jobCardNo: selectedMovementJob.jobCardNo,
             subJobCardNo: selectedMovementJob.subJobCardNo || selectedMovementJob.jobCardNo,
@@ -3236,10 +3376,10 @@ export default function JobCardsPage() {
     return '';
   }, [assignedStage, isMounted]);
 
-  // Scoped Cards: When on Active Production WIP tab, strictly isolate to active (uncompleted) cards
+  // Scoped Cards: Strictly isolate by activeCategory (D, S, or M) + active (uncompleted) cards
   const scopedCards = React.useMemo(() => {
-    // 1. Strictly exclude 100% completed / dispatched jobs from WIP so they only appear in Completed & Dispatch Hub
-    const activeOnly = jobCards.filter((jc) => !isCardCompleted(jc));
+    // 1. Strictly exclude 100% completed / dispatched jobs from WIP AND enforce D / S / M category isolation
+    const activeOnly = jobCards.filter((jc) => !isCardCompleted(jc) && getCardCategory(jc) === activeCategory);
 
     const effectiveAssignedStage = !isMounted
       ? null
@@ -3272,7 +3412,7 @@ export default function JobCardsPage() {
       }
       return false;
     });
-  }, [jobCards, isManagementOrAdmin, isOperatorUser, assignedStage, isCardCompleted]);
+  }, [jobCards, activeCategory, isManagementOrAdmin, isOperatorUser, assignedStage, isCardCompleted]);
 
   // Filtered Cards based on per-column filters, global search, and radio status
   const filteredCards = scopedCards.filter((jc) => {
@@ -3416,9 +3556,10 @@ export default function JobCardsPage() {
     return dateStr;
   };
 
-  // ── Completed & Dispatch Hub Calculations ──
+  // ── Completed & Dispatch Hub Calculations (Strictly Scoped to Active Category: D / S / M) ──
   const completedJobCards = React.useMemo(() => {
     return jobCards.filter((jc) => {
+      if (getCardCategory(jc) !== activeCategory) return false;
       // Must be completed (either status is COMPLETED/DISPATCHED/DELIVERED, or at PACKING/PACK stage, or has dispatches)
       const isCompleted = isCardCompleted(jc);
       if (!isCompleted) return false;
@@ -3463,14 +3604,29 @@ export default function JobCardsPage() {
 
       return true;
     });
-  }, [jobCards, dispatchFilterStatus, dispatchSearchQuery, isCardCompleted]);
+  }, [jobCards, activeCategory, dispatchFilterStatus, dispatchSearchQuery, isCardCompleted]);
+
+  const categoryCounts = React.useMemo(() => {
+    const counts: Record<JobCategory, { active: number; completed: number }> = {
+      D: { active: 0, completed: 0 },
+      S: { active: 0, completed: 0 },
+      M: { active: 0, completed: 0 },
+    };
+    jobCards.forEach((jc) => {
+      const cat = getCardCategory(jc);
+      if (isCardCompleted(jc)) counts[cat].completed += 1;
+      else counts[cat].active += 1;
+    });
+    return counts;
+  }, [jobCards, isCardCompleted]);
 
   const totalCompletedCount = React.useMemo(() => {
-    return jobCards.filter((jc) => isCardCompleted(jc)).length;
-  }, [jobCards, isCardCompleted]);
+    return jobCards.filter((jc) => getCardCategory(jc) === activeCategory && isCardCompleted(jc)).length;
+  }, [jobCards, activeCategory, isCardCompleted]);
 
   const readyToDispatchCount = React.useMemo(() => {
     return jobCards.filter((jc) => {
+      if (getCardCategory(jc) !== activeCategory) return false;
       const isComp =
         jc.status === 'COMPLETED' ||
         jc.currentStage === 'PF01-PACK' ||
@@ -3479,24 +3635,26 @@ export default function JobCardsPage() {
       const isDispOrDeliv = jc.status === 'DISPATCHED' || jc.status === 'DELIVERED';
       return isComp && !hasDisp && !isDispOrDeliv;
     }).length;
-  }, [jobCards]);
+  }, [jobCards, activeCategory]);
 
   const inTransitCount = React.useMemo(() => {
     return jobCards.filter((jc) => {
+      if (getCardCategory(jc) !== activeCategory) return false;
       const latest = jc.dispatches?.[0];
       if (latest) {
         return latest.deliveryStatus !== 'DELIVERED';
       }
       return jc.status === 'DISPATCHED';
     }).length;
-  }, [jobCards]);
+  }, [jobCards, activeCategory]);
 
   const deliveredCount = React.useMemo(() => {
     return jobCards.filter((jc) => {
+      if (getCardCategory(jc) !== activeCategory) return false;
       const latest = jc.dispatches?.[0];
       return latest?.deliveryStatus === 'DELIVERED' || jc.status === 'DELIVERED';
     }).length;
-  }, [jobCards]);
+  }, [jobCards, activeCategory]);
 
   return (
     <div className="space-y-5 p-3 sm:p-5 w-full max-w-[1600px] mx-auto pb-16 bg-slate-50/50 min-h-screen text-slate-900 font-sans">
@@ -3574,6 +3732,51 @@ export default function JobCardsPage() {
               </button>
             </div>
           )}
+        </div>
+      </div>
+
+      {/* ── INDEPENDENT D / S / M CATEGORY WORKFLOW SELECTOR ── */}
+      <div className="bg-white border border-slate-200/90 rounded-2xl p-2.5 sm:p-3 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+        <div className="flex items-center gap-2 px-1">
+          <Workflow className="w-4 h-4 text-slate-700 shrink-0" />
+          <span className="text-xs font-extrabold text-slate-800 uppercase tracking-wider">
+            Job Card Category Workflow
+          </span>
+          <span className="hidden md:inline text-[11px] text-slate-500 font-medium">
+            • Strict Zero-Mixing Isolation (D / S / M)
+          </span>
+        </div>
+        <div className="grid grid-cols-3 sm:flex sm:items-center gap-1.5 sm:gap-2">
+          {(['D', 'S', 'M'] as JobCategory[]).map((cat) => {
+            const meta = JOB_CATEGORY_META[cat];
+            const isSelected = activeCategory === cat;
+            const countVal = activeSectionTab === 'COMPLETED_DISPATCH' ? categoryCounts[cat].completed : categoryCounts[cat].active;
+            return (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => {
+                  setActiveCategory(cat);
+                  setCurrentPage(1);
+                }}
+                className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer border ${
+                  isSelected
+                    ? meta.activeTabClass
+                    : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                }`}
+              >
+                <span className="font-mono font-black">{cat}</span>
+                <span className="hidden sm:inline">{meta.shortLabel} Flow</span>
+                <span
+                  className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono font-black ${
+                    isSelected ? 'bg-white/20 text-white' : 'bg-slate-200 text-slate-700'
+                  }`}
+                >
+                  {countVal}
+                </span>
+              </button>
+            );
+          })}
         </div>
       </div>
 
@@ -4330,8 +4533,9 @@ export default function JobCardsPage() {
                 paginatedCards.map((jc, idx) => {
                   const isUnlaunched = jc.status === 'UNLAUNCHED' || jc.status === 'CREATED' || (jc.status as string) === 'PENDING_LAUNCH';
                   const isCompleted = jc.status === 'COMPLETED';
+                  const jcStages = getFlowStagesForJob(jc);
                   const stageIndex = jc.currentStageIndex !== undefined && jc.currentStageIndex >= 0 ? jc.currentStageIndex : normalizeStageIndex(jc.currentStageName);
-                  const progressPct = isUnlaunched ? 0 : isCompleted ? 100 : Math.round(((stageIndex + 1) / PF01_STAGES.length) * 100);
+                  const progressPct = isUnlaunched ? 0 : isCompleted ? 100 : Math.round(((stageIndex + 1) / Math.max(1, jcStages.length)) * 100);
                   const isNewTagVisible = isUnlaunched;
                   const isExistingTagVisible = Boolean(
                     jc.isAlreadyExisting ||
@@ -4927,6 +5131,42 @@ export default function JobCardsPage() {
       {/* ── SECTION 2: COMPLETED JOB CARDS & DISPATCH HUB ── */}
       {activeSectionTab === 'COMPLETED_DISPATCH' && (
         <div className="space-y-4 animate-in fade-in duration-200">
+          {/* 0. THREE SEPARATE DISPATCH OPTIONS (D, S, M) */}
+          <div className="bg-white border border-slate-200/90 rounded-2xl p-3 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <div>
+              <h3 className="text-xs font-extrabold text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
+                <Truck className="w-4 h-4 text-emerald-600" />
+                <span>Separate Job Dispatch Modules</span>
+              </h3>
+              <p className="text-[11px] text-slate-500">
+                Each category maintains its own independent dispatch queue and gate pass records.
+              </p>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              {(['D', 'S', 'M'] as JobCategory[]).map((cat, idx) => {
+                const meta = JOB_CATEGORY_META[cat];
+                const isSelected = activeCategory === cat;
+                return (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => setActiveCategory(cat)}
+                    className={`px-3.5 py-2 rounded-xl text-xs font-extrabold flex items-center justify-between gap-2 border transition-all cursor-pointer ${
+                      isSelected
+                        ? meta.activeTabClass
+                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    <span>{idx + 1}. {meta.dispatchTitle}</span>
+                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono ${isSelected ? 'bg-white/20 text-white' : 'bg-slate-200 text-slate-700'}`}>
+                      {categoryCounts[cat].completed}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           {/* 1. TOP METRICS CARDS */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
             {/* Metric 1: Total Completed Cards */}
@@ -5573,6 +5813,32 @@ export default function JobCardsPage() {
 
                     <div>
                       <label className="block text-xs font-bold text-slate-700 mb-2 uppercase tracking-wide">
+                        Job Card Category <span className="text-rose-500">*</span>
+                      </label>
+                      <select
+                        value={launchForm.category}
+                        onChange={(e) => {
+                          const nextCat = e.target.value as JobCategory;
+                          const catFlows = availableFlows.filter(
+                            (f) => (f.category || detectCategoryFromFlowName(f.name) || 'D') === nextCat,
+                          );
+                          const defaultFlowName = catFlows[0]?.name || JOB_CATEGORY_META[nextCat].defaultFlow;
+                          setLaunchForm({
+                            ...launchForm,
+                            category: nextCat,
+                            jobFlowSelection: defaultFlowName,
+                          });
+                        }}
+                        className="w-full h-11 bg-white border border-slate-300 rounded-md px-4 py-2.5 text-sm font-bold text-slate-900 focus:outline-none focus:border-slate-900 cursor-pointer"
+                      >
+                        <option value="D">D Number (Part starts with D)</option>
+                        <option value="S">S Number (Part starts with S)</option>
+                        <option value="M">M Number (Part starts with M)</option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-2 uppercase tracking-wide">
                         R.F.E. Part Code <span className="text-rose-500">*</span>
                       </label>
                       <input
@@ -5580,9 +5846,19 @@ export default function JobCardsPage() {
                         required
                         value={launchForm.rfePartCode}
                         onChange={(e) => setLaunchForm({ ...launchForm, rfePartCode: e.target.value })}
-                        className="w-full h-11 bg-white border border-slate-300 rounded-md px-4 py-2.5 text-sm font-mono font-bold text-slate-900 focus:outline-none focus:border-slate-900 focus:ring-1 focus:ring-slate-900"
-                        placeholder="R.F.E. Part Code"
+                        className={`w-full h-11 bg-white border rounded-md px-4 py-2.5 text-sm font-mono font-bold text-slate-900 focus:outline-none focus:ring-1 ${
+                          launchForm.rfePartCode.trim() && detectCategoryFromPartCode(launchForm.rfePartCode) !== launchForm.category
+                            ? 'border-rose-500 focus:border-rose-600 focus:ring-rose-500 bg-rose-50/30'
+                            : 'border-slate-300 focus:border-slate-900 focus:ring-slate-900'
+                        }`}
+                        placeholder={`Must start with ${launchForm.category} (e.g. ${launchForm.category}3625)`}
                       />
+                      {launchForm.rfePartCode.trim() && detectCategoryFromPartCode(launchForm.rfePartCode) !== launchForm.category && (
+                        <p className="mt-1.5 text-[11px] font-bold text-rose-600 flex items-center gap-1">
+                          <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                          <span>{CATEGORY_MISMATCH_ERROR}</span>
+                        </p>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -5948,14 +6224,30 @@ export default function JobCardsPage() {
 
                     <div>
                       <label className="block text-xs font-bold text-slate-700 mb-2 uppercase tracking-wide">
-                        Job Flow Route <span className="text-rose-500">*</span>
+                        Job Flow Route ({launchForm.category} Number) <span className="text-rose-500">*</span>
                       </label>
                       <select
                         value={launchForm.jobFlowSelection}
                         onChange={(e) => setLaunchForm({ ...launchForm, jobFlowSelection: e.target.value })}
                         className="w-full h-11 bg-white border border-slate-300 rounded-md px-4 py-2.5 text-sm text-slate-800 focus:outline-none focus:border-slate-900 cursor-pointer font-medium"
                       >
-                        <option value="PF-01">PF-01 Standard Flow (20 Stages)</option>
+                        {(() => {
+                          const catFlows = availableFlows.filter(
+                            (f) => (f.category || detectCategoryFromFlowName(f.name) || 'D') === launchForm.category,
+                          );
+                          if (catFlows.length > 0) {
+                            return catFlows.map((f) => (
+                              <option key={f.id || f.name} value={f.name}>
+                                {f.name} ({f.totalSteps || f.steps?.length || 0} Stages)
+                              </option>
+                            ));
+                          }
+                          return JOB_CATEGORY_META[launchForm.category].flows.map((f) => (
+                            <option key={f.id} value={f.id}>
+                              {f.label}
+                            </option>
+                          ));
+                        })()}
                       </select>
                     </div>
                   </div>
@@ -6810,10 +7102,11 @@ export default function JobCardsPage() {
                   const parsedRejectQty = Math.min(Math.max(0, Number(fullMoveRejectQty) || 0), currentTotalPcb);
                   const movingPcbQty = Math.max(0, currentTotalPcb - parsedRejectQty);
                   const isRejectionRemarksNeeded = parsedRejectQty > 0 && !fullMoveRemarks.trim();
+                  const movStages = getFlowStagesForJob(selectedMovementJob);
                   const currentStageIdx = (selectedMovementJob.currentStageIndex !== undefined && selectedMovementJob.currentStageIndex >= 0)
                     ? selectedMovementJob.currentStageIndex
                     : normalizeStageIndex(selectedMovementJob.currentStageName);
-                  const nextStageTitle = PF01_STAGES[currentStageIdx + 1] || '20. PACKING (COMPLETED)';
+                  const nextStageTitle = movStages[currentStageIdx + 1] || `${movStages[movStages.length - 1] || '20. PACKING'} (COMPLETED)`;
 
                   return (
                     <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5 text-xs font-sans">
@@ -7064,10 +7357,11 @@ export default function JobCardsPage() {
                   const totalArea = selectedMovementJob.custPnlAreaSqm || selectedMovementJob.prodPnlAreaSqm || 45;
                   const movedArea = Number(((validMoveQty * totalArea) / masterPcb).toFixed(2));
                   const remArea = Number(((remPcb * totalArea) / masterPcb).toFixed(2));
+                  const partMovStages = getFlowStagesForJob(selectedMovementJob);
                   const currentStageIdx = (selectedMovementJob.currentStageIndex !== undefined && selectedMovementJob.currentStageIndex >= 0)
                     ? selectedMovementJob.currentStageIndex
                     : normalizeStageIndex(selectedMovementJob.currentStageName);
-                  const nextStageTitle = PF01_STAGES[currentStageIdx + 1] || '20. PACKING (COMPLETED)';
+                  const nextStageTitle = partMovStages[currentStageIdx + 1] || `${partMovStages[partMovStages.length - 1] || '20. PACKING'} (COMPLETED)`;
 
                   return (
                     <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5 text-xs font-sans">
@@ -8422,7 +8716,7 @@ export default function JobCardsPage() {
                   <div>
                     <div className="flex items-center gap-2">
                       <h3 className="font-extrabold text-slate-950 text-base sm:text-lg tracking-tight">
-                        Generate Outbound Gate Pass & Dispatch
+                        {JOB_CATEGORY_META[getCardCategory(dispatchTargetJob)].dispatchTitle}
                       </h3>
                       <span className="font-mono text-[11px] px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 font-extrabold border border-amber-300">
                         {dispatchTargetJob.jobCardNo}

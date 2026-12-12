@@ -1,5 +1,6 @@
 import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
+import { assertCategoryMatches, normalizeCategory, resolveEffectiveJobCategory } from '../../common/utils/job-category.util';
 
 @Injectable()
 export class DispatchesService {
@@ -8,24 +9,35 @@ export class DispatchesService {
   async createDispatch(data: any, userId: string) {
     const jobCard = await this.prisma.jobCard.findUnique({
       where: { id: data.jobCardId },
-      include: { customerPO: true }
+      include: { customerPO: true, product: true, processFlowMaster: true }
     });
 
     if (!jobCard) {
       throw new NotFoundException('Job Card not found');
     }
 
+    const expectedCategory = data.expectedCategory || data.category;
+    const jobCategory = assertCategoryMatches(expectedCategory, jobCard);
+
     if (jobCard.status !== 'COMPLETED' && jobCard.status !== 'READY_FOR_DISPATCH') {
       throw new BadRequestException('Job Card is not ready for dispatch');
     }
 
-    // Generate unique Dispatch No
-    const count = await this.prisma.dispatch.count();
-    const dispatchNo = `DSP-${String(count + 1).padStart(4, '0')}`;
+    // Generate unique category-scoped Dispatch No (DSP-D-0001, DSP-S-0001, DSP-M-0001)
+    const existingCatCount = await this.prisma.dispatch.count({
+      where: { category: jobCategory },
+    });
+    let seq = existingCatCount + 1;
+    let dispatchNo = `DSP-${jobCategory}-${String(seq).padStart(4, '0')}`;
+    while (await this.prisma.dispatch.findUnique({ where: { dispatchNo } })) {
+      seq++;
+      dispatchNo = `DSP-${jobCategory}-${String(seq).padStart(4, '0')}`;
+    }
 
     const dispatch = await this.prisma.dispatch.create({
       data: {
         dispatchNo,
+        category: jobCategory,
         jobCardId: data.jobCardId,
         dispatchedQty: data.dispatchedQty,
         destination: data.destination,
@@ -123,8 +135,8 @@ export class DispatchesService {
     return updated;
   }
 
-  async getAllDispatches() {
-    return this.prisma.dispatch.findMany({
+  async getAllDispatches(category?: string) {
+    const allDispatches = await this.prisma.dispatch.findMany({
       include: {
         createdBy: {
           select: { name: true, email: true }
@@ -132,6 +144,7 @@ export class DispatchesService {
         jobCard: {
           include: {
             product: true,
+            processFlowMaster: true,
             customerPO: {
               include: { customer: true }
             }
@@ -140,6 +153,24 @@ export class DispatchesService {
       },
       orderBy: { createdAt: 'desc' }
     });
+
+    const normalizedFilter = normalizeCategory(category);
+    if (!normalizedFilter) {
+      return allDispatches.map((d) => ({
+        ...d,
+        category: d.jobCard ? resolveEffectiveJobCategory(d.jobCard) : (normalizeCategory(d.category) || 'D'),
+      }));
+    }
+
+    return allDispatches
+      .filter((d) => {
+        const effCat = d.jobCard ? resolveEffectiveJobCategory(d.jobCard) : (normalizeCategory(d.category) || 'D');
+        return effCat === normalizedFilter;
+      })
+      .map((d) => ({
+        ...d,
+        category: d.jobCard ? resolveEffectiveJobCategory(d.jobCard) : normalizedFilter,
+      }));
   }
 
   async getDispatchById(id: string) {

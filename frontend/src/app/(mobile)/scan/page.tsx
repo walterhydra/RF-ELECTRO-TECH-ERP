@@ -4,11 +4,13 @@ import React, { useState, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { QrCode, Camera, ArrowRight, Search, AlertTriangle, Loader2, Package, ScanLine } from 'lucide-react';
 import { getApiBaseUrl } from '@/lib/utils';
+import { JOB_CATEGORY_META, JobCategory } from '@/lib/job-category';
 
 const API = getApiBaseUrl();
 
 export default function MobileScanPage() {
   const router = useRouter();
+  const [activeCategory, setActiveCategory] = useState<JobCategory>('D');
   const [manualInput, setManualInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -32,7 +34,7 @@ export default function MobileScanPage() {
         cleanVal = urlMatch[1].trim();
       }
 
-      const res = await fetch(`${API}/sub-job-cards/qr-lookup/${encodeURIComponent(cleanVal)}`, { headers });
+      const res = await fetch(`${API}/sub-job-cards/qr-lookup/${encodeURIComponent(cleanVal)}?category=${activeCategory}`, { headers });
 
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));
@@ -55,7 +57,7 @@ export default function MobileScanPage() {
 
       if (targetId) {
         setTimeout(() => {
-          router.push(`/stage-update/${targetId}`);
+          router.push(`/stage-update/${targetId}?category=${activeCategory}`);
         }, 600);
       }
     } catch (err: any) {
@@ -72,16 +74,42 @@ export default function MobileScanPage() {
 
   return (
     <div className="space-y-6 text-center h-full pb-8">
+      {/* Category Flow Selector */}
+      <div className="bg-slate-900/60 border border-slate-800 rounded-2xl p-3 space-y-2">
+        <p className="text-[10px] font-mono font-bold uppercase tracking-wider text-slate-400">
+          Select Process Flow Category (Zero-Mixing)
+        </p>
+        <div className="grid grid-cols-3 gap-2">
+          {(['D', 'S', 'M'] as JobCategory[]).map((cat) => (
+            <button
+              key={cat}
+              type="button"
+              onClick={() => {
+                setActiveCategory(cat);
+                setError('');
+                setLastResult(null);
+              }}
+              className={`py-2 px-2 rounded-xl text-xs font-bold border transition-all ${activeCategory === cat
+                ? 'bg-amber-500 text-slate-950 border-amber-400'
+                : 'bg-slate-950 text-slate-300 border-slate-800'
+                }`}
+            >
+              {JOB_CATEGORY_META[cat].shortLabel}
+            </button>
+          ))}
+        </div>
+      </div>
+
       {/* Scanner Viewfinder Area */}
       <div className="relative overflow-hidden rounded-3xl bg-slate-900/40 border border-slate-800/60 p-8 shadow-[0_8px_32px_rgba(0,0,0,0.4)] backdrop-blur-xl">
         {/* Decorative Glow */}
         <div className="absolute top-0 left-1/2 -translate-x-1/2 w-3/4 h-1/2 bg-amber-500/10 blur-[60px] pointer-events-none rounded-full" />
-        
+
         <div className="relative z-10 space-y-6">
           <div className="w-16 h-16 rounded-2xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-500 mx-auto shadow-[0_0_20px_rgba(245,158,11,0.2)]">
             <Camera className="w-7 h-7" />
           </div>
-          
+
           <div className="space-y-1">
             <h1 className="text-2xl font-display font-bold text-white tracking-tight">Scan QR Code</h1>
             <p className="text-sm text-slate-400 font-medium">
@@ -96,13 +124,13 @@ export default function MobileScanPage() {
             <div className="absolute top-4 right-4 w-8 h-8 border-t-2 border-r-2 border-amber-500 rounded-tr-lg opacity-80" />
             <div className="absolute bottom-4 left-4 w-8 h-8 border-b-2 border-l-2 border-amber-500 rounded-bl-lg opacity-80" />
             <div className="absolute bottom-4 right-4 w-8 h-8 border-b-2 border-r-2 border-amber-500 rounded-br-lg opacity-80" />
-            
+
             {/* Laser Animation */}
             <div className="absolute left-0 right-0 h-0.5 bg-amber-400 shadow-[0_0_15px_rgba(251,191,36,1)] top-[10%] animate-scan" />
-            
+
             {/* Background Grid */}
             <div className="absolute inset-0 bg-[linear-gradient(rgba(255,255,255,0.02)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,0.02)_1px,transparent_1px)] bg-[size:20px_20px]" />
-            
+
             <QrCode className="w-20 h-20 text-slate-700/50 z-0" />
           </div>
         </div>
@@ -116,7 +144,7 @@ export default function MobileScanPage() {
             MANUAL ENTRY
           </h3>
         </div>
-        
+
         <form onSubmit={handleManualSubmit} className="flex gap-3">
           <div className="relative flex-1 group">
             <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-500 group-focus-within:text-amber-500 transition-colors" />
@@ -152,14 +180,14 @@ export default function MobileScanPage() {
         {lastResult && !error && (
           <div className="p-4 rounded-2xl bg-emerald-950/40 border border-emerald-900/50 space-y-3 backdrop-blur-sm relative overflow-hidden">
             <div className="absolute -right-4 -top-4 w-24 h-24 bg-emerald-500/10 rounded-full blur-xl pointer-events-none" />
-            
+
             <div className="flex items-center gap-2 text-emerald-400">
               <div className="p-1.5 rounded-lg bg-emerald-500/20">
                 <Package className="w-4 h-4" />
               </div>
               <span className="text-xs font-mono font-bold tracking-wider">MATCH FOUND</span>
             </div>
-            
+
             <div className="text-left text-sm text-slate-200 font-mono space-y-2 bg-slate-950/50 p-3 rounded-xl border border-slate-800">
               <div className="flex justify-between items-center">
                 <span className="text-slate-500">ID</span>
@@ -176,7 +204,7 @@ export default function MobileScanPage() {
                 </div>
               )}
             </div>
-            
+
             <div className="flex items-center justify-center gap-2 text-emerald-400 text-xs font-mono font-medium pt-1">
               <Loader2 className="w-4 h-4 animate-spin" />
               <span>NAVIGATING TO UPDATE STAGE...</span>

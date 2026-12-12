@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { getApiBaseUrl, fetchApi, compressImageFile } from "@/lib/utils";
+import { CATEGORY_MISMATCH_ERROR, getCardCategory, JOB_CATEGORY_META, JobCategory } from "@/lib/job-category";
 import {
   Truck,
   Search,
@@ -33,6 +34,7 @@ import { format } from "date-fns";
 export default function DispatchesPage() {
   const [dispatches, setDispatches] = useState<any[]>([]);
   const [jobCards, setJobCards] = useState<any[]>([]);
+  const [activeCategory, setActiveCategory] = useState<JobCategory>('D');
   const [loading, setLoading] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
 
@@ -136,22 +138,31 @@ export default function DispatchesPage() {
 
   const handleCreateDispatch = async (e: React.FormEvent) => {
     e.preventDefault();
+    const targetCard = jobCards.find((jc: any) => jc.id === dispatchForm.jobCardId);
+    if (targetCard && getCardCategory(targetCard) !== activeCategory) {
+      setSuccessMsg(CATEGORY_MISMATCH_ERROR);
+      return;
+    }
     try {
-      await fetchApi('/dispatches', {
+      const res = await fetchApi('/dispatches', {
         method: "POST",
         body: JSON.stringify({
           ...dispatchForm,
+          expectedCategory: activeCategory,
+          category: activeCategory,
           dispatchedQty: Number(dispatchForm.dispatchedQty),
         }),
       });
-      
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        setSuccessMsg(errData.message || `Dispatch rejected (${res.status})`);
+        return;
+      }
       setIsDispatchModalOpen(false);
-      setSuccessMsg(`Outbound Dispatch created successfully`);
+      setSuccessMsg(`${JOB_CATEGORY_META[activeCategory].dispatchTitle} created successfully`);
       fetchData();
     } catch (error: any) {
-      setIsDispatchModalOpen(false);
-      setSuccessMsg(error?.message || `Outbound Dispatch logged`);
-      fetchData();
+      setSuccessMsg(error?.message || `Failed to create dispatch`);
     }
   };
 
@@ -193,7 +204,14 @@ export default function DispatchesPage() {
     }
   };
 
-  const filteredDispatches = dispatches.filter(
+  const categoryDispatches = dispatches.filter((d) => {
+    const cat = d.jobCard ? getCardCategory(d.jobCard) : ((d.category as JobCategory) || 'D');
+    return cat === activeCategory;
+  });
+
+  const categoryReadyJobCards = jobCards.filter((jc) => getCardCategory(jc) === activeCategory);
+
+  const filteredDispatches = categoryDispatches.filter(
     (d) =>
       d.dispatchNo?.toLowerCase().includes(searchTerm.toLowerCase()) ||
       d.jobCard?.jobCardNo?.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -201,10 +219,10 @@ export default function DispatchesPage() {
       d.courierName?.toLowerCase().includes(searchTerm.toLowerCase()),
   );
 
-  const totalDispatches = dispatches.length;
-  const inTransitCount = dispatches.filter((d) => d.deliveryStatus === "DISPATCHED").length;
-  const deliveredCount = dispatches.filter((d) => d.deliveryStatus === "DELIVERED").length;
-  const totalVolumeDispatched = dispatches.reduce((acc, curr) => acc + (curr.dispatchedQty || 0), 0);
+  const totalDispatches = categoryDispatches.length;
+  const inTransitCount = categoryDispatches.filter((d) => d.deliveryStatus === "DISPATCHED").length;
+  const deliveredCount = categoryDispatches.filter((d) => d.deliveryStatus === "DELIVERED").length;
+  const totalVolumeDispatched = categoryDispatches.reduce((acc, curr) => acc + (curr.dispatchedQty || 0), 0);
 
   return (
     <div className="space-y-6 p-6 max-w-[1400px] mx-auto pb-16 bg-slate-100 min-h-screen text-slate-900 font-sans">
@@ -229,12 +247,40 @@ export default function DispatchesPage() {
         </div>
 
         <button
-          onClick={() => setIsDispatchModalOpen(true)}
+          onClick={() => {
+            setDispatchForm((prev) => ({ ...prev, jobCardId: '' }));
+            setIsDispatchModalOpen(true);
+          }}
           className="bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold px-5 py-2.5 rounded-xl text-xs flex items-center justify-center gap-2 transition-all shadow-sm shrink-0"
         >
           <Plus className="w-4 h-4 stroke-[3]" />
-          <span>Create Outbound Dispatch</span>
+          <span>{JOB_CATEGORY_META[activeCategory].dispatchTitle}</span>
         </button>
+      </div>
+
+      {/* 3 Separate Job Dispatch Options (D, S, M) */}
+      <div className="bg-white border border-slate-200 p-3 rounded-2xl shadow-sm grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+        {(['D', 'S', 'M'] as JobCategory[]).map((cat, idx) => {
+          const meta = JOB_CATEGORY_META[cat];
+          const isSelected = activeCategory === cat;
+          const catDispCount = dispatches.filter((d) => (d.jobCard ? getCardCategory(d.jobCard) : (d.category || 'D')) === cat).length;
+          const catReadyCount = jobCards.filter((jc) => getCardCategory(jc) === cat).length;
+          return (
+            <button
+              key={cat}
+              type="button"
+              onClick={() => setActiveCategory(cat)}
+              className={`px-4 py-3 rounded-xl text-xs font-extrabold flex items-center justify-between gap-2 border transition-all cursor-pointer ${
+                isSelected ? meta.activeTabClass : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+              }`}
+            >
+              <span>{idx + 1}. {meta.dispatchTitle}</span>
+              <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono ${isSelected ? 'bg-white/20 text-white' : 'bg-slate-200 text-slate-700'}`}>
+                {catReadyCount} Ready / {catDispCount} Sent
+              </span>
+            </button>
+          );
+        })}
       </div>
 
       {/* Success Notification */}
@@ -313,7 +359,7 @@ export default function DispatchesPage() {
         </div>
 
         <span className="text-xs text-slate-500 font-mono hidden sm:inline">
-          Showing {filteredDispatches.length} of {dispatches.length} Gate Passes
+          Showing {filteredDispatches.length} of {categoryDispatches.length} {activeCategory}-Category Gate Passes
         </span>
       </div>
 
@@ -488,8 +534,8 @@ export default function DispatchesPage() {
                   <Truck className="w-5 h-5" />
                 </div>
                 <div>
-                  <h2 className="text-lg font-bold text-slate-900">Create Outbound Dispatch & Gate Pass</h2>
-                  <p className="text-xs text-slate-500 font-mono">DELIVERY CHALLAN ENTRY</p>
+                  <h2 className="text-lg font-bold text-slate-900">{JOB_CATEGORY_META[activeCategory].dispatchTitle}</h2>
+                  <p className="text-xs text-slate-500 font-mono">DELIVERY CHALLAN ENTRY • {activeCategory} NUMBER ONLY</p>
                 </div>
               </div>
               <button
@@ -502,16 +548,29 @@ export default function DispatchesPage() {
 
             <form onSubmit={handleCreateDispatch} className="space-y-4 text-xs">
               <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">SELECT COMPLETED JOB CARD *</label>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">SELECT COMPLETED {activeCategory} NUMBER JOB CARD *</label>
                 <select
                   required
                   value={dispatchForm.jobCardId}
-                  onChange={(e) => setDispatchForm({ ...dispatchForm, jobCardId: e.target.value })}
+                  onChange={(e) => {
+                    const selectedJc = categoryReadyJobCards.find((jc: any) => jc.id === e.target.value);
+                    const goodQty = selectedJc ? Math.max(0, (selectedJc.totalPcbQty || selectedJc.totalQty || 0) - (selectedJc.rejectedPcbQty || 0)) : '';
+                    const dest = selectedJc?.customerPO?.customer?.address || '';
+                    setDispatchForm({
+                      ...dispatchForm,
+                      jobCardId: e.target.value,
+                      dispatchedQty: goodQty ? String(goodQty) : dispatchForm.dispatchedQty,
+                      destination: dest || dispatchForm.destination,
+                    });
+                  }}
                   className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 focus:bg-white focus:outline-none focus:border-amber-500 font-medium"
                 >
-                  <option value="">-- Choose Job Card Ready for Dispatch --</option>
-                  <option value="jc-1">JC-2026-001 — Main Motherboard V2 (2,500 PCS)</option>
-                  <option value="jc-2">JC-2026-003 — Power Supply PCB (5,000 PCS)</option>
+                  <option value="">-- Choose {activeCategory} Number Job Card Ready for Dispatch --</option>
+                  {categoryReadyJobCards.map((jc: any) => (
+                    <option key={jc.id} value={jc.id}>
+                      {jc.jobCardNo} ({jc.rfePartCode || '—'}) — {jc.customerPartNo || jc.product?.name || 'PCB'} ({jc.totalPcbQty || jc.totalQty || 0} PCS)
+                    </option>
+                  ))}
                 </select>
               </div>
 

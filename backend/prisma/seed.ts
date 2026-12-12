@@ -270,12 +270,13 @@ async function main() {
   });
   console.log('✅ Seeded Default Customer & Portal Access');
 
-  // 6. Default Process Flow Master (PF-01)
+  // 6. Default Process Flow Master (PF-01 for D, SF-01 & SF-02 for S, MF-01 for M)
   const defaultFlow = await prisma.processFlowMaster.upsert({
     where: { name: 'PF-01' },
-    update: { totalSteps: 20 },
+    update: { totalSteps: 20, category: 'D' },
     create: {
       name: 'PF-01',
+      category: 'D',
       totalSteps: 20,
       isActive: true,
       createdById: adminUser.id,
@@ -299,6 +300,65 @@ async function main() {
     console.log('✅ Seeded PF-01 Process Flow Steps (20 stages)');
   }
   console.log('✅ Seeded Default Process Flow Master (PF-01)');
+
+  // 6b. Seed S Number (2 flows) and M Number (1 flow) Process Flow Masters
+  const categoryFlowsToSeed = [
+    {
+      name: 'SF-01',
+      category: 'S',
+      stageNames: [
+        '1. SHEARING', '2. DRILLING', '3. DRL-QC', '5. PIT', '6. PIT-QC', '8. ETCHING',
+        '9. PREMASK-QC/AOI', '10. PISM', '11. PISM-QC', '12. LEGEND PRINT', '13. HASL',
+        '14. HASL-QC', '15. ROUTING', '16. VG', '17. BBT', '18. FQC (AI)', '19. PDI-AQL', '20. PACKING',
+      ],
+    },
+    {
+      name: 'SF-02',
+      category: 'S',
+      stageNames: [
+        '1. SHEARING', '5. PIT', '8. ETCHING', '9. PREMASK-QC/AOI', '10. PISM', '11. PISM-QC',
+        '12. LEGEND PRINT', '13. HASL', '14. HASL-QC', '15. ROUTING', '16. VG',
+        '18. FQC (AI)', '19. PDI-AQL', '20. PACKING',
+      ],
+    },
+    {
+      name: 'MF-01',
+      category: 'M',
+      stageNames: stages.map((s) => s.name),
+    },
+  ];
+
+  for (const flowDef of categoryFlowsToSeed) {
+    const flow = await prisma.processFlowMaster.upsert({
+      where: { name: flowDef.name },
+      update: { category: flowDef.category },
+      create: {
+        name: flowDef.name,
+        category: flowDef.category,
+        totalSteps: flowDef.stageNames.length,
+        isActive: true,
+        createdById: adminUser.id,
+      },
+    });
+    const stepCount = await prisma.processFlowStep.count({
+      where: { processFlowMasterId: flow.id },
+    });
+    if (stepCount === 0) {
+      for (let i = 0; i < flowDef.stageNames.length; i++) {
+        const sId = stageMap[flowDef.stageNames[i]];
+        if (sId) {
+          await prisma.processFlowStep.create({
+            data: {
+              processFlowMasterId: flow.id,
+              stageId: sId,
+              stepOrder: i + 1,
+            },
+          });
+        }
+      }
+      console.log(`✅ Seeded ${flowDef.name} (${flowDef.category}) Process Flow Steps (${flowDef.stageNames.length} stages)`);
+    }
+  }
 
   // 7. Seed Sample Products & Open Customer POs
   const product1 = await prisma.product.upsert({

@@ -98,6 +98,7 @@ model User {
 model ProcessFlowMaster {
   id          String            @id @default(uuid()) @db.Uuid
   name        String            @unique @db.VarChar(150)
+  category    String            @default("D") @db.VarChar(10)
   totalSteps  Int               @default(0) @map("total_steps")
   isActive    Boolean           @default(true) @map("is_active")
   createdById String            @map("created_by") @db.Uuid
@@ -231,6 +232,7 @@ model CustomerPO {
 model JobCard {
   id                  String            @id @default(uuid()) @db.Uuid
   jobCardNo           String            @unique @map("job_card_no") @db.VarChar(50)
+  category            String            @default("D") @db.VarChar(10)
   customerPoId        String            @map("customer_po_id") @db.Uuid
   productId           String            @map("product_id") @db.Uuid
   processFlowMasterId String            @map("process_flow_master_id") @db.Uuid
@@ -261,6 +263,7 @@ model JobCard {
   subJobCards         SubJobCard[]
 
   @@index([jobCardNo])
+  @@index([category])
   @@index([customerPoId])
   @@index([status])
   @@map("job_cards")
@@ -336,6 +339,7 @@ model StageMovementLog {
 model Dispatch {
   id               String         @id @default(uuid()) @db.Uuid
   dispatchNo       String         @unique @map("dispatch_no") @db.VarChar(50)
+  category         String         @default("D") @db.VarChar(10)
   jobCardId        String         @map("job_card_id") @db.Uuid
   dispatchedQty    Int            @map("dispatched_qty")
   destination      String
@@ -361,6 +365,7 @@ model Dispatch {
   jobCard          JobCard        @relation(fields: [jobCardId], references: [id])
 
   @@index([dispatchNo])
+  @@index([category])
   @@index([jobCardId])
   @@index([deliveryStatus])
   @@map("dispatches")

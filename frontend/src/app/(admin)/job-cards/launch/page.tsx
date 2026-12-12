@@ -23,6 +23,13 @@ import {
 } from 'lucide-react';
 
 import { getApiBaseUrl, fetchApi, compressImageFile } from '@/lib/utils';
+import {
+  CATEGORY_MISMATCH_ERROR,
+  detectCategoryFromFlowName,
+  detectCategoryFromPartCode,
+  JOB_CATEGORY_META,
+  JobCategory,
+} from '@/lib/job-category';
 
 export default function JobCardLaunchPage() {
   const router = useRouter();
@@ -31,7 +38,9 @@ export default function JobCardLaunchPage() {
   const [toast, setToast] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
   // Form Defaults
+  const [availableFlows, setAvailableFlows] = useState<any[]>([]);
   const [launchForm, setLaunchForm] = useState({
+    category: 'D' as JobCategory,
     jobCardNo: '',
     photoUrl: '',
     customerPartNo: '',
@@ -50,6 +59,12 @@ export default function JobCardLaunchPage() {
       ...prev,
       jobCardNo: `26-27-${Math.floor(1000 + Math.random() * 9000)}`,
     }));
+    fetchApi('/process-stages/flows')
+      .then((res) => (res.ok ? res.json() : []))
+      .then((data) => {
+        if (Array.isArray(data)) setAvailableFlows(data);
+      })
+      .catch(() => {});
   }, []);
 
   const [photoPreview, setPhotoPreview] = useState<string | null>(null);
@@ -62,6 +77,24 @@ export default function JobCardLaunchPage() {
 
   const handleFormSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+
+    const selectedCat = launchForm.category;
+    const partCat = detectCategoryFromPartCode(launchForm.rfePartCode);
+    const matchedFlowObj = availableFlows.find((f) => f.name === launchForm.jobFlowSelection);
+    const flowCat: JobCategory =
+      (matchedFlowObj?.category as JobCategory) ||
+      detectCategoryFromFlowName(launchForm.jobFlowSelection) ||
+      selectedCat;
+
+    if (!partCat) {
+      showToastMsg('R.F.E. Part Code must start with D, S, or M to match a Job Card Category.', 'error');
+      return;
+    }
+    if (partCat !== selectedCat || flowCat !== selectedCat) {
+      showToastMsg(CATEGORY_MISMATCH_ERROR, 'error');
+      return;
+    }
+
     setIsLoading(true);
 
     try {
@@ -70,6 +103,8 @@ export default function JobCardLaunchPage() {
       const prodPnlAreaSqm = Number(launchForm.prodPnlAreaSqm) || 45;
 
       const payload = {
+        category: selectedCat,
+        expectedCategory: selectedCat,
         jobCardNo: launchForm.jobCardNo,
         customerPartNo: launchForm.customerPartNo,
         rfePartCode: launchForm.rfePartCode,
@@ -194,7 +229,7 @@ export default function JobCardLaunchPage() {
               </div>
 
               <span className="px-3 py-1 bg-amber-400/20 text-amber-300 font-mono font-extrabold text-xs rounded-xl border border-amber-400/30">
-                FLOW: PF-01 (20 STAGES)
+                {launchForm.category} NUMBER • FLOW: {launchForm.jobFlowSelection}
               </span>
             </div>
 
@@ -287,6 +322,44 @@ export default function JobCardLaunchPage() {
                 </div>
               </div>
 
+              {/* Grid 0: Job Card Category Workflow Selector */}
+              <div className="bg-slate-900/70 border border-slate-700 p-4 rounded-2xl">
+                <label className="block font-bold text-amber-300 mb-2">Job Card Category (Strict Workflow Isolation) *</label>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  {(['D', 'S', 'M'] as JobCategory[]).map((cat) => {
+                    const meta = JOB_CATEGORY_META[cat];
+                    const isActive = launchForm.category === cat;
+                    return (
+                      <button
+                        key={cat}
+                        type="button"
+                        onClick={() => {
+                          const catFlows = availableFlows.filter(
+                            (f) => (f.category || detectCategoryFromFlowName(f.name) || 'D') === cat,
+                          );
+                          const defaultFlowName = catFlows[0]?.name || meta.defaultFlow;
+                          setLaunchForm({
+                            ...launchForm,
+                            category: cat,
+                            jobFlowSelection: defaultFlowName,
+                          });
+                        }}
+                        className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                          isActive
+                            ? 'bg-amber-500 text-slate-950 border-amber-300 font-black shadow-md'
+                            : 'bg-slate-950 text-slate-300 border-slate-700 hover:border-slate-500'
+                        }`}
+                      >
+                        <div className="text-xs font-mono font-black">{meta.label}</div>
+                        <div className={`text-[10px] mt-0.5 ${isActive ? 'text-slate-900' : 'text-slate-400'}`}>
+                          RFE Part starts with &quot;{cat}&quot; • {meta.flows.length} Flow{meta.flows.length > 1 ? 's' : ''}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
               {/* Grid 1: Job Card No, Launch Date & Target Date */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div>
@@ -345,9 +418,16 @@ export default function JobCardLaunchPage() {
                     required
                     value={launchForm.rfePartCode}
                     onChange={(e) => setLaunchForm({ ...launchForm, rfePartCode: e.target.value })}
-                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 font-mono font-bold text-amber-300 focus:outline-none focus:border-amber-400"
-                    placeholder="R.F.E. Part Code"
+                    className={`w-full bg-slate-950 border rounded-xl px-3.5 py-2.5 font-mono font-bold focus:outline-none ${
+                      launchForm.rfePartCode.trim() && detectCategoryFromPartCode(launchForm.rfePartCode) !== launchForm.category
+                        ? 'border-rose-500 text-rose-300 focus:border-rose-400'
+                        : 'border-slate-700 text-amber-300 focus:border-amber-400'
+                    }`}
+                    placeholder={`Must start with ${launchForm.category} (e.g. ${launchForm.category}3625)`}
                   />
+                  {launchForm.rfePartCode.trim() && detectCategoryFromPartCode(launchForm.rfePartCode) !== launchForm.category && (
+                    <p className="text-[11px] font-bold text-rose-400 mt-1">{CATEGORY_MISMATCH_ERROR}</p>
+                  )}
                 </div>
 
                 <div>
@@ -425,13 +505,29 @@ export default function JobCardLaunchPage() {
                 </div>
 
                 <div>
-                  <label className="block font-bold text-slate-300 mb-1">Job Flow Selection *</label>
+                  <label className="block font-bold text-slate-300 mb-1">Job Flow Selection ({launchForm.category} Flow) *</label>
                   <select
                     value={launchForm.jobFlowSelection}
                     onChange={(e) => setLaunchForm({ ...launchForm, jobFlowSelection: e.target.value })}
                     className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 font-bold text-white"
                   >
-                    <option value="PF-01">PF-01 Standard PCB Flow (20 Stages)</option>
+                    {(() => {
+                      const catFlows = availableFlows.filter(
+                        (f) => (f.category || detectCategoryFromFlowName(f.name) || 'D') === launchForm.category,
+                      );
+                      if (catFlows.length > 0) {
+                        return catFlows.map((f) => (
+                          <option key={f.id || f.name} value={f.name}>
+                            {f.name} ({f.totalSteps || f.steps?.length || 0} Stages)
+                          </option>
+                        ));
+                      }
+                      return JOB_CATEGORY_META[launchForm.category].flows.map((f) => (
+                        <option key={f.id} value={f.id}>
+                          {f.label}
+                        </option>
+                      ));
+                    })()}
                   </select>
                 </div>
               </div>

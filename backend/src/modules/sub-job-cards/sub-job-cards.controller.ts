@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Patch, Param, Body, UseGuards, Req } from '@nestjs/common';
+import { Controller, Get, Post, Patch, Param, Body, Query, UseGuards, Req } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
 import { SubJobCardsService } from './sub-job-cards.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -19,8 +19,8 @@ export class SubJobCardsController {
   @Get('qr-lookup/:qrValue')
   @Public()
   @ApiOperation({ summary: 'Resolve any QR string or Barcode to its Job Card or Sub Job Card record' })
-  async findByQrValue(@Param('qrValue') qrValue: string) {
-    return this.subJobCardsService.findByQrValue(decodeURIComponent(qrValue));
+  async findByQrValue(@Param('qrValue') qrValue: string, @Query('category') category?: string) {
+    return this.subJobCardsService.findByQrValue(decodeURIComponent(qrValue), category);
   }
 
   @Get(':id')
