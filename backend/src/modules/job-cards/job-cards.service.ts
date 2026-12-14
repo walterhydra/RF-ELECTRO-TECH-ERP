@@ -2058,32 +2058,78 @@ export class JobCardsService {
       });
     }
 
-    // 2. Ensure initial launch entry exists as the foundational record of the Job Card lifecycle
-    const hasLaunchEvent = formattedLogs.some((l) => l.remarkType === 'INITIAL_LAUNCH');
-    if (!hasLaunchEvent && (jobCard.launchedAt || jobCard.createdAt)) {
-      const totalQty = jobCard.totalPcbQty || jobCard.totalQty || 0;
+    // 2. Ensure initial launch & creation entries exist as foundational records of the Job Card lifecycle
+    const totalQty = Number(jobCard.totalPcbQty || jobCard.totalQty || 0);
+    const defaultCreator = jobCard.createdBy || {
+      id: jobCard.createdById || 'planner',
+      name: 'Production Planner',
+      email: 'planner@rfelectrotech.com',
+      role: { name: 'PLANNER' },
+      department: { name: 'Planning & Control' },
+    };
+
+    const existingLaunchLog = formattedLogs.find(
+      (l) => l.remarkType === 'INITIAL_LAUNCH' || String(l.id || '').startsWith('initial-launch-'),
+    );
+    const createdTimeMs = jobCard.createdAt ? new Date(jobCard.createdAt).getTime() : 0;
+    const launchedTimeMs = jobCard.launchedAt
+      ? new Date(jobCard.launchedAt).getTime()
+      : (existingLaunchLog?.createdAt ? new Date(existingLaunchLog.createdAt).getTime() : 0);
+
+    if (!existingLaunchLog && jobCard.launchedAt) {
+      const sameTimeAutoLaunch = createdTimeMs > 0 && Math.abs(launchedTimeMs - createdTimeMs) <= 60000;
       formattedLogs.push({
         id: `initial-launch-${jobCard.id}`,
-        createdAt: jobCard.launchedAt || jobCard.createdAt,
+        createdAt: jobCard.launchedAt,
         subJobCard: { subJobCardNo: jobCard.jobCardNo },
-        stage: { name: '1. SHEARING (INITIAL LAUNCH)' },
-        stageName: '1. SHEARING (INITIAL LAUNCH)',
+        stage: { name: sameTimeAutoLaunch ? '1. SHEARING (CREATED & LAUNCHED)' : '1. SHEARING (INITIAL LAUNCH)' },
+        stageName: sameTimeAutoLaunch ? '1. SHEARING (CREATED & LAUNCHED)' : '1. SHEARING (INITIAL LAUNCH)',
         qtyReceived: totalQty,
         qtyForwarded: totalQty,
         qtyProcessed: totalQty,
         qtyRejected: 0,
         qtyHold: 0,
         remarkType: 'INITIAL_LAUNCH',
-        remarks: 'Job Card released to shop floor for production launch',
-        createdBy: jobCard.createdBy || {
-          id: jobCard.createdById || 'planner',
-          name: 'Production Planner',
-          email: 'planner@rfelectrotech.com',
-          role: { name: 'PLANNER' },
-          department: { name: 'Planning & Control' },
-        },
+        remarks: sameTimeAutoLaunch
+          ? 'Job Card created & immediately released to shop floor (1. SHEARING)'
+          : 'Job Card released to shop floor for production launch',
+        createdBy: defaultCreator,
       });
     }
+
+    const hasCreatedLog = formattedLogs.some((l) => l.remarkType === 'JOB_CREATED');
+    const needsSeparateCreatedEntry =
+      !hasCreatedLog &&
+      createdTimeMs > 0 &&
+      (
+        !launchedTimeMs ||
+        Math.abs(launchedTimeMs - createdTimeMs) > 60000 ||
+        (existingLaunchLog?.createdById && jobCard.createdById && existingLaunchLog.createdById !== jobCard.createdById)
+      );
+
+    if (needsSeparateCreatedEntry) {
+      formattedLogs.push({
+        id: `job-created-${jobCard.id}`,
+        createdAt: jobCard.createdAt,
+        subJobCard: { subJobCardNo: jobCard.jobCardNo },
+        stage: { name: launchedTimeMs ? 'JOB CARD CREATED' : 'JOB CARD CREATED (PENDING LAUNCH)' },
+        stageName: launchedTimeMs ? 'JOB CARD CREATED' : 'JOB CARD CREATED (PENDING LAUNCH)',
+        qtyReceived: totalQty,
+        qtyForwarded: totalQty,
+        qtyProcessed: totalQty,
+        qtyRejected: 0,
+        qtyHold: 0,
+        remarkType: 'JOB_CREATED',
+        remarks: launchedTimeMs
+          ? 'Job Card created in ERP system'
+          : 'Job Card created in ERP system (awaiting shop floor launch)',
+        createdBy: defaultCreator,
+      });
+    }
+
+    formattedLogs.sort(
+      (a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime(),
+    );
 
     return this.filterLogsForUser(formattedLogs, user);
   }

@@ -1803,8 +1803,71 @@ export default function JobCardsPage() {
         }
       }
 
-      // 100% Live database records only - NO mock or synthetic rows
-      setHistoryLogs(rawLogs);
+      // Ensure real Job Card creation / launch timestamps from DB record are always visible in lifecycle history
+      const enrichedLogs = [...rawLogs];
+      const hasLaunchLog = enrichedLogs.some(
+        (l: any) => String(l.remarkType || '').includes('INITIAL_LAUNCH') || String(l.id || '').includes('initial-launch'),
+      );
+      const hasCreatedLog = enrichedLogs.some(
+        (l: any) => String(l.remarkType || '').includes('JOB_CREATED') || String(l.id || '').includes('job-created'),
+      );
+      const totalQty = Number(job.totalPcbQty || job.custPnlQty || job.totalQty || 0);
+      const creatorInfo = job.createdBy || {
+        id: job.createdById || '',
+        name: 'System / Planner',
+        email: '',
+        role: { name: 'ADMIN' },
+      };
+
+      const createdMs = job.createdAt ? new Date(job.createdAt).getTime() : 0;
+      const launchedMs = job.launchedAt ? new Date(job.launchedAt).getTime() : 0;
+
+      if (!hasLaunchLog && job.launchedAt) {
+        const sameTimeAutoLaunch = createdMs > 0 && Math.abs(launchedMs - createdMs) <= 60000;
+        enrichedLogs.push({
+          id: `initial-launch-${job.id}`,
+          createdAt: job.launchedAt,
+          subJobCard: { subJobCardNo: job.jobCardNo },
+          stage: { name: sameTimeAutoLaunch ? '1. SHEARING (CREATED & LAUNCHED)' : '1. SHEARING (INITIAL LAUNCH)' },
+          stageName: sameTimeAutoLaunch ? '1. SHEARING (CREATED & LAUNCHED)' : '1. SHEARING (INITIAL LAUNCH)',
+          qtyReceived: totalQty,
+          qtyForwarded: totalQty,
+          qtyProcessed: totalQty,
+          qtyRejected: 0,
+          qtyHold: 0,
+          remarkType: 'INITIAL_LAUNCH',
+          remarks: sameTimeAutoLaunch
+            ? 'Job Card created & immediately released to shop floor (1. SHEARING)'
+            : 'Job Card released to shop floor for production launch',
+          createdBy: creatorInfo,
+        });
+      }
+
+      if (!hasCreatedLog && job.createdAt && (!job.launchedAt || Math.abs(launchedMs - createdMs) > 60000)) {
+        enrichedLogs.push({
+          id: `job-created-${job.id}`,
+          createdAt: job.createdAt,
+          subJobCard: { subJobCardNo: job.jobCardNo },
+          stage: { name: job.launchedAt ? 'JOB CARD CREATED' : 'JOB CARD CREATED (PENDING LAUNCH)' },
+          stageName: job.launchedAt ? 'JOB CARD CREATED' : 'JOB CARD CREATED (PENDING LAUNCH)',
+          qtyReceived: totalQty,
+          qtyForwarded: totalQty,
+          qtyProcessed: totalQty,
+          qtyRejected: 0,
+          qtyHold: 0,
+          remarkType: 'JOB_CREATED',
+          remarks: job.launchedAt
+            ? 'Job Card created in ERP system'
+            : 'Job Card created in ERP system (awaiting shop floor launch)',
+          createdBy: creatorInfo,
+        });
+      }
+
+      enrichedLogs.sort(
+        (a: any, b: any) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime(),
+      );
+
+      setHistoryLogs(enrichedLogs);
       setHistoryLastUpdated(new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
     } catch (err) {
       console.error('Failed to fetch job card history', err);
@@ -8258,6 +8321,114 @@ export default function JobCardsPage() {
                     </div>
                   );
                 })()}
+
+                {/* ── Lifecycle Audit Strip: Created Date/By & Launched Date/By ── */}
+                {(() => {
+                  const initLog = historyLogs.find(
+                    (l: any) => String(l.remarkType || '').includes('INITIAL_LAUNCH') || String(l.id || '').includes('initial-launch'),
+                  );
+                  const createdLog = historyLogs.find(
+                    (l: any) => String(l.remarkType || '').includes('JOB_CREATED') || String(l.id || '').includes('job-created'),
+                  );
+
+                  const formatStamp = (val?: string | Date | null) => {
+                    if (!val) return null;
+                    const d = new Date(val);
+                    if (isNaN(d.getTime())) return null;
+                    return `${d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })} • ${d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`;
+                  };
+
+                  const createdUser = createdLog?.createdBy || historyModalJob.createdBy;
+                  const createdByName = createdUser?.name || 'System / Planner';
+                  const createdById = createdUser?.email || (createdUser?.id && createdUser.id !== 'planner' ? createdUser.id : '');
+                  const createdStamp = formatStamp(createdLog?.createdAt || historyModalJob.createdAt);
+
+                  const launchedVal = initLog?.createdAt || historyModalJob.launchedAt || (historyModalJob.status !== 'UNLAUNCHED' ? historyModalJob.createdAt : null);
+                  const launchedStamp = formatStamp(launchedVal);
+                  const launchedUser = initLog?.createdBy || historyModalJob.createdBy;
+                  const launchedByName = launchedUser?.name || 'Production Planner';
+                  const launchedById = launchedUser?.email || (launchedUser?.id && launchedUser.id !== 'planner' ? launchedUser.id : '');
+
+                  const compLog = historyLogs.find(
+                    (l: any) => String(l.remarkType || '').includes('JOB_COMPLETED') || String(l.id || '').includes('completed-summary'),
+                  );
+                  const completedStamp = formatStamp(compLog?.createdAt || historyModalJob.completedAt);
+                  const completedUser = compLog?.createdBy || historyModalJob.completedBy || historyModalJob.lastMovementBy;
+                  const completedByName = completedUser?.name || 'Admin';
+
+                  return (
+                    <div className={`mt-2.5 sm:mt-3 grid grid-cols-1 ${completedStamp ? 'md:grid-cols-3' : 'md:grid-cols-2'} gap-2 sm:gap-3 text-xs`}>
+                      <div className="bg-white border border-slate-200/90 rounded-lg px-3 py-2 flex items-center justify-between gap-2 shadow-2xs">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <div className="w-7 h-7 rounded-md bg-slate-100 text-slate-700 flex items-center justify-center shrink-0">
+                            <FileText className="w-3.5 h-3.5" />
+                          </div>
+                          <div className="min-w-0">
+                            <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-slate-400 block">
+                              Job Card Created
+                            </span>
+                            <div className="font-bold text-slate-900 truncate">
+                              {createdStamp || 'Not Recorded'}
+                            </div>
+                          </div>
+                        </div>
+                        <div className="text-right shrink-0">
+                          <div className="font-bold text-slate-800">{createdByName}</div>
+                          {createdById && (
+                            <div className="text-[10px] font-mono text-indigo-700 truncate max-w-[160px]" title={createdById}>
+                              {createdById}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="bg-white border border-slate-200/90 rounded-lg px-3 py-2 flex items-center justify-between gap-2 shadow-2xs">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <div className={`w-7 h-7 rounded-md flex items-center justify-center shrink-0 ${launchedStamp ? 'bg-indigo-50 text-indigo-600' : 'bg-amber-50 text-amber-600'}`}>
+                            <Zap className="w-3.5 h-3.5" />
+                          </div>
+                          <div className="min-w-0">
+                            <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-slate-400 block">
+                              Launched to Floor
+                            </span>
+                            <div className={`font-bold truncate ${launchedStamp ? 'text-slate-900' : 'text-amber-700'}`}>
+                              {launchedStamp || 'Pending Launch (Unlaunched)'}
+                            </div>
+                          </div>
+                        </div>
+                        {launchedStamp && (
+                          <div className="text-right shrink-0">
+                            <div className="font-bold text-slate-800">{launchedByName}</div>
+                            {launchedById && (
+                              <div className="text-[10px] font-mono text-indigo-700 truncate max-w-[160px]" title={launchedById}>
+                                {launchedById}
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+
+                      {completedStamp && (
+                        <div className="bg-emerald-50/50 border border-emerald-200 rounded-lg px-3 py-2 flex items-center justify-between gap-2 shadow-2xs">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <div className="w-7 h-7 rounded-md bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                            </div>
+                            <div className="min-w-0">
+                              <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-emerald-700 block">
+                                Completed
+                              </span>
+                              <div className="font-bold text-slate-900 truncate">{completedStamp}</div>
+                            </div>
+                          </div>
+                          <div className="text-right shrink-0">
+                            <div className="font-bold text-emerald-900">{completedByName}</div>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
 
               {/* ── Toolbar: Search & Filters (Clean Fixed Spacing, No Overlap) ── */}
@@ -8430,6 +8601,7 @@ export default function JobCardsPage() {
                             const timeStr = dateObj ? dateObj.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '';
                             
                             const isRej = (Number(log.qtyRejected) || 0) > 0 || String(log.remarkType || '').toUpperCase().includes('REJECT');
+                            const isCreated = String(log.remarkType || '').includes('JOB_CREATED') || String(log.id || '').includes('job-created');
                             const isInit = String(log.remarkType || '').includes('INITIAL_LAUNCH') || String(log.id || '').includes('initial-launch');
                             const isComp = String(log.remarkType || '').includes('JOB_COMPLETED') || String(log.id || '').includes('completed-summary');
                             const isSplit = String(log.remarkType || '').includes('SPLIT');
@@ -8451,6 +8623,7 @@ export default function JobCardsPage() {
                                 <div className={`absolute -left-7 top-4 w-6 h-6 rounded-full border-2 border-white shadow-xs flex items-center justify-center ${
                                   isRej ? 'bg-rose-600 text-white' :
                                   isComp ? 'bg-emerald-600 text-white' :
+                                  isCreated ? 'bg-indigo-600 text-white' :
                                   isInit ? 'bg-slate-900 text-white' :
                                   isSplit ? 'bg-amber-500 text-white' :
                                   isInc ? 'bg-amber-500 text-white' :
@@ -8460,6 +8633,8 @@ export default function JobCardsPage() {
                                     <AlertTriangle className="w-3 h-3" />
                                   ) : isComp ? (
                                     <CheckCircle2 className="w-3 h-3" />
+                                  ) : isCreated ? (
+                                    <FileText className="w-3 h-3" />
                                   ) : isInit ? (
                                     <Zap className="w-3 h-3" />
                                   ) : (
@@ -8491,6 +8666,10 @@ export default function JobCardsPage() {
                                       ) : isComp ? (
                                         <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                                           Production Completed
+                                        </span>
+                                      ) : isCreated ? (
+                                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                                          Job Created
                                         </span>
                                       ) : isInit ? (
                                         <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-800 border border-slate-300">
@@ -8596,6 +8775,7 @@ export default function JobCardsPage() {
                             const dateStr = dateObj ? dateObj.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '-';
                             const timeStr = dateObj ? dateObj.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '';
                             const isRej = (Number(log.qtyRejected) || 0) > 0 || String(log.remarkType || '').toUpperCase().includes('REJECT');
+                            const isCreated = String(log.remarkType || '').includes('JOB_CREATED') || String(log.id || '').includes('job-created');
                             const isInit = String(log.remarkType || '').includes('INITIAL_LAUNCH') || String(log.id || '').includes('initial-launch');
                             const isComp = String(log.remarkType || '').includes('JOB_COMPLETED') || String(log.id || '').includes('completed-summary');
                             const isSplit = String(log.remarkType || '').includes('SPLIT');
@@ -8634,6 +8814,10 @@ export default function JobCardsPage() {
                                   ) : isComp ? (
                                     <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                                       Completed
+                                    </span>
+                                  ) : isCreated ? (
+                                    <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                                      Created
                                     </span>
                                   ) : isInit ? (
                                     <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-slate-100 text-slate-800 border border-slate-300">

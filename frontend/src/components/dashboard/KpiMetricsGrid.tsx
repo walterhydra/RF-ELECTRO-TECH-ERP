@@ -27,14 +27,27 @@ export const KpiMetricsGrid: React.FC<KpiMetricsGridProps> = ({
   onSelectHoldDetails,
   onSelectBreakdownDetails,
 }) => {
+  const isRejectionWithinTarget = kpis.monthRejectionPercent <= kpis.monthRejectionTarget;
+  const monthProdPercent = kpis.monthProductionTarget > 0
+    ? Math.round((kpis.monthProductionSqm / kpis.monthProductionTarget) * 100)
+    : 0;
+  const monthDispatchPercent = kpis.monthProductionSqm > 0
+    ? Math.min(100, Math.round((kpis.monthDispatchedSqm / kpis.monthProductionSqm) * 100))
+    : 0;
+  const todaySpeedPercent = kpis.todayTargetMin > 0
+    ? Math.round((kpis.todayProductionSqm / kpis.todayTargetMin) * 100)
+    : 0;
+
   const cards = [
     {
       id: 'rejection',
       title: 'Month Rejection %',
       value: `${kpis.monthRejectionPercent.toFixed(2)}%`,
       subtitle: `Target < ${kpis.monthRejectionTarget.toFixed(2)}%`,
-      badge: 'Good',
-      badgeColor: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+      badge: isRejectionWithinTarget ? 'Good' : 'High',
+      badgeColor: isRejectionWithinTarget
+        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+        : 'bg-rose-50 text-rose-700 border-rose-200',
       icon: Percent,
       iconBg: 'bg-slate-100 text-slate-700',
       borderAccent: 'hover:border-slate-400',
@@ -44,7 +57,7 @@ export const KpiMetricsGrid: React.FC<KpiMetricsGridProps> = ({
       title: 'Month Production',
       value: `${kpis.monthProductionSqm.toLocaleString()} Sqm`,
       subtitle: `Target ${kpis.monthProductionTarget.toLocaleString()} Sqm`,
-      badge: `${Math.round((kpis.monthProductionSqm / kpis.monthProductionTarget) * 100)}%`,
+      badge: `${monthProdPercent}%`,
       badgeColor: 'bg-emerald-50 text-emerald-700 border-emerald-200',
       icon: Layers,
       iconBg: 'bg-emerald-50 text-emerald-600',
@@ -55,7 +68,7 @@ export const KpiMetricsGrid: React.FC<KpiMetricsGridProps> = ({
       title: 'Dispatched (Month)',
       value: `${kpis.monthDispatchedSqm.toLocaleString()} Sqm`,
       subtitle: `Pending ${kpis.monthPendingDispatchSqm.toLocaleString()} Sqm`,
-      badge: '91% Done',
+      badge: `${monthDispatchPercent}% Done`,
       badgeColor: 'bg-blue-50 text-blue-700 border-blue-200',
       icon: Truck,
       iconBg: 'bg-blue-50 text-blue-600',
@@ -66,7 +79,7 @@ export const KpiMetricsGrid: React.FC<KpiMetricsGridProps> = ({
       title: "Today's Production",
       value: `${kpis.todayProductionSqm} Sqm`,
       subtitle: `Target ${kpis.todayTargetMin} - ${kpis.todayTargetMax} Sqm`,
-      badge: `${Math.round((kpis.todayProductionSqm / kpis.todayTargetMin) * 100)}% Speed`,
+      badge: `${todaySpeedPercent}% Speed`,
       badgeColor: 'bg-amber-50 text-amber-700 border-amber-200',
       icon: Flame,
       iconBg: 'bg-amber-50 text-amber-600',
@@ -77,7 +90,7 @@ export const KpiMetricsGrid: React.FC<KpiMetricsGridProps> = ({
       title: 'Total Pending WIP',
       value: `${kpis.totalPendingWipSqm} Sqm`,
       subtitle: `Active Jobs: ${kpis.totalPendingWipJobs}`,
-      badge: '18 Batches',
+      badge: `${kpis.totalPendingWipJobs} Lots`,
       badgeColor: 'bg-purple-50 text-purple-700 border-purple-200',
       icon: Clock,
       iconBg: 'bg-purple-50 text-purple-600',
@@ -90,8 +103,10 @@ export const KpiMetricsGrid: React.FC<KpiMetricsGridProps> = ({
       subtitle: 'Click to Inspect',
       actionText: 'View Details',
       onClick: onSelectHoldDetails,
-      badge: 'Action Req.',
-      badgeColor: 'bg-rose-50 text-rose-700 border-rose-200 font-bold',
+      badge: kpis.jobsOnHoldCount > 0 ? 'Action Req.' : 'Clear',
+      badgeColor: kpis.jobsOnHoldCount > 0
+        ? 'bg-rose-50 text-rose-700 border-rose-200 font-bold'
+        : 'bg-emerald-50 text-emerald-700 border-emerald-200 font-bold',
       icon: AlertOctagon,
       iconBg: 'bg-rose-50 text-rose-600',
       borderAccent: 'border-rose-200 hover:border-rose-400 bg-rose-50/30',
@@ -104,8 +119,10 @@ export const KpiMetricsGrid: React.FC<KpiMetricsGridProps> = ({
       subtitle: 'Click to Inspect',
       actionText: 'View Details',
       onClick: onSelectBreakdownDetails,
-      badge: 'Under Repair',
-      badgeColor: 'bg-cyan-50 text-cyan-700 border-cyan-200 font-bold',
+      badge: kpis.machinesBreakdownCount > 0 ? 'Under Repair' : 'Optimal',
+      badgeColor: kpis.machinesBreakdownCount > 0
+        ? 'bg-cyan-50 text-cyan-700 border-cyan-200 font-bold'
+        : 'bg-emerald-50 text-emerald-700 border-emerald-200 font-bold',
       icon: Wrench,
       iconBg: 'bg-cyan-50 text-cyan-600',
       borderAccent: 'border-cyan-200 hover:border-cyan-400 bg-cyan-50/30',

@@ -598,16 +598,23 @@ export class ReportsService {
   }
 
   async getLiveProductionDashboard(shiftOverride?: string) {
+    // Use IST (UTC+05:30) day/month boundaries so "Today" & "This Month" match Indian shop floor time even on UTC servers
+    const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
     const today = new Date();
-    const startOfToday = new Date(today);
-    startOfToday.setHours(0, 0, 0, 0);
-    const endOfToday = new Date(today);
-    endOfToday.setHours(23, 59, 59, 999);
+    const istNow = new Date(today.getTime() + IST_OFFSET_MS);
+    const startOfToday = new Date(
+      Date.UTC(istNow.getUTCFullYear(), istNow.getUTCMonth(), istNow.getUTCDate(), 0, 0, 0, 0) - IST_OFFSET_MS,
+    );
+    const endOfToday = new Date(
+      Date.UTC(istNow.getUTCFullYear(), istNow.getUTCMonth(), istNow.getUTCDate(), 23, 59, 59, 999) - IST_OFFSET_MS,
+    );
 
-    const startOfMonth = new Date(today.getFullYear(), today.getMonth(), 1);
+    const startOfMonth = new Date(
+      Date.UTC(istNow.getUTCFullYear(), istNow.getUTCMonth(), 1, 0, 0, 0, 0) - IST_OFFSET_MS,
+    );
 
-    // Current shift calculation (Shift A: 06-14, Shift B: 14-22, Shift C: 22-06)
-    const currentHour = today.getHours();
+    // Current shift calculation in IST (Shift A: 06-14, Shift B: 14-22, Shift C: 22-06)
+    const currentHour = istNow.getUTCHours();
     let detectedShift = 'A Shift';
     if (currentHour >= 6 && currentHour < 14) {
       detectedShift = 'A Shift';
@@ -723,14 +730,24 @@ export class ReportsService {
       }
     }).catch(() => []);
 
-    // Helper: calculate Area Sqm for a JobCard
+    // Helper: calculate canonical Area Sqm for a JobCard (prefer custPnlAreaSqm entered on Job Card over +10% prodPnlAreaSqm)
     const getJobCardAreaSqm = (jc: any): number => {
-      if (jc.prodPnlAreaSqm && jc.prodPnlAreaSqm > 0) return Number(jc.prodPnlAreaSqm);
-      if (jc.custPnlAreaSqm && jc.custPnlAreaSqm > 0) return Number(jc.custPnlAreaSqm);
-      if (jc.prodPnlQty && jc.prodPnlQty > 0) return Number((jc.prodPnlQty * 0.25).toFixed(2));
-      if (jc.custPnlQty && jc.custPnlQty > 0) return Number((jc.custPnlQty * 0.15).toFixed(2));
-      if (jc.totalQty && jc.totalQty > 0) return Number((jc.totalQty * 0.05).toFixed(2));
-      return 12.5; // reasonable fallback panel area
+      if (jc?.custPnlAreaSqm && Number(jc.custPnlAreaSqm) > 0) return Number(jc.custPnlAreaSqm);
+      if (jc?.prodPnlAreaSqm && Number(jc.prodPnlAreaSqm) > 0) return Number(jc.prodPnlAreaSqm);
+      if (jc?.prodPnlQty && Number(jc.prodPnlQty) > 0) return Number((Number(jc.prodPnlQty) * 0.25).toFixed(2));
+      if (jc?.custPnlQty && Number(jc.custPnlQty) > 0) return Number((Number(jc.custPnlQty) * 0.15).toFixed(2));
+      if (jc?.totalQty && Number(jc.totalQty) > 0) return Number((Number(jc.totalQty) * 0.05).toFixed(2));
+      return 0;
+    };
+
+    const getMasterPcbQty = (jc: any, sub?: any): number => {
+      if (jc?.totalPcbQty && Number(jc.totalPcbQty) > 0) return Number(jc.totalPcbQty);
+      if (jc?.custPnlQty && Number(jc.custPnlQty) > 0) return Number(jc.custPnlQty);
+      if (jc?.prodPnlQty && Number(jc.prodPnlQty) > 0) return Number(jc.prodPnlQty) * 4;
+      if (jc?.totalQty && Number(jc.totalQty) > 0) return Number(jc.totalQty) * 4;
+      if (sub?.totalPcbQty && Number(sub.totalPcbQty) > 0) return Number(sub.totalPcbQty);
+      if (sub?.qty && Number(sub.qty) > 0) return Number(sub.qty);
+      return 0;
     };
 
     // 5. Aggregate Active WIP & Stage Allocation
@@ -755,18 +772,30 @@ export class ReportsService {
     });
 
     const firstStageId = stages[0]?.id || 'STAGE_1';
+    const NON_WIP_JOB_STATUSES = new Set(['CANCELLED', 'DELIVERED', 'COMPLETED', 'READY_FOR_DISPATCH', 'DISPATCHED']);
+    const NON_WIP_SUB_STATUSES = new Set(['COMPLETED', 'REJECTED_SCRAP']);
 
-    // Process all JobCards
+    // Process only active WIP JobCards (exclude completed, dispatched, delivered, cancelled)
     for (const jc of allJobCards) {
-      if (['CANCELLED', 'DELIVERED'].includes(jc.status)) continue;
+      const jcStatus = String(jc.status || '').toUpperCase();
+      if (NON_WIP_JOB_STATUSES.has(jcStatus)) continue;
 
       const cardArea = getJobCardAreaSqm(jc);
-      totalPendingWipSqm += cardArea;
+      const masterPcb = getMasterPcbQty(jc);
 
       // Check if job card has sub cards
       if (jc.subJobCards && jc.subJobCards.length > 0) {
+        let jcActiveSubArea = 0;
         jc.subJobCards.forEach((sub: any) => {
-          const subArea = sub.prodPnlAreaSqm || sub.custPnlAreaSqm || (cardArea / (jc.subJobCards.length || 1));
+          const subStatus = String(sub.status || '').toUpperCase();
+          if (NON_WIP_SUB_STATUSES.has(subStatus)) return;
+
+          const subPcb = Number(sub.totalPcbQty || sub.qty || 0);
+          const subArea = (cardArea > 0 && masterPcb > 0 && subPcb > 0)
+            ? Math.min(cardArea, (subPcb / masterPcb) * cardArea)
+            : Number(sub.custPnlAreaSqm || sub.prodPnlAreaSqm || (cardArea / (jc.subJobCards.length || 1)));
+          jcActiveSubArea += subArea;
+
           const stageKey = sub.currentStageId || firstStageId;
           const stageName = sub.currentStage?.name || stages[0]?.name || '1. SHEARING';
 
@@ -774,7 +803,7 @@ export class ReportsService {
             stageWipMap[stageKey] = { running: 0, waiting: 0, hold: 0, todaySqm: 0 };
           }
 
-          if (sub.status === 'ON_HOLD' || (sub.qtyHold && sub.qtyHold > 0) || jc.status === 'ON_HOLD') {
+          if (subStatus === 'ON_HOLD' || (sub.qtyHold && sub.qtyHold > 0) || jcStatus === 'ON_HOLD') {
             stageWipMap[stageKey].hold += 1;
             heldJobsList.push({
               jobCardNo: sub.subJobCardNo || jc.jobCardNo,
@@ -783,11 +812,11 @@ export class ReportsService {
               qtyPnl: sub.prodPnlQty || sub.qtyHold || sub.qty || jc.prodPnlQty || 1,
               department: stageName.replace(/^\d+\.\s*/, ''),
               holdReason: sub.movements?.[0]?.remarks || sub.movements?.[0]?.rejectionReason || 'Under Inspection / Customer Approval',
-              since: new Date(sub.movements?.[0]?.createdAt || sub.updatedAt || sub.createdAt).toLocaleDateString('en-US', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }),
+              since: new Date(sub.movements?.[0]?.createdAt || sub.updatedAt || sub.createdAt).toLocaleDateString('en-US', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }),
               responsible: sub.movements?.[0]?.createdBy?.name || 'QC Lead',
               priority: (jc.priority || 'NORMAL').toUpperCase(),
             });
-          } else if (sub.status === 'IN_STAGE') {
+          } else if (subStatus === 'IN_STAGE') {
             stageWipMap[stageKey].running += 1;
           } else {
             stageWipMap[stageKey].waiting += 1;
@@ -795,14 +824,16 @@ export class ReportsService {
 
           activeJobsList.push(sub);
         });
+        totalPendingWipSqm += jcActiveSubArea;
       } else {
+        totalPendingWipSqm += cardArea;
         // Single top-level JobCard mapped to First Stage
         const stageKey = firstStageId;
         if (!stageWipMap[stageKey]) {
           stageWipMap[stageKey] = { running: 0, waiting: 0, hold: 0, todaySqm: 0 };
         }
 
-        if (jc.status === 'ON_HOLD') {
+        if (jcStatus === 'ON_HOLD') {
           stageWipMap[stageKey].hold += 1;
           heldJobsList.push({
             jobCardNo: jc.jobCardNo,
@@ -811,11 +842,11 @@ export class ReportsService {
             qtyPnl: jc.prodPnlQty || jc.totalQty || 1,
             department: stages[0]?.name?.replace(/^\d+\.\s*/, '') || 'Shearing',
             holdReason: 'Hold on Launch / Material Inspection',
-            since: new Date(jc.updatedAt || jc.createdAt).toLocaleDateString('en-US', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }),
+            since: new Date(jc.updatedAt || jc.createdAt).toLocaleDateString('en-US', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }),
             responsible: 'Planning Lead',
             priority: (jc.priority || 'NORMAL').toUpperCase(),
           });
-        } else if (jc.status === 'IN_PROGRESS' || jc.status === 'LAUNCHED') {
+        } else if (jcStatus === 'IN_PROGRESS' || jcStatus === 'LAUNCHED') {
           stageWipMap[stageKey].running += 1;
         } else {
           stageWipMap[stageKey].waiting += 1;
@@ -826,32 +857,60 @@ export class ReportsService {
     }
 
     // 6. Calculate Stage-Wise and Plant-Wide Output with Exact Physical Area
-    let shearingStageOutputSqm = 0;
     const stageWiseSqmMap: Record<string, number> = {};
     const stageOutJobsMap: Record<string, any[]> = {};
+    const stageJobForwardedQty = new Map<string, number>();
 
     todayMovements.forEach((m: any) => {
+      // Skip initial floor release events — launching into Stage 1 is NOT Stage 1 completed output
+      if (
+        m.remarkType === 'INITIAL_LAUNCH' ||
+        String(m.remarks || '').startsWith('Job Card released to shop floor')
+      ) {
+        return;
+      }
+
       const jc = m.subJobCard?.jobCard;
       const sub = m.subJobCard;
 
-      // Exact physical panel area of this job / lot
-      const totalArea = Number(sub?.prodPnlAreaSqm || sub?.custPnlAreaSqm || jc?.prodPnlAreaSqm || jc?.custPnlAreaSqm || 0);
-      // Total individual PCB pieces
-      const totalPcbQty = Number(jc?.totalPcbQty || sub?.qty || jc?.custPnlQty || (jc?.totalQty ? jc.totalQty * 4 : 1));
-      // Actual forwarded / OUT quantity from this stage
-      const qtyOut = Number(m.qtyForwarded > 0 ? m.qtyForwarded : (m.qtyProcessed || 0));
+      // Actual forwarded / OUT quantity from this stage (do NOT fall back to qtyProcessed when qtyForwarded is 0)
+      const rawQtyOut = Number(m.qtyForwarded ?? 0);
+      if (rawQtyOut <= 0) return;
+
+      // Derive unit physical area from the immutable parent JobCard first so split/merged sub-lots stay consistent
+      const jcArea = Number(jc?.custPnlAreaSqm || jc?.prodPnlAreaSqm || 0);
+      const jcPcb = getMasterPcbQty(jc);
+      const subArea = Number(sub?.custPnlAreaSqm || sub?.prodPnlAreaSqm || 0);
+      const subPcb = Number(sub?.totalPcbQty || sub?.qty || sub?.custPnlQty || 0);
+
+      const refArea = (jcArea > 0 && jcPcb > 0) ? jcArea : subArea;
+      const refPcb = (jcArea > 0 && jcPcb > 0) ? jcPcb : subPcb;
+
+      // Deduplicate/cap non-rework duplicate submissions for the same JobCard & Stage today
+      const isReworkMovement = Boolean(m.isRework || m.remarkType === 'REWORK');
+      let qtyOut = rawQtyOut;
+      if (!isReworkMovement && refPcb > 0 && m.stageId) {
+        const stageJobKey = `${jc?.id || m.subJobCardId}|${m.stageId}`;
+        const prevForwarded = stageJobForwardedQty.get(stageJobKey) || 0;
+        const remainingAllowed = Math.max(0, refPcb - prevForwarded);
+        qtyOut = Math.min(rawQtyOut, remainingAllowed);
+        if (qtyOut <= 0) return;
+        stageJobForwardedQty.set(stageJobKey, prevForwarded + qtyOut);
+      }
 
       // Calculate actual physical SQM: never multiply by pcbsPerPanel ratio
       let sqm = 0;
-      if (totalPcbQty > 0 && totalArea > 0 && qtyOut > 0) {
-        if (qtyOut >= totalPcbQty) {
-          sqm = totalArea;
+      if (refPcb > 0 && refArea > 0 && qtyOut > 0) {
+        if (qtyOut >= refPcb) {
+          sqm = refArea;
         } else {
-          sqm = Number(((qtyOut / totalPcbQty) * totalArea).toFixed(3));
+          sqm = Number(((qtyOut / refPcb) * refArea).toFixed(3));
         }
       }
 
-      const pcbsPerPnl = (jc?.totalPcbQty && jc?.prodPnlQty) ? Math.round(jc.totalPcbQty / jc.prodPnlQty) : 4;
+      const pcbsPerPnl = (jc?.totalPcbQty && jc?.prodPnlQty && jc.prodPnlQty > 0)
+        ? (jc.totalPcbQty / jc.prodPnlQty)
+        : 4;
       const pnlQty = pcbsPerPnl > 0 ? Math.round(qtyOut / pcbsPerPnl) : qtyOut;
 
       const jobDetail = {
@@ -863,7 +922,7 @@ export class ReportsService {
         qtyPcb: qtyOut,
         qtyPnl: pnlQty,
         areaSqm: Number(sqm.toFixed(2)),
-        time: new Date(m.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        time: new Date(m.createdAt).toLocaleTimeString('en-US', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' }),
         operatorName: m.createdBy?.name || 'Operator',
         remarks: m.remarks || m.rejectionReason || '',
       };
@@ -898,42 +957,56 @@ export class ReportsService {
     let monthProcessedQty = 0;
     let monthRejectedQty = 0;
     monthMovements.forEach((m: any) => {
+      if (
+        m.remarkType === 'INITIAL_LAUNCH' ||
+        String(m.remarks || '').startsWith('Job Card released to shop floor')
+      ) {
+        return;
+      }
       const processed = m.qtyProcessed || 0;
       const rejected = m.qtyRejected || 0;
       monthProcessedQty += processed;
       monthRejectedQty += rejected;
     });
 
-    // Plant-wide daily production = physical volume of all JobCards created / launched today in PostgreSQL DB
-    const todayLaunchedCards = allJobCards.filter((jc: any) => new Date(jc.createdAt) >= startOfToday);
-    const todayLaunchedSqm = todayLaunchedCards.reduce((acc, jc) => acc + getJobCardAreaSqm(jc), 0);
+    // Plant-wide daily production = peak stage output throughput today
     const maxStageThroughput = Math.max(0, ...Object.values(stageWiseSqmMap));
-    const totalTodayProductionSqm = Number((maxStageThroughput > 0 ? maxStageThroughput : todayLaunchedSqm).toFixed(1));
+    const totalTodayProductionSqm = Number(maxStageThroughput.toFixed(1));
 
-    // Plant-wide monthly production = physical volume of all JobCards created / launched this month in PostgreSQL DB
-    const monthLaunchedCards = allJobCards.filter((jc: any) => new Date(jc.createdAt) >= startOfMonth);
+    // Plant-wide monthly production = physical volume of active/completed JobCards created this month in PostgreSQL DB
+    const monthLaunchedCards = allJobCards.filter((jc: any) =>
+      String(jc.status || '').toUpperCase() !== 'CANCELLED' &&
+      new Date(jc.createdAt) >= startOfMonth,
+    );
     const monthLaunchedSqm = monthLaunchedCards.reduce((acc, jc) => acc + getJobCardAreaSqm(jc), 0);
     const totalMonthProductionSqm = Number(monthLaunchedSqm.toFixed(1));
 
     // 7. Calculate Dispatches with exact PCB count divisor
     let monthDispatchedSqmCalc = 0;
     for (const d of monthDispatches as any[]) {
-      const cardSqm = d.jobCard ? getJobCardAreaSqm(d.jobCard) : 12.5;
-      const totalQty = d.jobCard?.totalPcbQty || d.jobCard?.custPnlQty || (d.jobCard?.totalQty ? d.jobCard.totalQty * 4 : 100);
-      monthDispatchedSqmCalc += (d.dispatchedQty * (cardSqm / totalQty));
+      if (!d.jobCard) continue;
+      const cardSqm = getJobCardAreaSqm(d.jobCard);
+      const totalQty = getMasterPcbQty(d.jobCard);
+      if (cardSqm > 0 && totalQty > 0 && d.dispatchedQty > 0) {
+        monthDispatchedSqmCalc += Math.min(cardSqm, d.dispatchedQty * (cardSqm / totalQty));
+      }
     }
     const monthDispatchedSqm = Number(monthDispatchedSqmCalc.toFixed(1));
 
     let todayDispatchedSqmCalc = 0;
     for (const d of todayDispatches as any[]) {
-      const cardSqm = d.jobCard ? getJobCardAreaSqm(d.jobCard) : 12.5;
-      const totalQty = d.jobCard?.totalPcbQty || d.jobCard?.custPnlQty || (d.jobCard?.totalQty ? d.jobCard.totalQty * 4 : 100);
-      todayDispatchedSqmCalc += (d.dispatchedQty * (cardSqm / totalQty));
+      if (!d.jobCard) continue;
+      const cardSqm = getJobCardAreaSqm(d.jobCard);
+      const totalQty = getMasterPcbQty(d.jobCard);
+      if (cardSqm > 0 && totalQty > 0 && d.dispatchedQty > 0) {
+        todayDispatchedSqmCalc += Math.min(cardSqm, d.dispatchedQty * (cardSqm / totalQty));
+      }
     }
     const todayDispatchedSqm = Number(todayDispatchedSqmCalc.toFixed(1));
 
-    const monthRejectionRate = (monthProcessedQty + monthRejectedQty) > 0
-      ? Number(((monthRejectedQty / (monthProcessedQty + monthRejectedQty)) * 100).toFixed(2))
+    const monthRejectionDenominator = Math.max(monthProcessedQty, monthRejectedQty);
+    const monthRejectionRate = monthRejectionDenominator > 0
+      ? Number(((monthRejectedQty / monthRejectionDenominator) * 100).toFixed(2))
       : 0.0;
 
     // 8. Build Department Production Table & Charts with Professional Stage Names
@@ -1015,14 +1088,15 @@ export class ReportsService {
 
     const deptProductionTable = activeStageList.map((stage: any, idx: number) => {
       const cleanName = formatStageDisplayName(stage.name);
-      const stageStats = stageWipMap[stage.id] || stageWipMap[stage.name] || stageWipMap[stage.code] || { running: 0, waiting: 0, hold: 0, todaySqm: 0 };
-      
       const stageCodeUpper = (stage.code || '').toUpperCase().trim();
+      const stageNameUpper = (stage.name || '').toUpperCase().trim();
+      const stageStats = stageWipMap[stage.id] || stageWipMap[stageNameUpper] || stageWipMap[stageCodeUpper] || { running: 0, waiting: 0, hold: 0, todaySqm: 0 };
+
       const stageCleanUpper = cleanName.toUpperCase().trim();
       const targetSqm = defaultStageTargets[stageCleanUpper] || defaultStageTargets[stageCodeUpper] || 25;
-      const todaySqm = Number((stageStats.todaySqm > 0 ? stageStats.todaySqm : (idx === 0 && totalTodayProductionSqm < 10 ? totalTodayProductionSqm : 0)).toFixed(1));
+      const todaySqm = Number((stageStats.todaySqm || 0).toFixed(1));
       const achievementPercent = targetSqm > 0 ? Math.round((todaySqm / targetSqm) * 100) : 0;
-      const outJobs = stageOutJobsMap[stage.id] || stageOutJobsMap[stage.name?.toUpperCase()] || stageOutJobsMap[stageCodeUpper] || [];
+      const outJobs = stageOutJobsMap[stage.id] || stageOutJobsMap[stageNameUpper] || stageOutJobsMap[stageCodeUpper] || [];
 
       return {
         rank: idx + 1,
@@ -1048,10 +1122,11 @@ export class ReportsService {
     // 9. Bottom Visual Movement Pipeline with readable stage names
     const pipelineStages = activeStageList.map((stage: any, idx: number) => {
       const cleanName = formatStageDisplayName(stage.name);
-      const stageStats = stageWipMap[stage.id] || stageWipMap[stage.name] || stageWipMap[stage.code] || { running: 0, waiting: 0, hold: 0, todaySqm: 0 };
       const stageCodeUpper = (stage.code || '').toUpperCase().trim();
-      const todaySqm = Number((stageStats.todaySqm > 0 ? stageStats.todaySqm : (idx === 0 && totalTodayProductionSqm < 10 ? totalTodayProductionSqm : 0)).toFixed(1));
-      const outJobs = stageOutJobsMap[stage.id] || stageOutJobsMap[stage.name?.toUpperCase()] || stageOutJobsMap[stageCodeUpper] || [];
+      const stageNameUpper = (stage.name || '').toUpperCase().trim();
+      const stageStats = stageWipMap[stage.id] || stageWipMap[stageNameUpper] || stageWipMap[stageCodeUpper] || { running: 0, waiting: 0, hold: 0, todaySqm: 0 };
+      const todaySqm = Number((stageStats.todaySqm || 0).toFixed(1));
+      const outJobs = stageOutJobsMap[stage.id] || stageOutJobsMap[stageNameUpper] || stageOutJobsMap[stageCodeUpper] || [];
 
       return {
         name: cleanName,
