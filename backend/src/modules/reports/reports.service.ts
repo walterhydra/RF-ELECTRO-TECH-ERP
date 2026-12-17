@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
+import { normalizeCategory, resolveEffectiveJobCategory } from '../../common/utils/job-category.util';
 
 @Injectable()
 export class ReportsService {
@@ -993,6 +994,27 @@ export class ReportsService {
     }
     const monthDispatchedSqm = Number(monthDispatchedSqmCalc.toFixed(1));
 
+    // Average Job Dispatch Time (Current Month): Dispatch Date - Job Launch Date (in Days)
+    const dispatchDaysByJobId = new Map<string, number>();
+    for (const d of monthDispatches as any[]) {
+      if (!d.jobCard || !d.jobCardId) continue;
+      const launchRef = d.jobCard.launchedAt || d.jobCard.createdAt;
+      if (!launchRef || !d.createdAt) continue;
+      const diffMs = new Date(d.createdAt).getTime() - new Date(launchRef).getTime();
+      const diffDays = Math.max(0, diffMs / (1000 * 60 * 60 * 24));
+      dispatchDaysByJobId.set(d.jobCardId, diffDays);
+    }
+    const avgJobDispatchJobsCount = dispatchDaysByJobId.size;
+    const avgJobDispatchDays =
+      avgJobDispatchJobsCount > 0
+        ? Number(
+            (
+              Array.from(dispatchDaysByJobId.values()).reduce((sum, v) => sum + v, 0) /
+              avgJobDispatchJobsCount
+            ).toFixed(1),
+          )
+        : 0;
+
     let todayDispatchedSqmCalc = 0;
     for (const d of todayDispatches as any[]) {
       if (!d.jobCard) continue;
@@ -1208,6 +1230,8 @@ export class ReportsService {
         monthProductionTarget: 4000,
         monthDispatchedSqm: monthDispatchedSqm,
         monthPendingDispatchSqm: Math.max(0, Number((totalMonthProductionSqm - monthDispatchedSqm).toFixed(1))),
+        avgJobDispatchDays,
+        avgJobDispatchJobsCount,
         todayProductionSqm: totalTodayProductionSqm,
         todayTargetMin: todayTargetMin,
         todayTargetMax: todayTargetMax,
@@ -1238,6 +1262,593 @@ export class ReportsService {
       managementAlerts,
       pipelineStages,
       todayDispatchedSqm,
+    };
+  }
+
+  async getDepartmentProductionAndTimeAnalysis(query?: {
+    date?: string;
+    month?: string;
+    department?: string;
+    parentDepartment?: string;
+    category?: string;
+  }) {
+    const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
+    const toIstDateKey = (d: Date) =>
+      new Date(d.getTime() + IST_OFFSET_MS).toISOString().split('T')[0];
+
+    const istDayBoundsUtc = (dateKey: string) => {
+      const [y, m, d] = dateKey.split('-').map((n) => parseInt(n, 10));
+      const start = new Date(Date.UTC(y, m - 1, d, 0, 0, 0, 0) - IST_OFFSET_MS);
+      const end = new Date(Date.UTC(y, m - 1, d, 23, 59, 59, 999) - IST_OFFSET_MS);
+      return { start, end };
+    };
+
+    const now = new Date();
+    const todayKey = toIstDateKey(now);
+    const yesterdayDate = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+    const yesterdayKey = toIstDateKey(yesterdayDate);
+
+    const selectedDateKey =
+      query?.date && /^\d{4}-\d{2}-\d{2}$/.test(query.date.trim())
+        ? query.date.trim()
+        : todayKey;
+
+    const selectedMonth =
+      query?.month && /^\d{4}-\d{2}$/.test(query.month.trim())
+        ? query.month.trim()
+        : todayKey.slice(0, 7);
+
+    const [selYear, selMonthNum] = selectedMonth.split('-').map((n) => parseInt(n, 10));
+    const daysInMonth = new Date(Date.UTC(selYear, selMonthNum, 0)).getUTCDate();
+    const currentMonthKey = todayKey.slice(0, 7);
+    const currentDayOfMonth = parseInt(todayKey.slice(8, 10), 10) || daysInMonth;
+    const elapsedDaysInMonth =
+      selectedMonth === currentMonthKey
+        ? Math.max(1, Math.min(currentDayOfMonth, daysInMonth))
+        : daysInMonth;
+
+    const monthStartKey = `${selectedMonth}-01`;
+    const monthEndKey = `${selectedMonth}-${String(daysInMonth).padStart(2, '0')}`;
+    const { start: monthStartUtc } = istDayBoundsUtc(monthStartKey);
+    const { end: monthEndUtc } = istDayBoundsUtc(monthEndKey);
+
+    const { start: todayStartUtc, end: todayEndUtc } = istDayBoundsUtc(todayKey);
+    const { start: yestStartUtc, end: yestEndUtc } = istDayBoundsUtc(yesterdayKey);
+    const { start: selStartUtc, end: selEndUtc } = istDayBoundsUtc(selectedDateKey);
+
+    const minTargetMs = Math.min(
+      monthStartUtc.getTime(),
+      todayStartUtc.getTime(),
+      yestStartUtc.getTime(),
+      selStartUtc.getTime(),
+    );
+    const maxTargetMs = Math.max(
+      monthEndUtc.getTime(),
+      todayEndUtc.getTime(),
+      yestEndUtc.getTime(),
+      selEndUtc.getTime(),
+    );
+
+    // Fetch 45 extra prior days so IN timestamps for jobs entering a stage before monthStartUtc are captured
+    const historyLookbackUtc = new Date(minTargetMs - 45 * 24 * 60 * 60 * 1000);
+    const rangeMaxUtc = new Date(maxTargetMs);
+
+    const inferParentDepartment = (stageName: string, dbDept?: string | null): string => {
+      if (dbDept && dbDept.trim()) return dbDept.trim();
+      const s = stageName.toLowerCase();
+      if (s.includes('qc') || s.includes('aoi') || s.includes('bbt') || s.includes('pdi')) {
+        return 'Quality Assurance';
+      }
+      if (
+        s.includes('pit') ||
+        s.includes('dml') ||
+        s.includes('plat') ||
+        s.includes('etch') ||
+        s.includes('pism') ||
+        s.includes('hasl') ||
+        s.includes('legend') ||
+        s.includes('desmear') ||
+        s.includes('oxide')
+      ) {
+        return 'Wet Processing';
+      }
+      if (s.includes('pack') || s.includes('dispatch')) {
+        return 'Stores & Dispatch';
+      }
+      return 'Mechanical';
+    };
+
+    const [allStages, rawMovements] = await Promise.all([
+      this.prisma.processStage.findMany({
+        where: { isActive: true },
+        include: { department: { select: { name: true } } },
+        orderBy: { defaultOrder: 'asc' },
+      }),
+      this.prisma.stageMovementLog.findMany({
+        where: {
+          createdAt: {
+            gte: historyLookbackUtc,
+            lte: rangeMaxUtc,
+          },
+        },
+        include: {
+          stage: {
+            include: { department: { select: { name: true } } },
+          },
+          createdBy: { select: { id: true, name: true } },
+          subJobCard: {
+            include: {
+              jobCard: {
+                include: {
+                  product: { select: { specCardNo: true, name: true, code: true } },
+                  processFlowMaster: { select: { name: true, category: true } },
+                },
+              },
+            },
+          },
+        },
+        orderBy: { createdAt: 'asc' },
+      }),
+    ]);
+
+    const stageMetaMap = new Map<
+      string,
+      {
+        stageId: string;
+        stageName: string;
+        departmentName: string;
+        shortCode: string;
+        parentDepartment: string;
+        defaultOrder: number;
+      }
+    >();
+
+    for (const s of allStages) {
+      const deptName = s.name.replace(/^\d+[\.\s\-]+/, '').trim() || s.name;
+      stageMetaMap.set(s.id, {
+        stageId: s.id,
+        stageName: s.name,
+        departmentName: deptName,
+        shortCode: s.code || deptName.slice(0, 6).toUpperCase(),
+        parentDepartment: inferParentDepartment(s.name, s.department?.name),
+        defaultOrder: s.defaultOrder ?? 999,
+      });
+    }
+
+    const filterCategory =
+      query?.category && query.category.toUpperCase() !== 'ALL'
+        ? normalizeCategory(query.category)
+        : null;
+    const filterDept =
+      query?.department && query.department.toUpperCase() !== 'ALL'
+        ? query.department.trim().toLowerCase()
+        : null;
+    const filterParentDept =
+      query?.parentDepartment && query.parentDepartment.toUpperCase() !== 'ALL'
+        ? query.parentDepartment.trim().toLowerCase()
+        : null;
+
+    const getCardAreaAndPcb = (jc: any, sub: any) => {
+      const jcArea = Number(jc?.custPnlAreaSqm || jc?.prodPnlAreaSqm || 0);
+      const jcPcb = Number(
+        jc?.totalPcbQty ||
+          (jc?.custPnlQty && jc.custPnlQty > 50 ? jc.custPnlQty : (jc?.prodPnlQty || 0) * 4) ||
+          0,
+      );
+      const subArea = Number(sub?.custPnlAreaSqm || sub?.prodPnlAreaSqm || 0);
+      const subPcb = Number(sub?.totalPcbQty || sub?.qty || sub?.custPnlQty || 0);
+      const refArea = jcArea > 0 && jcPcb > 0 ? jcArea : subArea;
+      const refPcb = jcArea > 0 && jcPcb > 0 ? jcPcb : subPcb;
+      return { refArea, refPcb };
+    };
+
+    const matchesStageFilter = (meta: {
+      stageId: string;
+      stageName: string;
+      departmentName: string;
+      parentDepartment: string;
+    }) => {
+      if (filterDept) {
+        const cleanDept = meta.departmentName.toLowerCase();
+        const fullStage = meta.stageName.toLowerCase();
+        if (
+          meta.stageId.toLowerCase() !== filterDept &&
+          cleanDept !== filterDept &&
+          fullStage !== filterDept
+        ) {
+          return false;
+        }
+      }
+      if (filterParentDept && meta.parentDepartment.toLowerCase() !== filterParentDept) {
+        return false;
+      }
+      return true;
+    };
+
+    // Group logs chronologically per subJobCardId for accurate IN -> OUT processing time
+    const logsBySubCard = new Map<string, any[]>();
+    for (const m of rawMovements) {
+      if (!m.subJobCardId) continue;
+      const list = logsBySubCard.get(m.subJobCardId) || [];
+      list.push(m);
+      logsBySubCard.set(m.subJobCardId, list);
+    }
+
+    // Production aggregation structures
+    type DeptProdBucket = {
+      todaySqm: number;
+      todayPcb: number;
+      todayLots: Set<string>;
+      yesterdaySqm: number;
+      yesterdayPcb: number;
+      yesterdayLots: Set<string>;
+      selectedDateSqm: number;
+      selectedDatePcb: number;
+      selectedDateLots: Set<string>;
+      monthlyTotalSqm: number;
+      monthlyTotalPcb: number;
+      monthlyLots: Set<string>;
+      activeDays: Set<string>;
+    };
+
+    const createEmptyProdBucket = (): DeptProdBucket => ({
+      todaySqm: 0,
+      todayPcb: 0,
+      todayLots: new Set<string>(),
+      yesterdaySqm: 0,
+      yesterdayPcb: 0,
+      yesterdayLots: new Set<string>(),
+      selectedDateSqm: 0,
+      selectedDatePcb: 0,
+      selectedDateLots: new Set<string>(),
+      monthlyTotalSqm: 0,
+      monthlyTotalPcb: 0,
+      monthlyLots: new Set<string>(),
+      activeDays: new Set<string>(),
+    });
+
+    const prodByStageId = new Map<string, DeptProdBucket>();
+    for (const meta of stageMetaMap.values()) {
+      prodByStageId.set(meta.stageId, createEmptyProdBucket());
+    }
+
+    // Month date-wise buckets (day 01 .. daysInMonth)
+    const monthDaysList: string[] = [];
+    const monthlyDateMap = new Map<
+      string,
+      { date: string; day: number; totalSqm: number; totalPcb: number; departments: Record<string, number> }
+    >();
+    for (let day = 1; day <= daysInMonth; day++) {
+      const dateKey = `${selectedMonth}-${String(day).padStart(2, '0')}`;
+      monthDaysList.push(dateKey);
+      monthlyDateMap.set(dateKey, {
+        date: dateKey,
+        day,
+        totalSqm: 0,
+        totalPcb: 0,
+        departments: {},
+      });
+    }
+
+    // Processing Time buckets (monthly IN -> OUT)
+    type TimeSample = {
+      jobCardNo: string;
+      subJobCardNo: string;
+      category: string;
+      stageId: string;
+      stageName: string;
+      departmentName: string;
+      parentDepartment: string;
+      inTime: string;
+      outTime: string;
+      durationMinutes: number;
+      qtyPcb: number;
+      areaSqm: number;
+    };
+
+    const timeSamplesByStageId = new Map<string, TimeSample[]>();
+    const allMonthTimeLogs: TimeSample[] = [];
+    const dedupDayJobStageQty = new Map<string, number>();
+
+    for (const [subId, subLogs] of logsBySubCard.entries()) {
+      const firstLog = subLogs[0];
+      const sub = firstLog?.subJobCard;
+      const jc = sub?.jobCard;
+      const cardCat = resolveEffectiveJobCategory(jc);
+      if (filterCategory && cardCat !== filterCategory) continue;
+
+      const launchLog = subLogs.find(
+        (l) =>
+          l.remarkType === 'INITIAL_LAUNCH' ||
+          String(l.remarks || '').startsWith('Job Card released to shop floor'),
+      );
+
+      let prevStageEndTime: Date =
+        (launchLog?.createdAt ? new Date(launchLog.createdAt) : null) ||
+        (jc?.launchedAt ? new Date(jc.launchedAt) : null) ||
+        (sub?.createdAt ? new Date(sub.createdAt) : null) ||
+        (jc?.createdAt ? new Date(jc.createdAt) : new Date(firstLog.createdAt));
+
+      // For split child sub-cards whose first movement occurs after parent split, resolve prior parent timestamp if available
+      if (!launchLog && sub?.parentSubJobCardId && logsBySubCard.has(sub.parentSubJobCardId)) {
+        const parentLogs = logsBySubCard.get(sub.parentSubJobCardId) || [];
+        const firstRealSubLog = subLogs.find(
+          (l) =>
+            l.remarkType !== 'INITIAL_LAUNCH' &&
+            !String(l.remarks || '').startsWith('Job Card released to shop floor'),
+        );
+        if (firstRealSubLog) {
+          const priorParentLog = [...parentLogs]
+            .reverse()
+            .find((pl) => new Date(pl.createdAt).getTime() <= new Date(firstRealSubLog.createdAt).getTime());
+          if (priorParentLog?.createdAt) {
+            prevStageEndTime = new Date(priorParentLog.createdAt);
+          }
+        }
+      }
+
+      for (const m of subLogs) {
+        const isLaunchEvent =
+          m.remarkType === 'INITIAL_LAUNCH' ||
+          String(m.remarks || '').startsWith('Job Card released to shop floor');
+        if (isLaunchEvent) {
+          prevStageEndTime = new Date(m.createdAt);
+          continue;
+        }
+
+        const outTime = new Date(m.createdAt);
+        const inTime = prevStageEndTime;
+        prevStageEndTime = outTime;
+
+        const rawQtyOut = Number(m.qtyForwarded ?? 0);
+        if (rawQtyOut <= 0) continue;
+
+        let meta = stageMetaMap.get(m.stageId);
+        if (!meta && m.stage) {
+          const deptName = m.stage.name.replace(/^\d+[\.\s\-]+/, '').trim() || m.stage.name;
+          meta = {
+            stageId: m.stageId,
+            stageName: m.stage.name,
+            departmentName: deptName,
+            shortCode: m.stage.code || deptName.slice(0, 6).toUpperCase(),
+            parentDepartment: inferParentDepartment(m.stage.name, m.stage.department?.name),
+            defaultOrder: m.stage.defaultOrder ?? 999,
+          };
+          stageMetaMap.set(m.stageId, meta);
+          prodByStageId.set(m.stageId, createEmptyProdBucket());
+        }
+        if (!meta) continue;
+        if (!matchesStageFilter(meta)) continue;
+
+        const dateKey = toIstDateKey(outTime);
+        const { refArea, refPcb } = getCardAreaAndPcb(jc, sub);
+        const isReworkMovement = Boolean(m.isRework || m.remarkType === 'REWORK');
+        let qtyOut = rawQtyOut;
+
+        if (!isReworkMovement && refPcb > 0) {
+          const dedupKey = `${dateKey}|${jc?.id || subId}|${m.stageId}`;
+          const prevFwd = dedupDayJobStageQty.get(dedupKey) || 0;
+          const remaining = Math.max(0, refPcb - prevFwd);
+          qtyOut = Math.min(rawQtyOut, remaining);
+          if (qtyOut <= 0) continue;
+          dedupDayJobStageQty.set(dedupKey, prevFwd + qtyOut);
+        }
+
+        let sqm = 0;
+        if (refPcb > 0 && refArea > 0 && qtyOut > 0) {
+          sqm = qtyOut >= refPcb ? refArea : Number(((qtyOut / refPcb) * refArea).toFixed(3));
+        }
+
+        const lotKey = jc?.id || subId;
+        const bucket = prodByStageId.get(meta.stageId)!;
+
+        if (dateKey === todayKey) {
+          bucket.todaySqm += sqm;
+          bucket.todayPcb += qtyOut;
+          bucket.todayLots.add(lotKey);
+        }
+        if (dateKey === yesterdayKey) {
+          bucket.yesterdaySqm += sqm;
+          bucket.yesterdayPcb += qtyOut;
+          bucket.yesterdayLots.add(lotKey);
+        }
+        if (dateKey === selectedDateKey) {
+          bucket.selectedDateSqm += sqm;
+          bucket.selectedDatePcb += qtyOut;
+          bucket.selectedDateLots.add(lotKey);
+        }
+
+        if (outTime >= monthStartUtc && outTime <= monthEndUtc) {
+          bucket.monthlyTotalSqm += sqm;
+          bucket.monthlyTotalPcb += qtyOut;
+          bucket.monthlyLots.add(lotKey);
+          bucket.activeDays.add(dateKey);
+
+          const dayBucket = monthlyDateMap.get(dateKey);
+          if (dayBucket) {
+            dayBucket.totalSqm = Number((dayBucket.totalSqm + sqm).toFixed(2));
+            dayBucket.totalPcb += qtyOut;
+            dayBucket.departments[meta.departmentName] = Number(
+              ((dayBucket.departments[meta.departmentName] || 0) + sqm).toFixed(2),
+            );
+          }
+
+          // Monthly IN -> OUT Processing Time Sample
+          const durationMinutes = Math.max(
+            0,
+            Number(((outTime.getTime() - inTime.getTime()) / 60000).toFixed(2)),
+          );
+          const sample: TimeSample = {
+            jobCardNo: jc?.jobCardNo || sub?.subJobCardNo || '—',
+            subJobCardNo: sub?.subJobCardNo || jc?.jobCardNo || '—',
+            category: cardCat,
+            stageId: meta.stageId,
+            stageName: meta.stageName,
+            departmentName: meta.departmentName,
+            parentDepartment: meta.parentDepartment,
+            inTime: inTime.toISOString(),
+            outTime: outTime.toISOString(),
+            durationMinutes,
+            qtyPcb: qtyOut,
+            areaSqm: Number(sqm.toFixed(2)),
+          };
+          const stageSamples = timeSamplesByStageId.get(meta.stageId) || [];
+          stageSamples.push(sample);
+          timeSamplesByStageId.set(meta.stageId, stageSamples);
+          allMonthTimeLogs.push(sample);
+        }
+      }
+    }
+
+    const filteredMetas = Array.from(stageMetaMap.values())
+      .filter(matchesStageFilter)
+      .sort((a, b) => a.defaultOrder - b.defaultOrder);
+
+    const dailyDepartments = filteredMetas.map((meta) => {
+      const b = prodByStageId.get(meta.stageId) || createEmptyProdBucket();
+      const todaySqm = Number(b.todaySqm.toFixed(2));
+      const yesterdaySqm = Number(b.yesterdaySqm.toFixed(2));
+      const selectedDateSqm = Number(b.selectedDateSqm.toFixed(2));
+      return {
+        stageId: meta.stageId,
+        stageName: meta.stageName,
+        departmentName: meta.departmentName,
+        shortCode: meta.shortCode,
+        parentDepartment: meta.parentDepartment,
+        todaySqm,
+        todayPcb: b.todayPcb,
+        todayLots: b.todayLots.size,
+        yesterdaySqm,
+        yesterdayPcb: b.yesterdayPcb,
+        yesterdayLots: b.yesterdayLots.size,
+        selectedDateSqm,
+        selectedDatePcb: b.selectedDatePcb,
+        selectedDateLots: b.selectedDateLots.size,
+        varianceVsYesterdaySqm: Number((todaySqm - yesterdaySqm).toFixed(2)),
+      };
+    });
+
+    const monthlyDepartments = filteredMetas.map((meta) => {
+      const b = prodByStageId.get(meta.stageId) || createEmptyProdBucket();
+      const monthlyTotalSqm = Number(b.monthlyTotalSqm.toFixed(2));
+      const activeDaysCount = b.activeDays.size;
+      const avgDailySqm = Number((monthlyTotalSqm / elapsedDaysInMonth).toFixed(2));
+      const avgActiveDaySqm =
+        activeDaysCount > 0 ? Number((monthlyTotalSqm / activeDaysCount).toFixed(2)) : 0;
+
+      const samples = timeSamplesByStageId.get(meta.stageId) || [];
+      const durations = samples.map((s) => s.durationMinutes);
+      const minMinutes = durations.length > 0 ? Number(Math.min(...durations).toFixed(2)) : 0;
+      const maxMinutes = durations.length > 0 ? Number(Math.max(...durations).toFixed(2)) : 0;
+      const avgMinutes =
+        durations.length > 0
+          ? Number((durations.reduce((acc, v) => acc + v, 0) / durations.length).toFixed(2))
+          : 0;
+
+      return {
+        stageId: meta.stageId,
+        stageName: meta.stageName,
+        departmentName: meta.departmentName,
+        shortCode: meta.shortCode,
+        parentDepartment: meta.parentDepartment,
+        monthlyTotalSqm,
+        monthlyTotalPcb: b.monthlyTotalPcb,
+        monthlyLots: b.monthlyLots.size,
+        activeDaysCount,
+        avgDailySqm,
+        avgActiveDaySqm,
+        jobsProcessedCount: samples.length,
+        minMinutes,
+        maxMinutes,
+        avgMinutes,
+      };
+    });
+
+    const monthlyDateWise = monthDaysList.map((dateKey) => monthlyDateMap.get(dateKey)!);
+
+    const todayTotalSqm = Number(
+      dailyDepartments.reduce((acc, d) => acc + d.todaySqm, 0).toFixed(2),
+    );
+    const yesterdayTotalSqm = Number(
+      dailyDepartments.reduce((acc, d) => acc + d.yesterdaySqm, 0).toFixed(2),
+    );
+    const selectedDateTotalSqm = Number(
+      dailyDepartments.reduce((acc, d) => acc + d.selectedDateSqm, 0).toFixed(2),
+    );
+    const monthlyTotalSqm = Number(
+      monthlyDepartments.reduce((acc, d) => acc + d.monthlyTotalSqm, 0).toFixed(2),
+    );
+    const monthlyAvgDailySqm = Number((monthlyTotalSqm / elapsedDaysInMonth).toFixed(2));
+
+    const deptsWithTime = monthlyDepartments.filter((d) => d.jobsProcessedCount > 0);
+    const overallAvgMinutes =
+      allMonthTimeLogs.length > 0
+        ? Number(
+            (
+              allMonthTimeLogs.reduce((acc, s) => acc + s.durationMinutes, 0) /
+              allMonthTimeLogs.length
+            ).toFixed(2),
+          )
+        : 0;
+    const fastestDept =
+      deptsWithTime.length > 0
+        ? [...deptsWithTime].sort((a, b) => a.avgMinutes - b.avgMinutes)[0]
+        : null;
+    const slowestDept =
+      deptsWithTime.length > 0
+        ? [...deptsWithTime].sort((a, b) => b.avgMinutes - a.avgMinutes)[0]
+        : null;
+
+    const allFilterStages = Array.from(stageMetaMap.values()).sort(
+      (a, b) => a.defaultOrder - b.defaultOrder,
+    );
+    const parentDepartments = Array.from(
+      new Set(allFilterStages.map((s) => s.parentDepartment)),
+    );
+
+    return {
+      filtersApplied: {
+        todayKey,
+        yesterdayKey,
+        selectedDateKey,
+        selectedMonth,
+        daysInMonth,
+        elapsedDaysInMonth,
+        department: query?.department || 'ALL',
+        parentDepartment: query?.parentDepartment || 'ALL',
+        category: filterCategory || 'ALL',
+      },
+      summaryKpis: {
+        todayTotalSqm,
+        yesterdayTotalSqm,
+        selectedDateTotalSqm,
+        monthlyTotalSqm,
+        monthlyAvgDailySqm,
+        overallAvgMinutes,
+        totalTimeSamples: allMonthTimeLogs.length,
+        fastestDepartment: fastestDept
+          ? { departmentName: fastestDept.departmentName, avgMinutes: fastestDept.avgMinutes }
+          : null,
+        slowestDepartment: slowestDept
+          ? { departmentName: slowestDept.departmentName, avgMinutes: slowestDept.avgMinutes }
+          : null,
+      },
+      dailyDepartments,
+      monthlyDepartments,
+      monthlyDateWise,
+      processingTimeByDepartment: monthlyDepartments,
+      jobCardTimeLogs: [...allMonthTimeLogs]
+        .sort((a, b) => new Date(b.outTime).getTime() - new Date(a.outTime).getTime())
+        .slice(0, 200),
+      filterOptions: {
+        departments: allFilterStages.map((s) => ({
+          stageId: s.stageId,
+          stageName: s.stageName,
+          departmentName: s.departmentName,
+          parentDepartment: s.parentDepartment,
+        })),
+        parentDepartments,
+      },
     };
   }
 }

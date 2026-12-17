@@ -7,6 +7,8 @@ export interface KpiMetrics {
   monthProductionTarget: number;
   monthDispatchedSqm: number;
   monthPendingDispatchSqm: number;
+  avgJobDispatchDays?: number;
+  avgJobDispatchJobsCount?: number;
   todayProductionSqm: number;
   todayTargetMin: number;
   todayTargetMax: number;
@@ -146,6 +148,8 @@ export const fallbackDashboardData: LiveDashboardData = {
     monthProductionTarget: 4000,
     monthDispatchedSqm: 0,
     monthPendingDispatchSqm: 0,
+    avgJobDispatchDays: 0,
+    avgJobDispatchJobsCount: 0,
     todayProductionSqm: 0,
     todayTargetMin: 150,
     todayTargetMax: 170,

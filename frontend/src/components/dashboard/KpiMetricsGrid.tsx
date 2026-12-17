@@ -75,6 +75,17 @@ export const KpiMetricsGrid: React.FC<KpiMetricsGridProps> = ({
       borderAccent: 'hover:border-blue-300',
     },
     {
+      id: 'avg_dispatch_time',
+      title: 'Avg Job Dispatch Time',
+      value: `${(kpis.avgJobDispatchDays ?? 0).toFixed(1)} Days`,
+      subtitle: `${kpis.avgJobDispatchJobsCount ?? 0} Jobs • This Month`,
+      badge: 'Launch→Disp',
+      badgeColor: 'bg-indigo-50 text-indigo-700 border-indigo-200',
+      icon: Clock,
+      iconBg: 'bg-indigo-50 text-indigo-600',
+      borderAccent: 'hover:border-indigo-300',
+    },
+    {
       id: 'today_prod',
       title: "Today's Production",
       value: `${kpis.todayProductionSqm} Sqm`,
@@ -131,17 +142,14 @@ export const KpiMetricsGrid: React.FC<KpiMetricsGridProps> = ({
   ];
 
   return (
-    <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-7 gap-2.5 sm:gap-3">
-      {cards.map((card, idx) => {
+    <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-4 lg:grid-cols-4 xl:grid-cols-8 gap-2.5 sm:gap-3">
+      {cards.map((card) => {
         const Icon = card.icon;
-        const isLast = idx === cards.length - 1;
         return (
           <div
             key={card.id}
             onClick={card.onClick}
             className={`bg-white border border-slate-200 rounded-xl p-3 sm:p-3.5 shadow-2xs flex flex-col justify-between transition-all duration-150 ${
-              isLast ? 'col-span-2 sm:col-span-1' : ''
-            } ${
               card.onClick ? 'cursor-pointer hover:shadow-md' : ''
             } ${card.borderAccent}`}
           >

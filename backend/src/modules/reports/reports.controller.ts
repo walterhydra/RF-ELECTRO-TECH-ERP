@@ -42,6 +42,23 @@ export class ReportsController {
     return this.reportsService.getDailyProduction();
   }
 
+  @Get('department-production-time')
+  getDepartmentProductionAndTimeAnalysis(
+    @Query('date') date?: string,
+    @Query('month') month?: string,
+    @Query('department') department?: string,
+    @Query('parentDepartment') parentDepartment?: string,
+    @Query('category') category?: string,
+  ) {
+    return this.reportsService.getDepartmentProductionAndTimeAnalysis({
+      date,
+      month,
+      department,
+      parentDepartment,
+      category,
+    });
+  }
+
   @Get('wip')
   getWip() {
     return this.reportsService.getWip();

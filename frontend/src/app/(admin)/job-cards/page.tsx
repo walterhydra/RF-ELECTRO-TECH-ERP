@@ -68,6 +68,7 @@ import {
   getFlowStagesForJob,
   JOB_CATEGORY_META,
   JobCategory,
+  resolveStageIndexInFlow,
 } from '@/lib/job-category';
 
 
@@ -1295,6 +1296,8 @@ export default function JobCardsPage() {
                 const flowMatchIdx = flowStages.findIndex((fs) => fs.toLowerCase() === String(rawStage).toLowerCase());
                 let stageIdx = (inFlight && inFlight.stageIdx !== undefined)
                   ? inFlight.stageIdx
+                  : (cardCat === 'S' || cardCat === 'M')
+                  ? resolveStageIndexInFlow(flowStages, rawStage)
                   : flowMatchIdx >= 0
                   ? flowMatchIdx
                   : sub.currentStage?.defaultOrder
@@ -1407,6 +1410,8 @@ export default function JobCardsPage() {
             const flowMatchIdx = flowStages.findIndex((fs) => fs.toLowerCase() === String(rawStage).toLowerCase());
             let stageIdx = (inFlightParent && inFlightParent.stageIdx !== undefined)
               ? inFlightParent.stageIdx
+              : (cardCat === 'S' || cardCat === 'M')
+              ? resolveStageIndexInFlow(flowStages, rawStage)
               : flowMatchIdx >= 0
               ? flowMatchIdx
               : normalizeStageIndex(rawStage);
@@ -1533,8 +1538,14 @@ export default function JobCardsPage() {
 
               if (!localCard) return serverCard;
 
-              const localStageIdx = localCard.currentStageIndex !== undefined ? localCard.currentStageIndex : normalizeStageIndex(localCard.currentStageName);
-              const serverStageIdx = serverCard.currentStageIndex !== undefined ? serverCard.currentStageIndex : normalizeStageIndex(serverCard.currentStageName);
+              const isFlowServer = serverCard.category === 'S' || serverCard.category === 'M';
+              const flowServerStages = isFlowServer ? getFlowStagesForJob(serverCard) : PF01_STAGES;
+              const localStageIdx = isFlowServer
+                ? resolveStageIndexInFlow(flowServerStages, localCard.currentStageName, localCard.currentStageIndex ?? 0)
+                : (localCard.currentStageIndex !== undefined ? localCard.currentStageIndex : normalizeStageIndex(localCard.currentStageName));
+              const serverStageIdx = isFlowServer
+                ? resolveStageIndexInFlow(flowServerStages, serverCard.currentStageName, serverCard.currentStageIndex ?? 0)
+                : (serverCard.currentStageIndex !== undefined ? serverCard.currentStageIndex : normalizeStageIndex(serverCard.currentStageName));
 
               // 1. If local card has moved further in stage than server response, preserve the local higher stage
               // to prevent the 2-second bounce-back / flickering while the backend write is committing.
@@ -1731,7 +1742,9 @@ export default function JobCardsPage() {
             prodPnlAreaSqm: remoteData.prodPnlAreaSqm || 50,
             custPnlAreaSqm: remoteData.custPnlAreaSqm || 45,
             jobFlowSelection: remoteData.processFlowMaster?.name || JOB_CATEGORY_META[remoteCat].defaultFlow,
-            currentStageIndex: 0,
+            currentStageIndex: (remoteCat === 'S' || remoteCat === 'M')
+              ? resolveStageIndexInFlow(remoteFlowStages, remoteData.subJobCards?.[0]?.currentStage?.name || remoteFlowStages[0])
+              : 0,
             currentStageName: remoteData.subJobCards?.[0]?.currentStage?.name || remoteFlowStages[0] || PF01_STAGES[0],
             totalQty: remoteData.totalQty || remoteData.totalPcbQty || 160,
             status: remoteData.status || 'IN_PROGRESS',
@@ -2521,7 +2534,10 @@ export default function JobCardsPage() {
     }
 
     const cardFlowStages = getFlowStagesForJob(card);
-    const currentIdx = (card.currentStageIndex !== undefined && card.currentStageIndex >= 0)
+    const cardCatQuick = getCardCategory(card);
+    const currentIdx = (cardCatQuick === 'S' || cardCatQuick === 'M')
+      ? resolveStageIndexInFlow(cardFlowStages, card.currentStageName, card.currentStageIndex ?? 0)
+      : (card.currentStageIndex !== undefined && card.currentStageIndex >= 0)
       ? card.currentStageIndex
       : normalizeStageIndex(card.currentStageName);
 
@@ -2718,7 +2734,10 @@ export default function JobCardsPage() {
       return;
     }
     const selFlowStages = getFlowStagesForJob(selectedMovementJob);
-    const currentIdx = (selectedMovementJob.currentStageIndex !== undefined && selectedMovementJob.currentStageIndex >= 0)
+    const selCatFull = getCardCategory(selectedMovementJob);
+    const currentIdx = (selCatFull === 'S' || selCatFull === 'M')
+      ? resolveStageIndexInFlow(selFlowStages, selectedMovementJob.currentStageName, selectedMovementJob.currentStageIndex ?? 0)
+      : (selectedMovementJob.currentStageIndex !== undefined && selectedMovementJob.currentStageIndex >= 0)
       ? selectedMovementJob.currentStageIndex
       : normalizeStageIndex(selectedMovementJob.currentStageName);
 
@@ -2925,10 +2944,16 @@ export default function JobCardsPage() {
   const handleMarkAsCompleted = (jobCardId: string) => {
     const targetId = jobCardId || selectedMovementJob?.id || '';
     const targetCardNo = selectedMovementJob?.jobCardNo || '';
+    const targetCardObj = selectedMovementJob || jobCards.find((j) => j.id === targetId || j.jobCardNo === targetId);
+    const targetCardCat = targetCardObj ? getCardCategory(targetCardObj) : activeCategory;
+    const isFlowScopedComp = targetCardCat === 'S' || targetCardCat === 'M';
+    const targetFlowStages = isFlowScopedComp ? getFlowStagesForJob(targetCardObj) : PF01_STAGES;
+    const completedIdx = Math.max(0, targetFlowStages.length - 1);
+    const completedName = targetFlowStages[completedIdx] || PF01_STAGES[PF01_STAGES.length - 1];
 
     // 1. INSTANT OPTIMISTIC UI & STORAGE UPDATE (0ms)
-    inFlightMovements.current.set(targetId, { stageIdx: PF01_STAGES.length - 1, stageName: PF01_STAGES[PF01_STAGES.length - 1], timestamp: Date.now() });
-    if (targetCardNo) inFlightMovements.current.set(targetCardNo, { stageIdx: PF01_STAGES.length - 1, stageName: PF01_STAGES[PF01_STAGES.length - 1], timestamp: Date.now() });
+    inFlightMovements.current.set(targetId, { stageIdx: completedIdx, stageName: completedName, timestamp: Date.now() });
+    if (targetCardNo) inFlightMovements.current.set(targetCardNo, { stageIdx: completedIdx, stageName: completedName, timestamp: Date.now() });
 
     let updatedList: JobCard[] = [];
     setJobCards((prev) => {
@@ -2937,8 +2962,8 @@ export default function JobCardsPage() {
           return {
             ...j,
             status: 'COMPLETED',
-            currentStageIndex: PF01_STAGES.length - 1,
-            currentStageName: PF01_STAGES[PF01_STAGES.length - 1],
+            currentStageIndex: completedIdx,
+            currentStageName: completedName,
             completedAt: new Date().toISOString(),
             isNewlyCreated: false,
           };
@@ -2998,7 +3023,10 @@ export default function JobCardsPage() {
     }
 
     const partialFlowStages = getFlowStagesForJob(selectedMovementJob);
-    const currentIdx = (selectedMovementJob.currentStageIndex !== undefined && selectedMovementJob.currentStageIndex >= 0)
+    const partCatModal = getCardCategory(selectedMovementJob);
+    const currentIdx = (partCatModal === 'S' || partCatModal === 'M')
+      ? resolveStageIndexInFlow(partialFlowStages, selectedMovementJob.currentStageName, selectedMovementJob.currentStageIndex ?? 0)
+      : (selectedMovementJob.currentStageIndex !== undefined && selectedMovementJob.currentStageIndex >= 0)
       ? selectedMovementJob.currentStageIndex
       : normalizeStageIndex(selectedMovementJob.currentStageName);
     const nextIndex = currentIdx + 1;
@@ -4597,7 +4625,10 @@ export default function JobCardsPage() {
                   const isUnlaunched = jc.status === 'UNLAUNCHED' || jc.status === 'CREATED' || (jc.status as string) === 'PENDING_LAUNCH';
                   const isCompleted = jc.status === 'COMPLETED';
                   const jcStages = getFlowStagesForJob(jc);
-                  const stageIndex = jc.currentStageIndex !== undefined && jc.currentStageIndex >= 0 ? jc.currentStageIndex : normalizeStageIndex(jc.currentStageName);
+                  const jcCatRow = getCardCategory(jc);
+                  const stageIndex = (jcCatRow === 'S' || jcCatRow === 'M')
+                    ? resolveStageIndexInFlow(jcStages, jc.currentStageName, jc.currentStageIndex ?? 0)
+                    : (jc.currentStageIndex !== undefined && jc.currentStageIndex >= 0 ? jc.currentStageIndex : normalizeStageIndex(jc.currentStageName));
                   const progressPct = isUnlaunched ? 0 : isCompleted ? 100 : Math.round(((stageIndex + 1) / Math.max(1, jcStages.length)) * 100);
                   const isNewTagVisible = isUnlaunched;
                   const isExistingTagVisible = Boolean(
@@ -4745,7 +4776,7 @@ export default function JobCardsPage() {
                         ) : isCompleted ? (
                           <span className="px-2.5 py-1 rounded-lg text-[11px] font-extrabold bg-emerald-100 text-emerald-900 border border-emerald-300 font-mono inline-flex items-center gap-1.5 shadow-2xs">
                             <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                            20. PACKING (DONE)
+                            {jcCatRow === 'M' ? `${jcStages[jcStages.length - 1] || '28. DISPATCH'} (DONE)` : '20. PACKING (DONE)'}
                           </span>
                         ) : (
                           <div className="flex flex-col gap-0.5">
@@ -4867,8 +4898,12 @@ export default function JobCardsPage() {
             paginatedCards.map((jc, idx) => {
               const isUnlaunched = jc.status === 'UNLAUNCHED' || jc.status === 'CREATED' || (jc.status as string) === 'PENDING_LAUNCH';
               const isCompleted = jc.status === 'COMPLETED';
-              const stageIndex = jc.currentStageIndex !== undefined && jc.currentStageIndex >= 0 ? jc.currentStageIndex : normalizeStageIndex(jc.currentStageName);
-              const progressPct = isUnlaunched ? 0 : isCompleted ? 100 : Math.round(((stageIndex + 1) / PF01_STAGES.length) * 100);
+              const jcMobileCat = getCardCategory(jc);
+              const jcMobileStages = (jcMobileCat === 'S' || jcMobileCat === 'M') ? getFlowStagesForJob(jc) : PF01_STAGES;
+              const stageIndex = (jcMobileCat === 'S' || jcMobileCat === 'M')
+                ? resolveStageIndexInFlow(jcMobileStages, jc.currentStageName, jc.currentStageIndex ?? 0)
+                : (jc.currentStageIndex !== undefined && jc.currentStageIndex >= 0 ? jc.currentStageIndex : normalizeStageIndex(jc.currentStageName));
+              const progressPct = isUnlaunched ? 0 : isCompleted ? 100 : Math.round(((stageIndex + 1) / Math.max(1, jcMobileStages.length)) * 100);
               const isNewTagVisible = isUnlaunched;
               const isExistingTagVisible = Boolean(
                 jc.isAlreadyExisting ||
@@ -5007,7 +5042,7 @@ export default function JobCardsPage() {
                         <div className="flex items-center gap-1.5 min-w-0">
                           <span className="text-[11px] font-semibold text-slate-500 shrink-0">Stage:</span>
                           <span className="font-bold text-xs text-slate-900 truncate">
-                            {isUnlaunched ? 'Unlaunched' : isCompleted ? '20. PACKING (COMPLETED)' : (jc.currentStageName || PF01_STAGES[0])}
+                            {isUnlaunched ? 'Unlaunched' : isCompleted ? (jcMobileCat === 'M' ? `${jcMobileStages[jcMobileStages.length - 1] || '28. DISPATCH'} (COMPLETED)` : '20. PACKING (COMPLETED)') : (jc.currentStageName || PF01_STAGES[0])}
                           </span>
                         </div>
                         <span className="text-[11px] font-bold text-blue-600 shrink-0">
@@ -7166,7 +7201,10 @@ export default function JobCardsPage() {
                   const movingPcbQty = Math.max(0, currentTotalPcb - parsedRejectQty);
                   const isRejectionRemarksNeeded = parsedRejectQty > 0 && !fullMoveRemarks.trim();
                   const movStages = getFlowStagesForJob(selectedMovementJob);
-                  const currentStageIdx = (selectedMovementJob.currentStageIndex !== undefined && selectedMovementJob.currentStageIndex >= 0)
+                  const movCat = getCardCategory(selectedMovementJob);
+                  const currentStageIdx = (movCat === 'S' || movCat === 'M')
+                    ? resolveStageIndexInFlow(movStages, selectedMovementJob.currentStageName, selectedMovementJob.currentStageIndex ?? 0)
+                    : (selectedMovementJob.currentStageIndex !== undefined && selectedMovementJob.currentStageIndex >= 0)
                     ? selectedMovementJob.currentStageIndex
                     : normalizeStageIndex(selectedMovementJob.currentStageName);
                   const nextStageTitle = movStages[currentStageIdx + 1] || `${movStages[movStages.length - 1] || '20. PACKING'} (COMPLETED)`;
@@ -7421,7 +7459,10 @@ export default function JobCardsPage() {
                   const movedArea = Number(((validMoveQty * totalArea) / masterPcb).toFixed(2));
                   const remArea = Number(((remPcb * totalArea) / masterPcb).toFixed(2));
                   const partMovStages = getFlowStagesForJob(selectedMovementJob);
-                  const currentStageIdx = (selectedMovementJob.currentStageIndex !== undefined && selectedMovementJob.currentStageIndex >= 0)
+                  const partMovCat = getCardCategory(selectedMovementJob);
+                  const currentStageIdx = (partMovCat === 'S' || partMovCat === 'M')
+                    ? resolveStageIndexInFlow(partMovStages, selectedMovementJob.currentStageName, selectedMovementJob.currentStageIndex ?? 0)
+                    : (selectedMovementJob.currentStageIndex !== undefined && selectedMovementJob.currentStageIndex >= 0)
                     ? selectedMovementJob.currentStageIndex
                     : normalizeStageIndex(selectedMovementJob.currentStageName);
                   const nextStageTitle = partMovStages[currentStageIdx + 1] || `${partMovStages[partMovStages.length - 1] || '20. PACKING'} (COMPLETED)`;

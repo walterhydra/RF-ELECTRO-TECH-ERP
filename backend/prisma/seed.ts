@@ -1,5 +1,6 @@
 import { PrismaClient, RoleCode } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
+import { CATEGORY_FLOW_DEFINITIONS, M_FLOW_EXTRA_STAGES } from '../src/common/utils/job-category.util';
 
 const prisma = new PrismaClient();
 
@@ -102,6 +103,26 @@ async function main() {
     if (stg.code) stageMap[stg.code] = created.id;
   }
   console.log(`✅ Seeded ${stages.length} Process Stages`);
+
+  for (const mStg of M_FLOW_EXTRA_STAGES) {
+    const existingM = await prisma.processStage.findFirst({
+      where: {
+        OR: [{ name: mStg.name }, { code: mStg.code }],
+      },
+    });
+    const createdM = existingM
+      ? existingM
+      : await prisma.processStage.create({
+          data: {
+            name: mStg.name,
+            code: mStg.code,
+            defaultOrder: mStg.order,
+            description: mStg.description,
+          },
+        });
+    stageMap[mStg.name] = createdM.id;
+    stageMap[mStg.code] = createdM.id;
+  }
 
   // 4. Default Users
   const adminUser = await prisma.user.upsert({
@@ -324,7 +345,7 @@ async function main() {
     {
       name: 'MF-01',
       category: 'M',
-      stageNames: stages.map((s) => s.name),
+      stageNames: CATEGORY_FLOW_DEFINITIONS.M[0].stageNames,
     },
   ];
 
@@ -343,9 +364,14 @@ async function main() {
     const stepCount = await prisma.processFlowStep.count({
       where: { processFlowMasterId: flow.id },
     });
-    if (stepCount === 0) {
+    if (stepCount === 0 || (flowDef.name === 'MF-01' && stepCount !== flowDef.stageNames.length)) {
+      if (flowDef.name === 'MF-01' && stepCount > 0) {
+        await prisma.processFlowStep.deleteMany({ where: { processFlowMasterId: flow.id } });
+      }
       for (let i = 0; i < flowDef.stageNames.length; i++) {
-        const sId = stageMap[flowDef.stageNames[i]];
+        const rawStageName = flowDef.stageNames[i];
+        const cleanStageName = rawStageName.replace(/^\d+\.\s*/, '');
+        const sId = stageMap[rawStageName] || stageMap[cleanStageName];
         if (sId) {
           await prisma.processFlowStep.create({
             data: {

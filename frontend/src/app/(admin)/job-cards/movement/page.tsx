@@ -41,6 +41,7 @@ import {
   getFlowStagesForJob,
   JOB_CATEGORY_META,
   JobCategory,
+  resolveStageIndexInFlow,
 } from '@/lib/job-category';
 
 // Process Flow PF-01 19 Predefined Stages (Matching Database ProcessStage Master)
@@ -244,7 +245,9 @@ export default function JobMovementUpdatePage() {
                 const subAreaSqm = sub.custPnlAreaSqm || sub.prodPnlAreaSqm || masterAreaSqm;
                 const rawStage = sub.currentStage?.name || j.currentStageName || flowStages[0] || PF01_STAGES[0];
                 const flowMatchIdx = flowStages.findIndex((s) => s.toLowerCase() === rawStage.toLowerCase());
-                let stageIdx = flowMatchIdx >= 0
+                let stageIdx = (cardCat === 'S' || cardCat === 'M')
+                  ? resolveStageIndexInFlow(flowStages, rawStage)
+                  : flowMatchIdx >= 0
                   ? flowMatchIdx
                   : sub.currentStage?.defaultOrder
                   ? Math.min(Math.max(0, sub.currentStage.defaultOrder - 1), Math.max(0, flowStages.length - 1))
@@ -301,7 +304,9 @@ export default function JobMovementUpdatePage() {
 
             const rawStage = j.currentStageName || j.currentStage?.name || flowStages[0] || PF01_STAGES[0];
             const flowMatchIdx = flowStages.findIndex((s) => s.toLowerCase() === rawStage.toLowerCase());
-            let stageIdx = flowMatchIdx >= 0 ? flowMatchIdx : PF01_STAGES.findIndex((s) => s.toLowerCase() === rawStage.toLowerCase());
+            let stageIdx = (cardCat === 'S' || cardCat === 'M')
+              ? resolveStageIndexInFlow(flowStages, rawStage)
+              : (flowMatchIdx >= 0 ? flowMatchIdx : PF01_STAGES.findIndex((s) => s.toLowerCase() === rawStage.toLowerCase()));
             if (stageIdx < 0) stageIdx = 0;
 
             return [{
@@ -370,8 +375,14 @@ export default function JobMovementUpdatePage() {
 
               if (!localCard) return serverCard;
 
-              const localStageIdx = localCard.currentStageIndex !== undefined ? localCard.currentStageIndex : PF01_STAGES.indexOf(localCard.currentStageName);
-              const serverStageIdx = serverCard.currentStageIndex !== undefined ? serverCard.currentStageIndex : PF01_STAGES.indexOf(serverCard.currentStageName);
+              const isFlowCat = serverCard.category === 'S' || serverCard.category === 'M';
+              const serverFlowStages = isFlowCat ? getFlowStagesForJob(serverCard) : PF01_STAGES;
+              const localStageIdx = isFlowCat
+                ? resolveStageIndexInFlow(serverFlowStages, localCard.currentStageName, localCard.currentStageIndex ?? 0)
+                : (localCard.currentStageIndex !== undefined ? localCard.currentStageIndex : PF01_STAGES.indexOf(localCard.currentStageName));
+              const serverStageIdx = isFlowCat
+                ? resolveStageIndexInFlow(serverFlowStages, serverCard.currentStageName, serverCard.currentStageIndex ?? 0)
+                : (serverCard.currentStageIndex !== undefined ? serverCard.currentStageIndex : PF01_STAGES.indexOf(serverCard.currentStageName));
 
               const isLocalFurther = localStageIdx > serverStageIdx;
               const isLocalCompleted = localCard.status === 'COMPLETED' && serverCard.status !== 'COMPLETED';
@@ -482,7 +493,10 @@ export default function JobMovementUpdatePage() {
     const effectiveReason = rejectionReasonInput || remarksText || (actualRejected > 0 ? `${actualRejected} PCB(s) rejected at ${selectedJob.currentStageName}` : 'Stage Movement');
 
     const jobFlowStages = getFlowStagesForJob(selectedJob);
-    const currentIndex = selectedJob.currentStageIndex >= 0 ? selectedJob.currentStageIndex : jobFlowStages.indexOf(selectedJob.currentStageName);
+    const selCat = getCardCategory(selectedJob);
+    const currentIndex = (selCat === 'S' || selCat === 'M')
+      ? resolveStageIndexInFlow(jobFlowStages, selectedJob.currentStageName, selectedJob.currentStageIndex)
+      : (selectedJob.currentStageIndex >= 0 ? selectedJob.currentStageIndex : jobFlowStages.indexOf(selectedJob.currentStageName));
     const nextIndex = currentIndex + 1;
     const nextStageName = jobFlowStages[nextIndex] || jobFlowStages[jobFlowStages.length - 1] || '20. PACKING';
 
@@ -672,7 +686,10 @@ export default function JobMovementUpdatePage() {
     const effectiveReason = pendingWorkReason === 'Other / Custom Pending Reason' ? (customPendingReason || 'Pending PCB Work') : pendingWorkReason;
 
     const jobFlowStages = getFlowStagesForJob(selectedJob);
-    const currentIndex = selectedJob.currentStageIndex >= 0 ? selectedJob.currentStageIndex : jobFlowStages.indexOf(selectedJob.currentStageName);
+    const partCat = getCardCategory(selectedJob);
+    const currentIndex = (partCat === 'S' || partCat === 'M')
+      ? resolveStageIndexInFlow(jobFlowStages, selectedJob.currentStageName, selectedJob.currentStageIndex)
+      : (selectedJob.currentStageIndex >= 0 ? selectedJob.currentStageIndex : jobFlowStages.indexOf(selectedJob.currentStageName));
     const nextIndex = Math.min(currentIndex + 1, Math.max(0, jobFlowStages.length - 1));
     const nextStageName = jobFlowStages[nextIndex] || '20. PACKING';
     const baseJc = selectedJob.jobCardNo;
@@ -1136,8 +1153,16 @@ export default function JobMovementUpdatePage() {
           filteredJobs.map((j) => {
             const overdue = isOverdue(j.targetDate);
             const jFlowStages = getFlowStagesForJob(j);
-            const stageIndex = j.currentStageIndex >= 0 ? j.currentStageIndex : jFlowStages.indexOf(j.currentStageName);
+            const cardCat = getCardCategory(j);
+            const isFlowCat = cardCat === 'S' || cardCat === 'M';
+            const stageIndex = isFlowCat
+              ? resolveStageIndexInFlow(jFlowStages, j.currentStageName, j.currentStageIndex)
+              : (j.currentStageIndex >= 0 ? j.currentStageIndex : jFlowStages.indexOf(j.currentStageName));
+            const totalFlowStagesCount = isFlowCat ? jFlowStages.length : PF01_STAGES.length;
             const progressPct = Math.round(((Math.max(0, stageIndex) + 1) / Math.max(1, jFlowStages.length)) * 100);
+            const isFinalStageCard = cardCat === 'M'
+              ? stageIndex === totalFlowStagesCount - 1
+              : (j.currentStageName.includes('PACKING') || stageIndex === totalFlowStagesCount - 1);
 
             return (
               <div
@@ -1221,7 +1246,7 @@ export default function JobMovementUpdatePage() {
                 {/* Progress Stepper Bar */}
                 <div className="bg-slate-50 border border-slate-200/80 p-3 rounded-xl space-y-1.5">
                   <div className="flex justify-between text-[11px] font-mono font-bold">
-                    <span className="text-slate-500 truncate mr-2">Progress: Stage {stageIndex + 1} of {PF01_STAGES.length}</span>
+                    <span className="text-slate-500 truncate mr-2">Progress: Stage {stageIndex + 1} of {totalFlowStagesCount}</span>
                     <span className="text-blue-700 shrink-0">{progressPct}%</span>
                   </div>
                   <div className="w-full bg-slate-200 h-2 rounded-full overflow-hidden">
@@ -1250,7 +1275,7 @@ export default function JobMovementUpdatePage() {
                       <Play className="w-3.5 h-3.5 fill-current" />
                       <span className="text-xs font-black">Launch Job</span>
                     </Link>
-                  ) : j.currentStageName.includes('PACKING') || stageIndex === PF01_STAGES.length - 1 ? (
+                  ) : isFinalStageCard ? (
                     <button
                       onClick={() => handleJobDispatch(j.id)}
                       className="py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs rounded-xl flex items-center gap-1.5 shadow-xs transition-all cursor-pointer shrink-0 min-h-[40px] active:scale-98"
@@ -1446,8 +1471,14 @@ export default function JobMovementUpdatePage() {
                   const forwardedPcbQty = Math.max(0, currentPcbQty - actualRejected);
                   const nextStageSqm = Number((forwardedPcbQty * sqmPerPcb).toFixed(2));
                   const selStages = getFlowStagesForJob(selectedJob);
-                  const selStageIdx = selectedJob.currentStageIndex >= 0 ? selectedJob.currentStageIndex : selStages.indexOf(selectedJob.currentStageName);
-                  const isPackingStage = selectedJob.currentStageName.includes('PACKING') || selStageIdx >= selStages.length - 1;
+                  const selCatModal = getCardCategory(selectedJob);
+                  const isFlowCatSel = selCatModal === 'S' || selCatModal === 'M';
+                  const selStageIdx = isFlowCatSel
+                    ? resolveStageIndexInFlow(selStages, selectedJob.currentStageName, selectedJob.currentStageIndex)
+                    : (selectedJob.currentStageIndex >= 0 ? selectedJob.currentStageIndex : selStages.indexOf(selectedJob.currentStageName));
+                  const isPackingStage = selCatModal === 'M'
+                    ? selStageIdx >= selStages.length - 1
+                    : (selectedJob.currentStageName.includes('PACKING') || selStageIdx >= selStages.length - 1);
 
                   return (
                     <div className="space-y-4 text-xs font-sans">
@@ -1660,7 +1691,17 @@ export default function JobMovementUpdatePage() {
 
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
                           <div className="bg-emerald-50 border border-emerald-200 p-2.5 sm:p-3 rounded-xl text-emerald-900">
-                            <div className="font-bold truncate">Next Stage: {PF01_STAGES[selectedJob.currentStageIndex + 1]}</div>
+                            <div className="font-bold truncate">
+                              Next Stage: {(() => {
+                                const splitCat = getCardCategory(selectedJob);
+                                if (splitCat === 'S' || splitCat === 'M') {
+                                  const sStages = getFlowStagesForJob(selectedJob);
+                                  const sIdx = resolveStageIndexInFlow(sStages, selectedJob.currentStageName, selectedJob.currentStageIndex);
+                                  return sStages[sIdx + 1] || sStages[sStages.length - 1] || '20. PACKING';
+                                }
+                                return PF01_STAGES[selectedJob.currentStageIndex + 1];
+                              })()}
+                            </div>
                             <div className="text-xs font-extrabold text-emerald-700 mt-1">{movedPcb} PCBs Moved</div>
                           </div>
                           <div className="bg-amber-50 border border-amber-200 p-2.5 sm:p-3 rounded-xl text-amber-900">

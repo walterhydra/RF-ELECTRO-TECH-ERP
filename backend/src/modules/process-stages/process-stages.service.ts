@@ -1,6 +1,6 @@
 import { Injectable, NotFoundException, ConflictException, BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
-import { CATEGORY_FLOW_DEFINITIONS, JobCategory } from '../../common/utils/job-category.util';
+import { CATEGORY_FLOW_DEFINITIONS, JobCategory, M_FLOW_EXTRA_STAGES } from '../../common/utils/job-category.util';
 
 @Injectable()
 export class ProcessStagesService {
@@ -154,16 +154,41 @@ export class ProcessStagesService {
         include: { _count: { select: { steps: true } } },
       });
       const existingNames = new Set(existingFlows.map((f) => f.name.toUpperCase()));
+      const mf01Flow = existingFlows.find((f) => f.name.toUpperCase() === 'MF-01');
+      const expectedMF01Count = CATEGORY_FLOW_DEFINITIONS.M[0].stageNames.length;
       const needsAny =
         !existingNames.has('SF-01') ||
         !existingNames.has('SF-02') ||
         !existingNames.has('MF-01') ||
+        (mf01Flow && mf01Flow._count.steps !== expectedMF01Count) ||
         existingFlows.some((f) => f._count.steps === 0);
 
       if (!needsAny) return;
 
-      const stages = await this.prisma.processStage.findMany({ orderBy: { defaultOrder: 'asc' } });
+      let stages = await this.prisma.processStage.findMany({ orderBy: { defaultOrder: 'asc' } });
       if (stages.length === 0) return;
+
+      for (const mItem of M_FLOW_EXTRA_STAGES) {
+        const mNameLower = mItem.name.toLowerCase().trim();
+        const mCodeLower = mItem.code.toLowerCase().trim();
+        const existingM = stages.find((s) => {
+          const sName = (s?.name || '').toLowerCase().trim();
+          const sClean = sName.replace(/^\d+[\.\s\-]+/, '').trim();
+          const sCode = (s?.code || '').toLowerCase().trim();
+          return sName === mNameLower || sClean === mNameLower || (sCode && sCode === mCodeLower);
+        });
+        if (!existingM) {
+          await this.prisma.processStage.create({
+            data: {
+              code: mItem.code,
+              name: mItem.name,
+              defaultOrder: mItem.order,
+              description: mItem.description,
+            },
+          }).catch(() => {});
+        }
+      }
+      stages = await this.prisma.processStage.findMany({ orderBy: { defaultOrder: 'asc' } });
 
       const defaultUser = await this.prisma.user.findFirst({ select: { id: true } });
       if (!defaultUser) return;
@@ -192,7 +217,17 @@ export class ProcessStagesService {
             }).catch(() => {});
           }
 
-          if (flow && flow._count.steps === 0) {
+          const needsMSync =
+            cat === 'M' &&
+            Boolean(flow && flow._count.steps !== flowDef.stageNames.length);
+          const needsEmptySync = Boolean(flow && flow._count.steps === 0);
+
+          if (flow && (needsMSync || needsEmptySync)) {
+            if (needsMSync) {
+              await this.prisma.processFlowStep.deleteMany({
+                where: { processFlowMasterId: flow.id },
+              }).catch(() => {});
+            }
             let order = 1;
             for (const targetStageName of flowDef.stageNames) {
               const matched = stages.find(

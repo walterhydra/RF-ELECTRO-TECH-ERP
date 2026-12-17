@@ -77,7 +77,36 @@ export const SF02_DEFAULT_STAGES = [
   '20. PACKING',
 ];
 
-export const MF01_DEFAULT_STAGES = [...PF01_DEFAULT_STAGES];
+export const MF01_DEFAULT_STAGES = [
+  '1. IL SHEARING',
+  '2. TOOLING HOLE DRILL',
+  '3. IL PIT',
+  '4. IL ETCHING',
+  '5. IL AOI',
+  '6. IL BROWN OXIDE',
+  '7. MULTILAYER PRESS',
+  '8. DRILLING',
+  '9. DRL-QC',
+  '10. DESMEAR',
+  '11. DML',
+  '12. PIT',
+  '13. PIT-QC',
+  '14. PLATING',
+  '15. ETCHING',
+  '16. PREMASK-QC',
+  '17. PISM',
+  '18. PISM-QC',
+  '19. HASL',
+  '20. HASL-QC',
+  '21. LEGEND PRINT',
+  '22. ROUTING',
+  '23. V-CUT',
+  '24. BBT',
+  '25. FQC (AI)',
+  '26. PDI-AQL',
+  '27. PACKING',
+  '28. DISPATCH',
+];
 
 export const JOB_CATEGORY_META: Record<JobCategory, CategoryMeta> = {
   D: {
@@ -132,7 +161,7 @@ export const JOB_CATEGORY_META: Record<JobCategory, CategoryMeta> = {
     flows: [
       {
         id: 'MF-01',
-        label: 'MF-01 (M Number Flow - 20 Stages)',
+        label: 'MF-01 / M1 (Multilayer PCB FR-4 - 28 Stages)',
         stages: MF01_DEFAULT_STAGES,
       },
     ],
@@ -198,6 +227,57 @@ export function isCategoryMatched(
   return getCardCategory(card) === activeCategory;
 }
 
+export function resolveStageIndexInFlow(
+  stages: string[],
+  stageName?: string | null,
+  fallbackIdx = 0,
+): number {
+  if (!Array.isArray(stages) || stages.length === 0) return Math.max(0, fallbackIdx);
+  const raw = String(stageName || '').trim();
+  if (!raw) return Math.min(Math.max(0, fallbackIdx), stages.length - 1);
+
+  const lower = raw.toLowerCase();
+  const exactIdx = stages.findIndex((s) => s.trim().toLowerCase() === lower);
+  if (exactIdx >= 0) return exactIdx;
+
+  const cleanSlug = (val: string) =>
+    val
+      .toLowerCase()
+      .replace(/^\d+[\.\s\-]+/, '')
+      .replace(/[^a-z0-9]/g, '')
+      .trim();
+
+  const targetSlug = cleanSlug(raw);
+  if (targetSlug) {
+    const slugIdx = stages.findIndex((s) => cleanSlug(s) === targetSlug);
+    if (slugIdx >= 0) return slugIdx;
+    // Handle M1 naming aliases for legacy DB stages
+    if (targetSlug === 'vg') {
+      const vcutIdx = stages.findIndex((s) => cleanSlug(s) === 'vcut');
+      if (vcutIdx >= 0) return vcutIdx;
+    }
+    if (targetSlug === 'premaskqcaoi') {
+      const pmIdx = stages.findIndex((s) => cleanSlug(s) === 'premaskqc');
+      if (pmIdx >= 0) return pmIdx;
+    }
+  }
+
+  // If current stage (e.g. legacy 4. DML) isn't in SF-01/SF-02, align to nearest preceding/matching step by numeric order
+  const numMatch = raw.match(/^(\d+)\./);
+  if (numMatch) {
+    const targetNum = parseInt(numMatch[1], 10);
+    let nearestIdx = 0;
+    for (let i = 0; i < stages.length; i++) {
+      const m = stages[i].match(/^(\d+)\./);
+      const stepNum = m ? parseInt(m[1], 10) : i + 1;
+      if (stepNum <= targetNum) nearestIdx = i;
+    }
+    return nearestIdx;
+  }
+
+  return Math.min(Math.max(0, fallbackIdx), stages.length - 1);
+}
+
 export function getFlowStagesForJob(card?: {
   category?: string | null;
   rfePartCode?: string | null;
@@ -208,6 +288,44 @@ export function getFlowStagesForJob(card?: {
     steps?: Array<{ stepOrder?: number; stage?: { name?: string | null } | null }>;
   } | null;
 } | null): string[] {
+  const cat = getCardCategory(card);
+  const flowName = (card?.processFlowMaster?.name || card?.jobFlowSelection || '').trim().toUpperCase();
+
+  // For S Number cards, never fall back to PF-01 (20-stage D flow) even if legacy record points to PF-01
+  if (cat === 'S') {
+    if (flowName.startsWith('SF-02')) return SF02_DEFAULT_STAGES;
+    if (!flowName.startsWith('PF-')) {
+      if (card?.flowStages && card.flowStages.length > 0 && (!flowName || flowName.startsWith('SF-') || card.flowStages.length < PF01_DEFAULT_STAGES.length)) {
+        return card.flowStages;
+      }
+      if (card?.processFlowMaster?.steps && card.processFlowMaster.steps.length > 0) {
+        const mapped = [...card.processFlowMaster.steps]
+          .sort((a, b) => (a.stepOrder || 0) - (b.stepOrder || 0))
+          .map((s) => s.stage?.name || '')
+          .filter(Boolean);
+        if (mapped.length > 0) return mapped;
+      }
+    }
+    return SF01_DEFAULT_STAGES;
+  }
+
+  // For M Number cards, enforce M1 28-stage Multilayer flow (never fall back to PF-01)
+  if (cat === 'M') {
+    if (!flowName.startsWith('PF-') && !flowName.startsWith('MF-01')) {
+      if (card?.flowStages && card.flowStages.length > 0) {
+        return card.flowStages;
+      }
+      if (card?.processFlowMaster?.steps && card.processFlowMaster.steps.length > 0) {
+        const mapped = [...card.processFlowMaster.steps]
+          .sort((a, b) => (a.stepOrder || 0) - (b.stepOrder || 0))
+          .map((s) => s.stage?.name || '')
+          .filter(Boolean);
+        if (mapped.length > 0) return mapped;
+      }
+    }
+    return MF01_DEFAULT_STAGES;
+  }
+
   if (card?.flowStages && card.flowStages.length > 0) {
     return card.flowStages;
   }
@@ -217,10 +335,6 @@ export function getFlowStagesForJob(card?: {
       .map((s) => s.stage?.name || '')
       .filter(Boolean);
   }
-  const flowName = (card?.processFlowMaster?.name || card?.jobFlowSelection || '').trim().toUpperCase();
-  if (flowName.startsWith('SF-02')) return SF02_DEFAULT_STAGES;
-  if (flowName.startsWith('SF-01')) return SF01_DEFAULT_STAGES;
   if (flowName.startsWith('MF-01')) return MF01_DEFAULT_STAGES;
-  const cat = getCardCategory(card);
   return JOB_CATEGORY_META[cat].flows[0].stages;
 }

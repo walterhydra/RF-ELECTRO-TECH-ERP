@@ -86,6 +86,20 @@ const REPORT_MODULES: ReportCardItem[] = [
     isPositive: true,
   },
   {
+    id: 'department-analysis',
+    title: 'Department Production & Time Analysis',
+    categoryGroup: 'FLOOR',
+    categoryLabel: 'DEPT SQM & CYCLE TIME',
+    description: 'Daily (Today/Yesterday/Date), Monthly Date-Wise & Average Sqm production, plus IN→OUT Min/Max/Avg processing time.',
+    href: '/reports/department-analysis',
+    icon: Clock,
+    colorTheme: 'indigo',
+    liveStat: '—',
+    statLabel: 'Monthly Sqm',
+    trend: 'IN→OUT Time',
+    isPositive: true,
+  },
+  {
     id: 'wip',
     title: 'Pending Stage WIP Monitor',
     categoryGroup: 'FLOOR',
@@ -193,6 +207,11 @@ export default function ReportsPage() {
             stat: `${liveDash.kpis?.todayProductionSqm || 0} SQM`,
             trend: `Min: ${liveDash.kpis?.todayTargetMin || 150} SQM`,
             isPositive: (liveDash.kpis?.todayProductionSqm || 0) >= (liveDash.kpis?.todayTargetMin || 150),
+          };
+          statsMap['department-analysis'] = {
+            stat: `${liveDash.kpis?.monthProductionSqm || 0} SQM`,
+            trend: `${liveDash.kpis?.todayProductionSqm || 0} Today`,
+            isPositive: true,
           };
           statsMap['orders'] = {
             stat: `${liveDash.kpis?.monthProductionSqm || 0} SQM`,
@@ -396,9 +415,9 @@ export default function ReportsPage() {
             <Filter className="w-3.5 h-3.5 text-slate-400" /> Filter Modules:
           </span>
           {[
-            { id: 'ALL', label: 'All Reports (8)' },
+            { id: 'ALL', label: 'All Reports (9)' },
             { id: 'QC', label: 'Quality & Yield (2)' },
-            { id: 'FLOOR', label: 'Shop Floor & WIP (4)' },
+            { id: 'FLOOR', label: 'Shop Floor & WIP (5)' },
             { id: 'COMMERCIAL', label: 'Commercial & Dispatch (2)' },
           ].map((cat) => {
             const isSelected = selectedCategory === cat.id;

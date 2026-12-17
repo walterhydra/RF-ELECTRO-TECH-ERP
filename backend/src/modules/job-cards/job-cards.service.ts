@@ -10,6 +10,7 @@ import {
   detectCategoryFromFlowName,
   detectCategoryFromPartCode,
   JobCategory,
+  M_FLOW_EXTRA_STAGES,
   normalizeCategory,
   resolveEffectiveJobCategory,
 } from '../../common/utils/job-category.util';
@@ -304,7 +305,20 @@ export class JobCardsService {
         const effectiveCat = resolveEffectiveJobCategory(jc);
         (jc as any).category = effectiveCat;
         const flowSteps = (jc.processFlowMaster as any)?.steps || [];
-        const flowStageNames: string[] = flowSteps.length > 0
+        const isMCat = effectiveCat === 'M';
+        const m1CanonicalStages = CATEGORY_FLOW_DEFINITIONS.M[0].stageNames;
+        const resolveM1StageInfo = (rawName?: string | null) => {
+          const clean = String(rawName || '').trim().toLowerCase().replace(/^\d+[\.\s\-]+/, '').replace(/[^a-z0-9]/g, '');
+          let idx = m1CanonicalStages.findIndex((ms) => ms.toLowerCase().replace(/^\d+[\.\s\-]+/, '').replace(/[^a-z0-9]/g, '') === clean);
+          if (idx < 0 && clean === 'vg') idx = m1CanonicalStages.findIndex((ms) => ms.toLowerCase().includes('v-cut'));
+          if (idx < 0 && clean === 'premaskqcaoi') idx = m1CanonicalStages.findIndex((ms) => ms.toLowerCase().includes('premask-qc'));
+          if (idx < 0 && clean === 'shearing') idx = 0;
+          if (idx < 0) idx = 0;
+          return { idx, name: m1CanonicalStages[idx] };
+        };
+        const flowStageNames: string[] = isMCat
+          ? m1CanonicalStages
+          : flowSteps.length > 0
           ? flowSteps.map((s: any) => s.stage?.name).filter(Boolean)
           : [];
         (jc as any).flowStages = flowStageNames;
@@ -328,21 +342,31 @@ export class JobCardsService {
           const sortedSubCards = [...(jc.subJobCards || [])]
             .filter((s: any) => s.status !== 'PENDING_LAUNCH' && s.status !== 'CREATED')
             .sort((a: any, b: any) => {
-              const idxA = flowSteps.length > 0
+              const idxA = isMCat
+                ? resolveM1StageInfo(a.currentStage?.name).idx
+                : flowSteps.length > 0
                 ? flowSteps.findIndex((fs: any) => fs.stageId === a.currentStageId)
                 : (a.currentStage?.defaultOrder || 0);
-              const idxB = flowSteps.length > 0
+              const idxB = isMCat
+                ? resolveM1StageInfo(b.currentStage?.name).idx
+                : flowSteps.length > 0
                 ? flowSteps.findIndex((fs: any) => fs.stageId === b.currentStageId)
                 : (b.currentStage?.defaultOrder || 0);
               return idxB - idxA;
             });
           const topSub = sortedSubCards[0];
           if (topSub && topSub.currentStage) {
-            (jc as any).currentStageName = topSub.currentStage.name;
-            const flowIdx = flowSteps.length > 0
-              ? flowSteps.findIndex((fs: any) => fs.stageId === topSub.currentStageId || fs.stage?.name === topSub.currentStage?.name)
-              : -1;
-            (jc as any).currentStageIndex = flowIdx >= 0 ? flowIdx : Math.max(0, (topSub.currentStage.defaultOrder || 1) - 1);
+            if (isMCat) {
+              const mInfo = resolveM1StageInfo(topSub.currentStage.name);
+              (jc as any).currentStageName = mInfo.name;
+              (jc as any).currentStageIndex = mInfo.idx;
+            } else {
+              (jc as any).currentStageName = topSub.currentStage.name;
+              const flowIdx = flowSteps.length > 0
+                ? flowSteps.findIndex((fs: any) => fs.stageId === topSub.currentStageId || fs.stage?.name === topSub.currentStage?.name)
+                : -1;
+              (jc as any).currentStageIndex = flowIdx >= 0 ? flowIdx : Math.max(0, (topSub.currentStage.defaultOrder || 1) - 1);
+            }
           } else {
             (jc as any).currentStageName = firstFlowStageName;
             (jc as any).currentStageIndex = 0;
@@ -352,7 +376,9 @@ export class JobCardsService {
         const effectiveCat = resolveEffectiveJobCategory(jc);
         (jc as any).category = effectiveCat;
         const flowSteps = (jc.processFlowMaster as any)?.steps || [];
-        const flowStageNames: string[] = flowSteps.length > 0
+        const flowStageNames: string[] = effectiveCat === 'M'
+          ? CATEGORY_FLOW_DEFINITIONS.M[0].stageNames
+          : flowSteps.length > 0
           ? flowSteps.map((s: any) => s.stage?.name).filter(Boolean)
           : [];
         (jc as any).flowStages = flowStageNames;
@@ -928,10 +954,37 @@ export class JobCardsService {
         }
       }
 
-      // ── Cleanup: delete obsolete stage records no longer in the canonical list ──
-      const canonicalNames = defaultStageList.map((s) => (s.name || '').toLowerCase().trim());
-      const canonicalCleanNames = defaultStageList.map((s) => (s.name || '').replace(/^\d+[\.\s\-]+/, '').trim().toLowerCase());
-      const canonicalCodes = defaultStageList.map((s) => (s.code || '').toLowerCase().trim());
+      // Ensure M Number (Multilayer PCB) extra stages exist without touching D/S 20 standard stages
+      for (const mItem of M_FLOW_EXTRA_STAGES) {
+        const mNameLower = mItem.name.toLowerCase().trim();
+        const mCodeLower = mItem.code.toLowerCase().trim();
+        const existingM = stages.find((s) => {
+          const sName = (s?.name || '').toLowerCase().trim();
+          const sClean = sName.replace(/^\d+[\.\s\-]+/, '').trim();
+          const sCode = (s?.code || '').toLowerCase().trim();
+          return sName === mNameLower || sClean === mNameLower || (sCode && sCode === mCodeLower);
+        });
+        if (!existingM) {
+          try {
+            await this.prisma.processStage.create({
+              data: {
+                code: mItem.code,
+                name: mItem.name,
+                defaultOrder: mItem.order,
+                description: mItem.description,
+              },
+            });
+          } catch {
+            // Non-fatal if already created concurrently
+          }
+        }
+      }
+
+      // ── Cleanup: delete obsolete stage records no longer in the canonical list (protecting M1 extra stages) ──
+      const allProtectedStages = [...defaultStageList, ...M_FLOW_EXTRA_STAGES];
+      const canonicalNames = allProtectedStages.map((s) => (s.name || '').toLowerCase().trim());
+      const canonicalCleanNames = allProtectedStages.map((s) => (s.name || '').replace(/^\d+[\.\s\-]+/, '').trim().toLowerCase());
+      const canonicalCodes = allProtectedStages.map((s) => (s.code || '').toLowerCase().trim());
       const allCurrentStages = await this.prisma.processStage.findMany({}).catch(() => []);
 
       for (const stg of allCurrentStages) {
@@ -1073,7 +1126,17 @@ export class JobCardsService {
               }).catch(() => { });
             }
 
-            if (catFlow && (!catFlow.steps || catFlow.steps.length === 0)) {
+            const needsMSync =
+              cat === 'M' &&
+              (!catFlow?.steps || catFlow.steps.length !== flowDef.stageNames.length);
+            const needsEmptySync = Boolean(catFlow && (!catFlow.steps || catFlow.steps.length === 0));
+
+            if (catFlow && (needsMSync || needsEmptySync)) {
+              if (needsMSync) {
+                await this.prisma.processFlowStep.deleteMany({
+                  where: { processFlowMasterId: catFlow.id },
+                }).catch(() => { });
+              }
               let stepOrder = 1;
               for (const targetStageName of flowDef.stageNames) {
                 const matchedStage = stages.find(
@@ -1703,7 +1766,14 @@ export class JobCardsService {
 
     const realJobCardId = jobCard.id;
     assertCategoryMatches(body?.expectedCategory || body?.category, jobCard);
+    const launchCat = resolveEffectiveJobCategory(jobCard);
     let firstStageId = jobCard.processFlowMaster?.steps?.[0]?.stageId || null;
+    if (launchCat === 'M') {
+      const mSteps = await this.resolveSFlowSteps(jobCard);
+      if (mSteps?.[0]?.stageId) {
+        firstStageId = mSteps[0].stageId;
+      }
+    }
 
     if (!firstStageId) {
       const shearingStage = await this.prisma.processStage.findFirst({
@@ -2342,7 +2412,9 @@ export class JobCardsService {
           return (
             (sName && sName === currentStageName) ||
             (sClean && sClean === currentCleanName) ||
-            (currentCode && sCode && sCode === currentCode)
+            (currentCode && sCode && sCode === currentCode) ||
+            (currentCleanName === 'vg' && sClean === 'v-cut') ||
+            (currentCleanName === 'premask-qc/aoi' && sClean === 'premask-qc')
           );
         });
       }
@@ -2357,8 +2429,20 @@ export class JobCardsService {
         };
       }
 
-      // If current stage wasn't in flowSteps, start/resume safely at step 0 or advance if PACKING
+      // If current stage wasn't in flowSteps (e.g. S-flow card sitting at skipped stage like DML/PLATING),
+      // advance forward to the next step after its defaultOrder instead of resetting back to step 0
       if (currentCleanName.includes('pack')) {
+        return { targetNextStageId: null, isLastStage: true };
+      }
+      const currentOrder = Number(currentStage?.defaultOrder || 0);
+      if (currentOrder > 0) {
+        const forwardStep = sortedSteps.find((s) => Number(s.stage?.defaultOrder || 0) > currentOrder);
+        if (forwardStep?.stageId) {
+          return {
+            targetNextStageId: forwardStep.stageId,
+            isLastStage: false,
+          };
+        }
         return { targetNextStageId: null, isLastStage: true };
       }
       return {
@@ -2528,6 +2612,64 @@ export class JobCardsService {
     };
   }
 
+  private async resolveSFlowSteps(jobCard: any): Promise<any[]> {
+    const existingSteps = jobCard?.processFlowMaster?.steps || [];
+    const effectiveCat = jobCard ? resolveEffectiveJobCategory(jobCard) : 'D';
+    if (!jobCard || (effectiveCat !== 'S' && effectiveCat !== 'M')) {
+      return existingSteps;
+    }
+
+    const flowName = String(jobCard.processFlowMaster?.name || '').trim().toUpperCase();
+    if (effectiveCat === 'M') {
+      const expectedMStepCount = CATEGORY_FLOW_DEFINITIONS.M[0].stageNames.length;
+      if (existingSteps.length === expectedMStepCount && !flowName.startsWith('PF-')) {
+        return existingSteps;
+      }
+
+      await this.ensureDependencies();
+      const mFlow = await this.prisma.processFlowMaster.findFirst({
+        where: { name: 'MF-01' },
+        include: { steps: { include: { stage: true }, orderBy: { stepOrder: 'asc' } } },
+      });
+
+      if (mFlow?.id && jobCard.id && jobCard.processFlowMasterId !== mFlow.id) {
+        await this.prisma.jobCard.update({
+          where: { id: jobCard.id },
+          data: { processFlowMasterId: mFlow.id, category: 'M' },
+        }).catch(() => {});
+      }
+
+      return mFlow?.steps || existingSteps;
+    }
+
+    if (existingSteps.length > 0 && !flowName.startsWith('PF-')) {
+      return existingSteps;
+    }
+
+    const targetFlowName = flowName.startsWith('SF-02') ? 'SF-02' : 'SF-01';
+    let sFlow = await this.prisma.processFlowMaster.findFirst({
+      where: { name: targetFlowName },
+      include: { steps: { include: { stage: true }, orderBy: { stepOrder: 'asc' } } },
+    });
+
+    if (!sFlow || !sFlow.steps || sFlow.steps.length === 0) {
+      await this.ensureDependencies();
+      sFlow = await this.prisma.processFlowMaster.findFirst({
+        where: { name: targetFlowName },
+        include: { steps: { include: { stage: true }, orderBy: { stepOrder: 'asc' } } },
+      });
+    }
+
+    if (sFlow?.id && jobCard.id && jobCard.processFlowMasterId !== sFlow.id) {
+      await this.prisma.jobCard.update({
+        where: { id: jobCard.id },
+        data: { processFlowMasterId: sFlow.id, category: 'S' },
+      }).catch(() => {});
+    }
+
+    return sFlow?.steps || existingSteps;
+  }
+
   async moveFull(id: string, body: { id?: string; cardId?: string; jobId?: string; jobCardNo?: string; subJobCardNo?: string; rejectPcbQty?: number; rejectQty?: number; remark?: string; remarkType?: string; status?: string } | any, user: any) {
     const cleanStr = (val?: string) => {
       const s = (val || '').trim();
@@ -2636,10 +2778,11 @@ export class JobCardsService {
     // Strict D/S/M category isolation check
     if (subCard.jobCard) {
       assertCategoryMatches(body?.expectedCategory || body?.category, subCard.jobCard);
+      const effectiveCat = resolveEffectiveJobCategory(subCard.jobCard);
       const flowCat =
         normalizeCategory(subCard.jobCard.processFlowMaster?.category) ||
         detectCategoryFromFlowName(subCard.jobCard.processFlowMaster?.name);
-      if (flowCat) {
+      if (flowCat && !((effectiveCat === 'S' || effectiveCat === 'M') && flowCat === 'D')) {
         assertCategoryMatches(flowCat, subCard.jobCard);
       }
     }
@@ -2682,7 +2825,7 @@ export class JobCardsService {
     this.validateUserStagePermission(effectiveUser, currentStage);
 
     // Pass the actual process flow steps to determine correct next stage
-    const flowSteps = subCard.jobCard?.processFlowMaster?.steps || [];
+    const flowSteps = await this.resolveSFlowSteps(subCard.jobCard);
     const { targetNextStageId, isLastStage } = await this.getNextProcessStage(currentStage, flowSteps);
 
     // Safe resolution of User ID for foreign-key constraints
@@ -3037,7 +3180,10 @@ export class JobCardsService {
 
       if (!subCard) {
         const fullQty = Number(jc.totalPcbQty || jc.custPnlQty || 0);
-        const firstStage = await this.prisma.processStage.findFirst({ orderBy: { defaultOrder: 'asc' } });
+        const initSteps = await this.resolveSFlowSteps(jc);
+        const firstStage = initSteps?.[0]?.stageId
+          ? { id: initSteps[0].stageId }
+          : await this.prisma.processStage.findFirst({ orderBy: { defaultOrder: 'asc' } });
         subCard = (await this.prisma.subJobCard.create({
           data: {
             subJobCardNo: `${jc.jobCardNo}-1`,
@@ -3063,10 +3209,11 @@ export class JobCardsService {
     // Strict D/S/M category isolation check
     if (subCard.jobCard) {
       assertCategoryMatches(body?.expectedCategory || body?.category, subCard.jobCard);
+      const effectiveCat = resolveEffectiveJobCategory(subCard.jobCard);
       const flowCat =
         normalizeCategory(subCard.jobCard.processFlowMaster?.category) ||
         detectCategoryFromFlowName(subCard.jobCard.processFlowMaster?.name);
-      if (flowCat) {
+      if (flowCat && !((effectiveCat === 'S' || effectiveCat === 'M') && flowCat === 'D')) {
         assertCategoryMatches(flowCat, subCard.jobCard);
       }
     }
@@ -3114,7 +3261,7 @@ export class JobCardsService {
     this.validateUserStagePermission(effectiveUser, currentStage);
 
     // Pass the actual process flow steps to determine correct next stage
-    const flowSteps = subCard.jobCard?.processFlowMaster?.steps || [];
+    const flowSteps = await this.resolveSFlowSteps(subCard.jobCard);
     const { targetNextStageId, isLastStage } = await this.getNextProcessStage(currentStage, flowSteps);
 
     if (!targetNextStageId || isLastStage) {
