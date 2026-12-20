@@ -64,6 +64,7 @@ interface ProductSpec {
 export default function ProductsPage() {
   const [products, setProducts] = useState<ProductSpec[]>([]);
   const [flows, setFlows] = useState<ProcessFlowMaster[]>([]);
+  const [customers, setCustomers] = useState<Array<{ id: string; companyName: string }>>([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState("");
   const [showArchivedRevs, setShowArchivedRevs] = useState(false);
@@ -111,10 +112,14 @@ export default function ProductsPage() {
   useEffect(() => {
     setLoading(true);
     Promise.all([
-      fetchApi('/products').then((res) => (res.ok ? res.json() : [])).catch(() => []),
+      fetchApi('/products?allRevisions=true').then((res) => (res.ok ? res.json() : [])).catch(() => []),
       fetchApi('/process-stages/flows').then((res) => (res.ok ? res.json() : [])).catch(() => []),
+      fetchApi('/customers').then((res) => (res.ok ? res.json() : [])).catch(() => []),
     ])
-      .then(([productsData, flowsData]) => {
+      .then(([productsData, flowsData, customersData]) => {
+        if (Array.isArray(customersData)) {
+          setCustomers(customersData);
+        }
         if (Array.isArray(productsData)) {
           setProducts(
             productsData.map((item: any) => ({
@@ -141,7 +146,7 @@ export default function ProductsPage() {
     setFormData({
       name: "",
       code: "",
-      customerName: "Apex Electronics Ltd",
+      customerName: customers[0]?.companyName || "",
       pcbSize: "100x100 mm",
       layers: 4,
       thicknessMm: 1.6,
@@ -153,7 +158,7 @@ export default function ProductsPage() {
       panelSize: "300x200 mm",
       qtyPerPanel: 6,
       specialInstructions: "",
-      processFlowId: flows[0]?.id || "flow-1",
+      processFlowId: flows[0]?.id || "",
       isActive: true,
     });
     setError("");
@@ -165,7 +170,7 @@ export default function ProductsPage() {
     setFormData({
       name: product.name,
       code: product.code,
-      customerName: product.customerName || "Apex Electronics Ltd",
+      customerName: product.customerName || customers[0]?.companyName || "",
       pcbSize: product.pcbSize,
       layers: product.layers,
       thicknessMm: product.thicknessMm,
@@ -177,7 +182,7 @@ export default function ProductsPage() {
       panelSize: product.panelSize || "",
       qtyPerPanel: product.qtyPerPanel,
       specialInstructions: product.specialInstructions || "",
-      processFlowId: product.processFlowId || flows[0]?.id || "flow-1",
+      processFlowId: product.processFlowId || flows[0]?.id || "",
       isActive: product.isActive,
     });
     setError("");
@@ -187,9 +192,7 @@ export default function ProductsPage() {
   const handleOpenHistory = async (product: ProductSpec) => {
     setSelectedProductForHistory(product);
     try {
-      const res = await fetch(
-        `${getApiBaseUrl()}/products/${product.id}/revisions`,
-      );
+      const res = await fetchApi(`/products/${product.id}/revisions`);
       if (res.ok) {
         const data = await res.json();
         if (Array.isArray(data) && data.length > 0) {
@@ -213,7 +216,7 @@ export default function ProductsPage() {
     setFormData({
       name: product.name,
       code: product.code,
-      customerName: product.customerName || "Apex Electronics Ltd",
+      customerName: product.customerName || customers[0]?.companyName || "",
       pcbSize: product.pcbSize,
       layers: product.layers,
       thicknessMm: product.thicknessMm,
@@ -225,7 +228,7 @@ export default function ProductsPage() {
       panelSize: product.panelSize || "",
       qtyPerPanel: product.qtyPerPanel,
       specialInstructions: product.specialInstructions || "",
-      processFlowId: product.processFlowId || flows[0]?.id || "flow-1",
+      processFlowId: product.processFlowId || flows[0]?.id || "",
       isActive: true,
     });
     setNewRevReason("");
@@ -257,9 +260,19 @@ export default function ProductsPage() {
         ? `/products/${editingProduct.id}`
         : `/products`;
 
+      if (!formData.processFlowId) {
+        setError("Please select a valid Process Flow.");
+        return;
+      }
+      const matchedCustomer = customers.find(
+        (c) => c.companyName.toLowerCase() === formData.customerName.toLowerCase(),
+      );
       const res = await fetchApi(endpoint, {
         method,
-        body: JSON.stringify(formData),
+        body: JSON.stringify({
+          ...formData,
+          customerId: matchedCustomer?.id || undefined,
+        }),
       });
 
       if (res.ok) {
@@ -267,7 +280,7 @@ export default function ProductsPage() {
         const foundFlow = flows.find((f) => f.id === formData.processFlowId);
         const formatted = {
           ...saved,
-          customerName: formData.customerName,
+          customerName: saved.customer?.companyName || formData.customerName,
           revisionNo: saved.revisionNo || "Rev-00",
           isCurrentRevision: true,
           processFlow: foundFlow || saved.processFlow,
@@ -278,6 +291,9 @@ export default function ProductsPage() {
           setProducts([formatted, ...products]);
         }
         setIsModalOpen(false);
+      } else {
+        const errData = await res.json().catch(() => ({}));
+        setError(errData?.message || `Failed to save product specification (${res.status})`);
       }
     } catch (err: any) {
       setError(err?.message || "Failed to save product specification");
@@ -306,7 +322,7 @@ export default function ProductsPage() {
         const foundFlow = flows.find((f) => f.id === formData.processFlowId);
         const formatted = {
           ...newRev,
-          customerName: formData.customerName,
+          customerName: newRev.customer?.companyName || formData.customerName,
           processFlow: foundFlow || newRev.processFlow,
         };
         const updated = products.map((p) =>
@@ -316,6 +332,9 @@ export default function ProductsPage() {
         );
         setProducts([formatted, ...updated]);
         setIsNewRevModalOpen(false);
+      } else {
+        const errData = await res.json().catch(() => ({}));
+        setError(errData?.message || `Failed to create revision (${res.status})`);
       }
     } catch (err: any) {
       setError(err?.message || "Failed to create revision");
@@ -324,9 +343,14 @@ export default function ProductsPage() {
 
   const toggleStatus = async (id: string) => {
     try {
-      await fetchApi(`/products/${id}/status`, {
+      const res = await fetchApi(`/products/${id}/status`, {
         method: "PATCH",
       });
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        setError(errData?.message || `Failed to toggle product status (${res.status})`);
+        return;
+      }
       setProducts(
         products.map((p) => (p.id === id ? { ...p, isActive: !p.isActive } : p)),
       );
@@ -701,15 +725,12 @@ export default function ProductsPage() {
                     }
                     className="w-full bg-white border border-slate-200 rounded-xl px-3.5 py-2 text-slate-900 text-xs focus:outline-none focus:border-blue-500"
                   >
-                    <option value="Apex Electronics Ltd">
-                      Apex Electronics Ltd
-                    </option>
-                    <option value="Zenith Aerospace Systems">
-                      Zenith Aerospace Systems
-                    </option>
-                    <option value="Orbit Medical Devices">
-                      Orbit Medical Devices
-                    </option>
+                    <option value="">-- Select Customer --</option>
+                    {customers.map((c) => (
+                      <option key={c.id} value={c.companyName}>
+                        {c.companyName}
+                      </option>
+                    ))}
                   </select>
                 </div>
                 <div>
@@ -1550,7 +1571,7 @@ export default function ProductsPage() {
                   </span>
                   <span className="text-sm font-bold text-slate-900 print:text-black">
                     {selectedProductForView.customerName ||
-                      "Apex Electronics Ltd"}
+                      "—"}
                   </span>
                 </div>
                 <div>

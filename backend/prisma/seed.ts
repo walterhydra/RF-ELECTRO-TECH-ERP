@@ -49,6 +49,67 @@ async function main() {
   }
   console.log(`✅ Seeded ${roles.length} Roles`);
 
+  // 2b. Permissions & Role-Permission bindings (prevents 403 lockouts for non-SUPER_ADMIN roles)
+  const permissionKeys = [
+    'job_cards.manage',
+    'master_data.manage',
+    'pos.manage',
+    'production.manage',
+    'production.stage_update',
+    'production.view',
+    'reports.view',
+    'sales.manage',
+    'sales.po.manage',
+    'sales.po.view',
+    'settings.manage',
+    'system.manage',
+    'users.manage',
+  ];
+  const permMap: Record<string, string> = {};
+  for (const key of permissionKeys) {
+    const perm = await prisma.permission.upsert({
+      where: { key },
+      update: {},
+      create: { key, description: `Permission: ${key}` },
+    });
+    permMap[key] = perm.id;
+  }
+
+  const rolePermissions: Partial<Record<RoleCode, string[]>> = {
+    SUPER_ADMIN: permissionKeys,
+    PRODUCTION_PLANNER: [
+      'job_cards.manage',
+      'master_data.manage',
+      'pos.manage',
+      'production.manage',
+      'production.stage_update',
+      'production.view',
+      'reports.view',
+      'sales.manage',
+      'sales.po.manage',
+      'sales.po.view',
+    ],
+    QC_OFFICER: ['production.view', 'production.manage', 'production.stage_update', 'reports.view'],
+    STORE_DISPATCH: ['production.view', 'production.manage', 'sales.po.view', 'sales.po.manage', 'reports.view'],
+    PROCESS_OPERATOR: ['production.view', 'production.stage_update'],
+    MIS_VIEWER: ['production.view', 'sales.po.view', 'reports.view'],
+  };
+
+  for (const [roleCode, keys] of Object.entries(rolePermissions)) {
+    const roleId = roleMap[roleCode];
+    if (!roleId || !keys) continue;
+    for (const key of keys) {
+      const permissionId = permMap[key];
+      if (!permissionId) continue;
+      await prisma.rolePermission.upsert({
+        where: { roleId_permissionId: { roleId, permissionId } },
+        update: {},
+        create: { roleId, permissionId },
+      });
+    }
+  }
+  console.log(`✅ Seeded ${permissionKeys.length} Permissions & Role-Permission mappings`);
+
   // 3. Process Stages (Standard 20-Stage Double Sided PCB Flow for PF-01)
   const stages = [
     { name: '1. SHEARING', defaultOrder: 1, code: 'SHR', description: 'Cutting and Shearing' },

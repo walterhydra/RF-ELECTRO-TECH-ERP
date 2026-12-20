@@ -2,6 +2,7 @@ import { Injectable, NotFoundException, BadRequestException, ConflictException }
 import { PrismaService } from '../../prisma/prisma.service';
 import { RoleCode } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
+import * as crypto from 'crypto';
 
 @Injectable()
 export class UsersService {
@@ -36,7 +37,7 @@ export class UsersService {
       throw new BadRequestException('Process Operators must be assigned to a specific Process Stage (assignedStageId is required).');
     }
 
-    const rawPassword = dto.password || 'password123';
+    const rawPassword = dto.password || crypto.randomBytes(12).toString('base64url');
     const passwordHash = await bcrypt.hash(rawPassword, 10);
 
     const user = await this.prisma.user.create({

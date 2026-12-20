@@ -58,6 +58,18 @@ const AVAILABLE_STAGES = [
   '18. FQC (AI)',
   '19. PDI-AQL',
   '20. PACKING',
+  // M1 Multilayer PCB Extra Stages
+  'IL SHEARING',
+  'TOOLING HOLE DRILL',
+  'IL PIT',
+  'IL ETCHING',
+  'IL AOI',
+  'IL BROWN OXIDE',
+  'MULTILAYER PRESS',
+  'DESMEAR',
+  'PREMASK-QC',
+  'V-CUT',
+  'DISPATCH',
 ];
 
 const ROLES = [
@@ -101,6 +113,9 @@ const getStageBadgeStyle = (stage: string) => {
 export default function UsersPage() {
   const [users, setUsers] = useState<User[]>([]);
   const [loading, setLoading] = useState(true);
+  const [dbRoles, setDbRoles] = useState<Array<{ id: string; name: string }>>([]);
+  const [dbDepartments, setDbDepartments] = useState<Array<{ id: string; name: string }>>([]);
+  const [dbStages, setDbStages] = useState<Array<{ id: string; name: string }>>([]);
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedRoleFilter, setSelectedRoleFilter] = useState('ALL');
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -120,9 +135,16 @@ export default function UsersPage() {
 
   useEffect(() => {
     setLoading(true);
-    fetchApi('/users')
-      .then((res) => (res.ok ? res.json() : []))
-      .then((data) => {
+    Promise.all([
+      fetchApi('/users').then((res) => (res.ok ? res.json() : [])).catch(() => []),
+      fetchApi('/users/roles').then((res) => (res.ok ? res.json() : [])).catch(() => []),
+      fetchApi('/users/departments').then((res) => (res.ok ? res.json() : [])).catch(() => []),
+      fetchApi('/process-stages').then((res) => (res.ok ? res.json() : [])).catch(() => []),
+    ])
+      .then(([data, rolesData, deptsData, stagesData]) => {
+        if (Array.isArray(rolesData)) setDbRoles(rolesData);
+        if (Array.isArray(deptsData)) setDbDepartments(deptsData);
+        if (Array.isArray(stagesData)) setDbStages(stagesData);
         if (Array.isArray(data)) {
           setUsers(
             data.map((u: any) => {
@@ -240,9 +262,42 @@ export default function UsersPage() {
         ? `/users/${editingUser.id}`
         : `/users`;
 
+      const matchedRole = dbRoles.find((r) => r.name.toUpperCase() === formData.role.toUpperCase());
+      const matchedDept = dbDepartments.find((d) => d.name.toLowerCase() === formData.department.toLowerCase());
+      const normStage = (s: string) =>
+        String(s || '').toLowerCase().replace(/^\d+[\.\s\-]+/, '').replace(/[^a-z0-9]/g, '').trim();
+      const firstStageLabel = formData.assignedStages[0] || '';
+      const matchedStage = firstStageLabel
+        ? dbStages.find(
+            (st) =>
+              st.name.toLowerCase() === firstStageLabel.toLowerCase() ||
+              normStage(st.name) === normStage(firstStageLabel),
+          )
+        : undefined;
+
+      if (!matchedRole) {
+        setError(`Role "${formData.role}" was not found in server roles list.`);
+        return;
+      }
+      if (formData.role === 'PROCESS_OPERATOR' && !matchedStage) {
+        setError('Please select a valid Process Stage for a Process Operator.');
+        return;
+      }
+
+      const payload: Record<string, any> = {
+        name: `${formData.firstName.trim()} ${formData.lastName.trim()}`.trim(),
+        email: formData.email.trim(),
+        phone: formData.phone.trim() || undefined,
+        roleId: matchedRole.id,
+        departmentId: matchedDept?.id || undefined,
+        assignedStageId: matchedStage?.id || undefined,
+        isActive: formData.isActive,
+      };
+      if (formData.password) payload.password = formData.password;
+
       const res = await fetchApi(endpoint, {
         method,
-        body: JSON.stringify(formData),
+        body: JSON.stringify(payload),
       });
 
       if (res.ok) {
@@ -272,9 +327,16 @@ export default function UsersPage() {
 
   const toggleStatus = async (id: string) => {
     try {
-      await fetchApi(`/users/${id}/status`, { method: 'PATCH' });
-    } catch {}
-    setUsers(users.map((u) => (u.id === id ? { ...u, isActive: !u.isActive } : u)));
+      const res = await fetchApi(`/users/${id}/status`, { method: 'PATCH' });
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        setError(errData?.message || `Failed to update user status (${res.status})`);
+        return;
+      }
+      setUsers(users.map((u) => (u.id === id ? { ...u, isActive: !u.isActive } : u)));
+    } catch {
+      setError('Server communication error while toggling user status.');
+    }
   };
 
   return (

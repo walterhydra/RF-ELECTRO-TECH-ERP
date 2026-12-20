@@ -71,31 +71,41 @@ export class SubJobCardsService {
       cleanQuery = urlMatch[1].trim();
     }
 
-    // 1. Exact or partial match on SubJobCard
-    const subCards = await this.prisma.subJobCard.findMany({
-      where: {
-        OR: [
-          { qrCodeValue: { equals: cleanQuery, mode: 'insensitive' } },
-          { subJobCardNo: { equals: cleanQuery, mode: 'insensitive' } },
-          { subJobCardNo: { contains: cleanQuery, mode: 'insensitive' } },
-          { qrCodeValue: { contains: cleanQuery, mode: 'insensitive' } },
-        ],
-      },
-      include: {
-        currentStage: true,
-        jobCard: {
-          include: {
-            product: true,
-            customerPO: { include: { customer: true } },
-            processFlowMaster: {
-              include: {
-                steps: { include: { stage: true }, orderBy: { stepOrder: 'asc' } },
-              },
+    // 1. Prefer exact match on SubJobCard first so prefixes like "26-27-10" don't pull unrelated categories
+    const subInclude = {
+      currentStage: true,
+      jobCard: {
+        include: {
+          product: true,
+          customerPO: { include: { customer: true } },
+          processFlowMaster: {
+            include: {
+              steps: { include: { stage: true }, orderBy: { stepOrder: 'asc' as const } },
             },
           },
         },
       },
+    };
+    let subCards = await this.prisma.subJobCard.findMany({
+      where: {
+        OR: [
+          { qrCodeValue: { equals: cleanQuery, mode: 'insensitive' } },
+          { subJobCardNo: { equals: cleanQuery, mode: 'insensitive' } },
+        ],
+      },
+      include: subInclude,
     });
+    if (subCards.length === 0) {
+      subCards = await this.prisma.subJobCard.findMany({
+        where: {
+          OR: [
+            { subJobCardNo: { contains: cleanQuery, mode: 'insensitive' } },
+            { qrCodeValue: { contains: cleanQuery, mode: 'insensitive' } },
+          ],
+        },
+        include: subInclude,
+      });
+    }
 
     if (subCards.length > 0) {
       if (expectedCategory) {
@@ -382,11 +392,16 @@ export class SubJobCardsService {
 
     const userId = effectiveUser?.id || user?.id || user?.sub || user?.userId || subCard.createdById;
 
+    if (!subCard.currentStageId) {
+      throw new BadRequestException('Cannot execute stage update: Sub Job Card is not currently assigned to an active process stage.');
+    }
+    const activeStageId = subCard.currentStageId;
+
     return this.prisma.$transaction(async (tx) => {
       const movementLog = await tx.stageMovementLog.create({
         data: {
           subJobCardId: subCard.id,
-          stageId: subCard.currentStageId || subCard.jobCardId,
+          stageId: activeStageId,
           qtyReceived: dto.qtyReceived,
           qtyProcessed: dto.qtyProcessed,
           qtyForwarded: dto.qtyForwarded,
@@ -409,13 +424,17 @@ export class SubJobCardsService {
       const totalJobSqmArea = subCard.jobCard?.prodPnlAreaSqm || subCard.prodPnlAreaSqm || 0;
       const sqmPerPcb = totalJobPcbQty > 0 ? totalJobSqmArea / totalJobPcbQty : 0;
 
-      // Net Quantity moving forward to Next Stage (subtracting any PCB Rejections occurring during movement)
+      // Validation above enforces (qtyForwarded + qtyRejected + qtyHold <= qtyProcessed <= qtyReceived <= subCard.qty),
+      // so dto.qtyForwarded is ALREADY net of qtyRejected — do NOT subtract qtyRejected a second time.
       const effectiveRejectedQty = dto.qtyRejected || 0;
-      const netForwardedQty = Math.max(0, dto.qtyForwarded - effectiveRejectedQty);
+      const effectiveHoldQty = dto.qtyHold || 0;
+      const netForwardedQty = Math.max(0, dto.qtyForwarded);
+      const isFullMovement =
+        effectiveHoldQty === 0 && dto.qtyForwarded + effectiveRejectedQty >= subCard.qty;
 
-      if (dto.qtyForwarded >= subCard.qty) {
-        // FULL JOB MOVEMENT (Entire lot moving, minus any PCB Rejections occurring during full movement)
-        const finalNextStageQty = Math.max(0, subCard.qty - effectiveRejectedQty);
+      if (isFullMovement && netForwardedQty > 0) {
+        // FULL JOB MOVEMENT (entire lot moving minus any rejections logged during movement)
+        const finalNextStageQty = netForwardedQty;
         const finalNextStageSqm = Number((finalNextStageQty * sqmPerPcb).toFixed(2));
 
         if (nextStep) {
@@ -425,6 +444,8 @@ export class SubJobCardsService {
               currentStageId: nextStep.stageId,
               status: SubJobCardStatus.IN_STAGE,
               qty: finalNextStageQty,
+              totalPcbQty: finalNextStageQty,
+              custPnlQty: finalNextStageQty,
               prodPnlQty: finalNextStageQty,
               prodPnlAreaSqm: finalNextStageSqm,
               custPnlAreaSqm: finalNextStageSqm,
@@ -441,21 +462,23 @@ export class SubJobCardsService {
               currentStageId: null,
               status: SubJobCardStatus.COMPLETED,
               qty: finalNextStageQty,
+              totalPcbQty: finalNextStageQty,
+              custPnlQty: finalNextStageQty,
               prodPnlQty: finalNextStageQty,
               prodPnlAreaSqm: finalNextStageSqm,
               custPnlAreaSqm: finalNextStageSqm,
               qtyReceived: dto.qtyReceived,
               qtyProcessed: dto.qtyProcessed,
-              qtyHold: dto.qtyHold || 0,
+              qtyHold: 0,
               qtyRejected: subCard.qtyRejected + effectiveRejectedQty,
             },
           });
           await this.checkAndUpdateParentJobCard(tx, subCard.jobCardId);
         }
       } else if (dto.qtyForwarded > 0) {
-        // UNCOMPLETED / PARTIAL MOVEMENT (Keep exact same Job Card Number without A/B letter suffix)
+        // UNCOMPLETED / PARTIAL MOVEMENT
         splitOccurred = true;
-        const remainingQtyAtCurrentStage = Math.max(0, subCard.qty - dto.qtyForwarded - effectiveRejectedQty);
+        const remainingQtyAtCurrentStage = Math.max(0, subCard.qty - netForwardedQty - effectiveRejectedQty);
         const remainingSqmAtCurrentStage = Number((remainingQtyAtCurrentStage * sqmPerPcb).toFixed(2));
         const forwardedNextStageSqm = Number((netForwardedQty * sqmPerPcb).toFixed(2));
 
@@ -464,14 +487,16 @@ export class SubJobCardsService {
           where: { id: subCard.id },
           data: {
             qty: remainingQtyAtCurrentStage,
+            totalPcbQty: remainingQtyAtCurrentStage,
+            custPnlQty: remainingQtyAtCurrentStage,
             prodPnlQty: remainingQtyAtCurrentStage,
             prodPnlAreaSqm: remainingSqmAtCurrentStage,
             custPnlAreaSqm: remainingSqmAtCurrentStage,
-            qtyReceived: Math.max(0, dto.qtyReceived - dto.qtyForwarded - effectiveRejectedQty),
-            qtyProcessed: Math.max(0, dto.qtyProcessed - dto.qtyForwarded - effectiveRejectedQty),
-            qtyHold: dto.qtyHold || 0,
+            qtyReceived: Math.max(0, dto.qtyReceived - netForwardedQty - effectiveRejectedQty),
+            qtyProcessed: Math.max(0, dto.qtyProcessed - netForwardedQty - effectiveRejectedQty),
+            qtyHold: effectiveHoldQty,
             qtyRejected: subCard.qtyRejected + effectiveRejectedQty,
-            status: (dto.qtyHold || 0) > 0 ? SubJobCardStatus.ON_HOLD : (remainingQtyAtCurrentStage === 0 ? SubJobCardStatus.COMPLETED : SubJobCardStatus.IN_STAGE),
+            status: effectiveHoldQty > 0 ? SubJobCardStatus.ON_HOLD : (remainingQtyAtCurrentStage === 0 ? SubJobCardStatus.COMPLETED : SubJobCardStatus.IN_STAGE),
           },
         });
 
@@ -497,13 +522,20 @@ export class SubJobCardsService {
             }
           }
 
-          let nextLetter = 'A';
-          for (let i = 0; i < 26; i++) {
-            const char = String.fromCharCode(65 + i);
-            if (!usedLetters.has(char)) {
-              nextLetter = char;
-              break;
-            }
+          const toLetters = (idx: number): string => {
+            let n = idx;
+            let out = '';
+            do {
+              out = String.fromCharCode(65 + (n % 26)) + out;
+              n = Math.floor(n / 26) - 1;
+            } while (n >= 0);
+            return out;
+          };
+          let letterIdx = 0;
+          let nextLetter = toLetters(letterIdx);
+          while (usedLetters.has(nextLetter)) {
+            letterIdx++;
+            nextLetter = toLetters(letterIdx);
           }
 
           const newSubJobCardNo = `${baseJobCardNo}-${nextLetter}`;
@@ -515,6 +547,8 @@ export class SubJobCardsService {
               parentSubJobCardId: subCard.id,
               currentStageId: nextStep.stageId,
               qty: netForwardedQty,
+              totalPcbQty: netForwardedQty,
+              custPnlQty: netForwardedQty,
               prodPnlQty: netForwardedQty,
               prodPnlAreaSqm: forwardedNextStageSqm,
               custPnlAreaSqm: forwardedNextStageSqm,
@@ -547,14 +581,16 @@ export class SubJobCardsService {
           where: { id: subCard.id },
           data: {
             qty: remainingQty,
+            totalPcbQty: remainingQty,
+            custPnlQty: remainingQty,
             prodPnlQty: remainingQty,
             prodPnlAreaSqm: remainingSqm,
             custPnlAreaSqm: remainingSqm,
             qtyReceived: dto.qtyReceived,
             qtyProcessed: dto.qtyProcessed,
-            qtyHold: dto.qtyHold || 0,
+            qtyHold: effectiveHoldQty,
             qtyRejected: subCard.qtyRejected + effectiveRejectedQty,
-            status: (dto.qtyHold || 0) > 0 ? SubJobCardStatus.ON_HOLD : (remainingQty === 0 ? SubJobCardStatus.COMPLETED : SubJobCardStatus.IN_STAGE),
+            status: effectiveHoldQty > 0 ? SubJobCardStatus.ON_HOLD : (remainingQty === 0 ? SubJobCardStatus.REJECTED_SCRAP : SubJobCardStatus.IN_STAGE),
           },
         });
         if (remainingQty === 0) {

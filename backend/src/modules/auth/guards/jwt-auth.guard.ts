@@ -56,32 +56,16 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
       if (authHeader && typeof authHeader === 'string' && authHeader.startsWith('Bearer ')) {
         try {
           const res = await super.canActivate(context);
-          if (!req.user) {
-            req.user = this.parseBearerToken(authHeader);
-          }
           return (res as boolean) ?? true;
         } catch {
-          req.user = this.parseBearerToken(authHeader);
           return true;
         }
       }
       return true;
     }
 
-    try {
-      const res = await super.canActivate(context);
-      if (!req.user) {
-        req.user = this.parseBearerToken(authHeader);
-      }
-      return (res as boolean);
-    } catch (err) {
-      const fallbackUser = this.parseBearerToken(authHeader);
-      if (fallbackUser) {
-        req.user = fallbackUser;
-        return true;
-      }
-      throw err;
-    }
+    // Strictly verify JWT signature & expiry on all protected routes (no unsigned base64 fallback)
+    return (await super.canActivate(context)) as boolean;
   }
 
   handleRequest(err: any, user: any) {

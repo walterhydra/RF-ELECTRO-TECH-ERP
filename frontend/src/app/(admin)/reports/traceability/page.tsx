@@ -14,17 +14,22 @@ import {
   Filter
 } from 'lucide-react';
 import { getApiBaseUrl, fetchApi } from '@/lib/utils';
+import { getActiveCategoryOrNull } from '@/lib/active-module';
 
 export default function TraceabilityReportPage() {
   const [data, setData] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [filterType, setFilterType] = useState<'ALL' | 'FORWARDED' | 'PARTIAL' | 'DEFECT'>('ALL');
 
   const fetchReport = async () => {
     setLoading(true);
+    setErrorMsg(null);
     try {
-      const res = await fetchApi('/reports/traceability?limit=300');
+      const activeCat = getActiveCategoryOrNull();
+      const catParam = activeCat ? `&category=${activeCat}` : '';
+      const res = await fetchApi(`/reports/traceability?limit=300${catParam}`);
       if (res.ok) {
         const json = await res.json();
         if (Array.isArray(json)) setData(json);
@@ -32,10 +37,12 @@ export default function TraceabilityReportPage() {
         else setData([]);
       } else {
         setData([]);
+        setErrorMsg(`Failed to load traceability report (HTTP ${res.status}).`);
       }
     } catch (error) {
       console.error('Failed to load traceability report:', error);
       setData([]);
+      setErrorMsg('Unable to reach server. Please check your connection.');
     } finally {
       setLoading(false);
     }
@@ -186,6 +193,13 @@ export default function TraceabilityReportPage() {
           </button>
         </div>
       </div>
+
+      {errorMsg && (
+        <div className="bg-rose-50 border border-rose-200 text-rose-800 px-4 py-3 rounded-xl text-xs font-semibold flex items-center justify-between">
+          <span>{errorMsg}</span>
+          <button onClick={fetchReport} className="underline cursor-pointer">Retry</button>
+        </div>
+      )}
 
       {/* ── Key Metrics Summary Cards ── */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">

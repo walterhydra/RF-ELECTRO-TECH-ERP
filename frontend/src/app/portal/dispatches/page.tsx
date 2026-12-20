@@ -12,7 +12,8 @@ export default function CustomerDispatches() {
     async function fetchDispatches() {
       try {
         setIsLoading(true);
-        const token = localStorage.getItem('token');
+        const token = localStorage.getItem('portal_token') || localStorage.getItem('token');
+        if (!token) return;
         const res = await fetch(`${getApiBaseUrl()}/portal/dispatches`, {
           headers: {
             'Authorization': `Bearer ${token}`
@@ -20,7 +21,7 @@ export default function CustomerDispatches() {
         });
         if (res.ok) {
           const data = await res.json();
-          setDispatches(data);
+          setDispatches(Array.isArray(data) ? data : []);
         }
       } catch (error) {
         console.error('Failed to fetch dispatches:', error);

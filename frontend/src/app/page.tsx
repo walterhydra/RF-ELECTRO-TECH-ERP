@@ -3,14 +3,22 @@
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
-import { Phone, Mail, MapPin, ChevronRight, CheckCircle, Star, Shield, Zap, TrendingDown, X, Facebook, Twitter, Globe, Linkedin, ArrowUp, MessageCircle } from 'lucide-react';
+import { Phone, Mail, MapPin, ChevronRight, CheckCircle, Star, Shield, Zap, TrendingDown, X, Facebook, Twitter, Globe, Linkedin, ArrowUp, MessageCircle, Layers, CircuitBoard, Cpu, Warehouse, Wrench, ShieldCheck, ArrowRight } from 'lucide-react';
 import VideoBackground from '@/components/layout/VideoBackground';
 import ContactAboutSection from '@/components/layout/ContactAboutSection';
 import { motion, AnimatePresence } from 'framer-motion';
+import { ErpModuleMode, setActiveModule } from '@/lib/active-module';
 
 export default function LandingPage() {
   const [selectedProduct, setSelectedProduct] = useState<any>(null);
   const [isLoggedIn, setIsLoggedIn] = useState(false);
+  const [showErpModules, setShowErpModules] = useState(false);
+  const [comingSoonNotice, setComingSoonNotice] = useState<string | null>(null);
+
+  const handleComingSoon = (label: string) => {
+    setComingSoonNotice(`${label} module is coming soon.`);
+    setTimeout(() => setComingSoonNotice(null), 3000);
+  };
 
   useEffect(() => {
     try {
@@ -20,7 +28,7 @@ export default function LandingPage() {
       if (isAuth && (token || hasCookie)) {
         setIsLoggedIn(true);
       }
-    } catch {}
+    } catch { }
   }, []);
 
   const products = [
@@ -37,7 +45,7 @@ export default function LandingPage() {
       {/* Navbar */}
       <nav className="absolute top-0 left-0 w-full z-50 flex flex-col md:flex-row justify-between items-center p-6 lg:px-12 gap-4">
         <div className="flex items-center gap-3">
-           <Image src="/Assets/logo-1.png" alt="RF Electrotech Logo" width={220} height={60} priority className="object-contain opacity-90" />
+          <Image src="/Assets/logo-1.png" alt="RF Electrotech Logo" width={220} height={60} priority className="object-contain opacity-90" />
         </div>
         <div className="flex flex-wrap items-center justify-center md:justify-end gap-6">
           <div className="hidden lg:flex items-center gap-2 text-sm font-semibold text-white drop-shadow-md">
@@ -52,7 +60,13 @@ export default function LandingPage() {
             <Phone className="w-4 h-4" />
             +91 9205009707
           </a>
-          <Link href={isLoggedIn ? "/dashboard" : "/login"} className="hidden sm:inline-flex bg-blue-600 hover:bg-blue-700 text-white px-5 py-2.5 rounded-lg font-semibold text-sm transition-all shadow-sm ml-2">
+          <Link
+            href={isLoggedIn ? "/dashboard" : "/login"}
+            onClick={() => {
+              if (!isLoggedIn) setActiveModule('ALL');
+            }}
+            className="hidden sm:inline-flex bg-blue-600 hover:bg-blue-700 text-white px-5 py-2.5 rounded-lg font-semibold text-sm transition-all shadow-sm ml-2"
+          >
             {isLoggedIn ? "ERP Dashboard" : "ERP Login"}
           </Link>
         </div>
@@ -60,9 +74,9 @@ export default function LandingPage() {
 
       {/* Hero Section */}
       <section className="bg-slate-900 pt-32 pb-20 px-6 relative overflow-hidden min-h-screen flex flex-col justify-center">
-        
+
         <VideoBackground />
-        
+
         <div className="max-w-4xl mx-auto text-center space-y-6 relative z-10">
           <h1 className="text-4xl md:text-6xl font-bold tracking-tight text-white drop-shadow-md">
             Precision PCB Manufacturing <br className="hidden md:block" /> <span className="text-blue-400 drop-shadow-md">You Can Trust.</span>
@@ -71,15 +85,233 @@ export default function LandingPage() {
             Delivering high-volume circuit board production and rapid prototyping with exceptional quality and consistency.
           </p>
           <div className="pt-4 flex justify-center gap-4">
-            <Link href={isLoggedIn ? "/dashboard" : "/login"} className="bg-blue-600 hover:bg-blue-700 text-white px-8 py-3.5 rounded-xl font-bold transition-all shadow-lg flex items-center gap-2">
+            <Link
+              href={isLoggedIn ? "/dashboard" : "/login"}
+              onClick={() => {
+                if (!isLoggedIn) setActiveModule('ALL');
+              }}
+              className="bg-blue-600 hover:bg-blue-700 text-white px-8 py-3.5 rounded-xl font-bold transition-all shadow-lg flex items-center gap-2"
+            >
               {isLoggedIn ? "Open ERP Dashboard" : "Access ERP Portal"} <ChevronRight className="w-5 h-5" />
             </Link>
           </div>
         </div>
+
+        {/* Power Button & Sequential 6 Module Option Cards */}
+        <div className="max-w-[1140px] w-full mx-auto mt-10 relative z-10 px-1">
+          <div className="flex justify-center">
+            <button
+              type="button"
+              aria-label="Toggle ERP modules"
+              aria-expanded={showErpModules}
+              title={showErpModules ? 'Hide ERP Modules' : 'Open ERP Modules'}
+              onClick={() => setShowErpModules((prev) => !prev)}
+              className={`w-14 h-14 p-0 rounded-full border backdrop-blur-md grid place-items-center cursor-pointer transition-colors duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-300/70 ${showErpModules
+                ? 'bg-slate-800/95 border-slate-300/80 text-white'
+                : 'bg-slate-900/85 border-slate-400/50 text-slate-200 hover:bg-slate-800/90 hover:border-slate-300/75 hover:text-white'
+                }`}
+            >
+              <svg
+                width="24"
+                height="24"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.1"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="block"
+                aria-hidden="true"
+              >
+                <line x1="12" y1="3.5" x2="12" y2="11.5" />
+                <path d="M17.3 7.7a7.5 7.5 0 1 1-10.6 0" />
+              </svg>
+            </button>
+          </div>
+
+          <AnimatePresence initial={false}>
+            {showErpModules && (
+              <motion.div
+                key="erp-modules-panel"
+                initial={{ opacity: 0, height: 0 }}
+                animate={{ opacity: 1, height: 'auto' }}
+                exit={{ opacity: 0, height: 0 }}
+                transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+                className="overflow-hidden"
+              >
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5 pt-7 pb-3 px-1">
+                  {[
+                    {
+                      title: 'S-JOB',
+                      subtitle: 'Single Side Job',
+                      icon: Layers,
+                      theme: 'blue' as const,
+                      moduleMode: 'S' as ErpModuleMode,
+                    },
+                    {
+                      title: 'D-JOB',
+                      subtitle: 'Double Side Job',
+                      icon: CircuitBoard,
+                      theme: 'blue' as const,
+                      moduleMode: 'D' as ErpModuleMode,
+                    },
+                    {
+                      title: 'M-JOB',
+                      subtitle: 'Metal Core Job (MCPCB)',
+                      icon: Cpu,
+                      theme: 'blue' as const,
+                      moduleMode: 'M' as ErpModuleMode,
+                    },
+                    {
+                      title: 'RM STORE',
+                      subtitle: 'Raw Material Store',
+                      icon: Warehouse,
+                      theme: 'teal' as const,
+                      comingSoon: true,
+                    },
+                    {
+                      title: 'MAINTENANCE',
+                      subtitle: 'Maintenance Module',
+                      icon: Wrench,
+                      theme: 'teal' as const,
+                      comingSoon: true,
+                    },
+                    {
+                      title: 'QA',
+                      subtitle: 'Quality Assurance',
+                      icon: ShieldCheck,
+                      theme: 'teal' as const,
+                      moduleMode: 'QA' as ErpModuleMode,
+                    },
+                  ].map((item, idx) => {
+                    const Icon = item.icon;
+                    const isBlue = item.theme === 'blue';
+                    const targetHref = item.moduleMode
+                      ? `/login?module=${item.moduleMode}`
+                      : '/login';
+                    const cardDelay = idx * 0.16;
+                    const cardStyle: React.CSSProperties = isBlue
+                      ? {
+                        background:
+                          'radial-gradient(120% 100% at 0% 0%, rgba(96, 165, 250, 0.28) 0%, rgba(29, 78, 216, 0.0) 55%), linear-gradient(145deg, rgba(23, 63, 173, 0.94) 0%, rgba(15, 42, 122, 0.95) 52%, rgba(9, 25, 78, 0.97) 100%)',
+                      }
+                      : {
+                        background:
+                          'radial-gradient(120% 100% at 0% 0%, rgba(94, 234, 212, 0.26) 0%, rgba(13, 148, 136, 0.0) 55%), linear-gradient(145deg, rgba(17, 118, 114, 0.94) 0%, rgba(12, 82, 86, 0.95) 52%, rgba(7, 48, 54, 0.97) 100%)',
+                      };
+
+                    const cardClasses = `group relative overflow-hidden flex items-center justify-between gap-4 min-h-[100px] px-5 py-4 rounded-2xl border backdrop-blur-xl transition-all duration-300 hover:-translate-y-1 active:translate-y-0 cursor-pointer text-left w-full ${isBlue
+                      ? 'border-sky-300/45 shadow-[0_14px_32px_rgba(3,10,36,0.55),inset_0_1px_0_rgba(255,255,255,0.22)] hover:border-sky-200/85 hover:shadow-[0_18px_40px_rgba(3,10,36,0.68),0_0_26px_rgba(56,189,248,0.42),inset_0_1px_0_rgba(255,255,255,0.35)]'
+                      : 'border-teal-200/45 shadow-[0_14px_32px_rgba(2,22,26,0.55),inset_0_1px_0_rgba(255,255,255,0.2)] hover:border-teal-100/85 hover:shadow-[0_18px_40px_rgba(2,22,26,0.68),0_0_26px_rgba(45,212,191,0.38),inset_0_1px_0_rgba(255,255,255,0.32)]'
+                      }`;
+
+                    const inner = (
+                      <>
+                        {/* Power-up arrival flash sweep */}
+                        <motion.span
+                          aria-hidden="true"
+                          initial={{ x: '-140%', opacity: 0.9 }}
+                          animate={{ x: '340%', opacity: 0 }}
+                          transition={{ duration: 0.75, delay: cardDelay + 0.08, ease: 'easeOut' }}
+                          className="pointer-events-none absolute -inset-y-6 left-0 w-1/3 -skew-x-12 bg-gradient-to-r from-transparent via-white/30 to-transparent"
+                        />
+
+                        {/* Subtle hover light sweep */}
+                        <span
+                          aria-hidden="true"
+                          className="pointer-events-none absolute -inset-y-6 -left-1/2 w-1/2 -skew-x-12 bg-gradient-to-r from-transparent via-white/10 to-transparent transition-transform duration-700 ease-out group-hover:translate-x-[360%]"
+                        />
+
+                        <div className="relative z-10 flex items-center gap-4 min-w-0">
+                          <div
+                            className={`w-12 h-12 rounded-xl flex items-center justify-center shrink-0 border text-white transition-all duration-300 group-hover:scale-105 ${isBlue
+                              ? 'bg-white/10 border-sky-200/25 shadow-[inset_0_1px_0_rgba(255,255,255,0.25),0_6px_14px_rgba(3,12,48,0.35)] group-hover:bg-white/15'
+                              : 'bg-white/10 border-teal-100/25 shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_6px_14px_rgba(3,28,32,0.35)] group-hover:bg-white/15'
+                              }`}
+                          >
+                            <Icon className="w-7 h-7 stroke-[1.9]" />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-[19px] sm:text-[20px] font-extrabold tracking-[0.03em] text-white leading-tight whitespace-nowrap">
+                              {item.title}
+                            </div>
+                            <div
+                              className={`text-[12.5px] font-medium leading-snug mt-1 ${isBlue ? 'text-sky-100/80' : 'text-teal-50/80'
+                                }`}
+                            >
+                              {item.subtitle}
+                            </div>
+                          </div>
+                        </div>
+                        <div
+                          className={`relative z-10 w-9 h-9 rounded-full flex items-center justify-center shrink-0 border border-white/20 bg-white/10 text-white transition-all duration-300 group-hover:translate-x-1 group-hover:bg-white/22 ${isBlue
+                            ? 'group-hover:border-sky-100/60'
+                            : 'group-hover:border-teal-100/60'
+                            }`}
+                        >
+                          <ArrowRight className="w-4 h-4 stroke-[2.4]" />
+                        </div>
+                      </>
+                    );
+
+                    return (
+                      <motion.div
+                        key={item.title}
+                        initial={{ opacity: 0, y: 28, scale: 0.78, filter: 'blur(6px)' }}
+                        animate={{ opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}
+                        exit={{ opacity: 0, y: 12, scale: 0.88, filter: 'blur(4px)' }}
+                        transition={{
+                          type: 'spring',
+                          stiffness: 260,
+                          damping: 20,
+                          delay: cardDelay,
+                        }}
+                      >
+                        {item.comingSoon ? (
+                          <button
+                            type="button"
+                            style={cardStyle}
+                            onClick={() => handleComingSoon(`${item.title} (${item.subtitle})`)}
+                            className={cardClasses}
+                          >
+                            {inner}
+                          </button>
+                        ) : (
+                          <Link
+                            href={targetHref}
+                            style={cardStyle}
+                            onClick={() => {
+                              if (item.moduleMode) setActiveModule(item.moduleMode);
+                            }}
+                            className={cardClasses}
+                          >
+                            {inner}
+                          </Link>
+                        )}
+                      </motion.div>
+                    );
+                  })}
+                </div>
+
+                {comingSoonNotice && (
+                  <motion.div
+                    initial={{ opacity: 0, y: 6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    className="mt-4 flex justify-center"
+                  >
+                    <div className="px-5 py-2.5 rounded-full bg-slate-950/90 border border-teal-300/60 text-teal-100 text-xs font-semibold backdrop-blur-xl shadow-[0_10px_28px_rgba(0,0,0,0.45)]">
+                      {comingSoonNotice}
+                    </div>
+                  </motion.div>
+                )}
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
       </section>
 
       {/* Why Choose Us */}
-      <motion.section 
+      <motion.section
         id="why-choose-us"
         initial={{ opacity: 0, y: 50 }}
         whileInView={{ opacity: 1, y: 0 }}
@@ -99,8 +331,8 @@ export default function LandingPage() {
             { icon: Zap, title: "Fast Lead Time", desc: "Rapid prototyping and optimized production lines to meet your tightest deadlines.", color: "from-blue-500 to-indigo-600", light: "bg-blue-50 text-blue-600 border-blue-100" },
             { icon: TrendingDown, title: "Lower Cost", desc: "Efficient manufacturing processes that deliver exceptional value without compromising quality.", color: "from-amber-400 to-orange-500", light: "bg-amber-50 text-amber-600 border-amber-100" }
           ].map((feature, i) => (
-            <motion.div 
-              key={i} 
+            <motion.div
+              key={i}
               initial={{ opacity: 0, y: 30 }}
               whileInView={{ opacity: 1, y: 0 }}
               viewport={{ once: true }}
@@ -123,7 +355,7 @@ export default function LandingPage() {
         {/* Glow Effects */}
         <div className="absolute top-0 right-1/4 w-[500px] h-[500px] bg-blue-600/20 rounded-full blur-[120px] pointer-events-none" />
         <div className="absolute bottom-0 left-1/4 w-[500px] h-[500px] bg-indigo-600/20 rounded-full blur-[120px] pointer-events-none" />
-        
+
         <div className="max-w-7xl mx-auto relative z-10">
           <div className="text-center mb-16">
             <span className="text-blue-400 font-bold tracking-wider uppercase text-sm mb-3 block">Manufacturing Capabilities</span>
@@ -132,8 +364,8 @@ export default function LandingPage() {
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-10 max-w-7xl mx-auto px-4">
             {products.map((product, i) => (
-              <motion.div 
-                key={product.name} 
+              <motion.div
+                key={product.name}
                 initial={{ opacity: 0, y: 40 }}
                 whileInView={{ opacity: 1, y: 0 }}
                 viewport={{ once: true, margin: "-50px" }}
@@ -142,21 +374,21 @@ export default function LandingPage() {
                 className="group relative cursor-pointer"
               >
                 <div className="relative w-full rounded-2xl overflow-hidden bg-white/5 border border-slate-700/50 group-hover:border-blue-500/50 shadow-xl group-hover:shadow-[0_0_30px_rgba(59,130,246,0.15)] transition-all duration-500">
-                  <Image 
-                    src={product.img} 
-                    alt={product.name} 
+                  <Image
+                    src={product.img}
+                    alt={product.name}
                     width={800}
                     height={800}
-                    className="w-full h-auto object-contain transform group-hover:scale-[1.02] transition-transform duration-500 ease-out" 
+                    className="w-full h-auto object-contain transform group-hover:scale-[1.02] transition-transform duration-500 ease-out"
                   />
-                  
+
                   {/* Subtle overlay that fades in on hover */}
                   <div className="absolute inset-0 bg-blue-900/0 group-hover:bg-blue-900/10 transition-colors duration-500" />
-                  
+
                   {/* Centered Action Button */}
                   <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-300 scale-95 group-hover:scale-100 pointer-events-none">
                     <div className="w-16 h-16 rounded-full bg-blue-600/90 text-white flex items-center justify-center shadow-[0_10px_20px_rgba(37,99,235,0.4)] backdrop-blur-sm">
-                      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
+                      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" /></svg>
                     </div>
                   </div>
                 </div>
@@ -167,7 +399,7 @@ export default function LandingPage() {
       </section>
 
       {/* Testimonials */}
-      <motion.section 
+      <motion.section
         initial={{ opacity: 0, y: 50 }}
         whileInView={{ opacity: 1, y: 0 }}
         viewport={{ once: true, margin: "-100px" }}
@@ -186,8 +418,8 @@ export default function LandingPage() {
               { quote: "We needed a reliable partner for our high-volume circuit board production. R F Electrotech delivered exceptional quality, consistency, and on-time delivery, helping us meet our customers demands.", author: "Vinay Raj", role: "Happy Client" },
               { quote: "R F Electrotech's rapid prototyping capabilities and flexible production volumes have been instrumental in supporting our product development lifecycle. Their commitment to quality is unparalleled.", author: "Satisfied Partner", role: "Happy Client" }
             ].map((testimonial, i) => (
-              <motion.div 
-                key={i} 
+              <motion.div
+                key={i}
                 initial={{ opacity: 0, y: 30 }}
                 whileInView={{ opacity: 1, y: 0 }}
                 viewport={{ once: true }}
@@ -227,13 +459,13 @@ export default function LandingPage() {
         <div className="absolute top-0 left-1/2 -translate-x-1/2 -translate-y-1/2 w-36 h-36 bg-white rounded-full flex items-center justify-center shadow-lg z-20">
           <Image src="/Assets/Screenshot_2026-07-04_162637-removebg-preview.png" alt="RF Electrotech Logo Icon" width={130} height={130} className="object-contain scale-125" />
         </div>
-        
+
         {/* Subtle architectural overlay */}
         <div className="absolute inset-0 opacity-[0.03] bg-[linear-gradient(45deg,transparent_25%,rgba(255,255,255,0.2)_25%,rgba(255,255,255,0.2)_50%,transparent_50%,transparent_75%,rgba(255,255,255,0.2)_75%,rgba(255,255,255,0.2)_100%)] bg-[length:20px_20px] pointer-events-none" />
 
         <div className="max-w-7xl mx-auto px-6 pt-28 pb-16 relative z-10">
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-12">
-            
+
             {/* About Us */}
             <div className="space-y-6">
               <h4 className="text-white text-xl font-bold tracking-wide">About Us</h4>
@@ -272,8 +504,8 @@ export default function LandingPage() {
               <ul className="space-y-3">
                 {['SINGLE SIDED PCB', 'METAL CORE PCB', 'DOUBLE SIDED PCB', 'MULTILAYER PCB', 'RF PCB', 'SS FLEX PCB'].map((productName) => (
                   <li key={productName}>
-                    <a 
-                      href="#products" 
+                    <a
+                      href="#products"
                       onClick={(e) => {
                         const prod = products.find(p => p.name === productName);
                         if (prod) {
@@ -331,7 +563,7 @@ export default function LandingPage() {
             Hi, how can I help?
           </a>
         </div>
-        <div className="hidden sm:block fixed bottom-6 right-20 sm:right-22 z-[90]">
+        <div className="hidden sm:block fixed bottom-6 right-6 z-[90]">
           <button onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })} className="bg-blue-400 hover:bg-blue-500 text-white p-4 rounded-full shadow-lg transition-transform hover:scale-110 flex items-center justify-center cursor-pointer">
             <ArrowUp className="w-5 h-5" />
           </button>
@@ -342,16 +574,16 @@ export default function LandingPage() {
       <AnimatePresence>
         {selectedProduct && (
           <div className="fixed inset-0 z-[100] flex justify-end">
-            <motion.div 
+            <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               transition={{ duration: 0.3 }}
-              className="absolute inset-0 bg-[#0B1120]/60 backdrop-blur-sm" 
+              className="absolute inset-0 bg-[#0B1120]/60 backdrop-blur-sm"
               onClick={() => setSelectedProduct(null)}
             />
-            
-            <motion.div 
+
+            <motion.div
               initial={{ x: "100%", opacity: 0 }}
               animate={{ x: 0, opacity: 1 }}
               exit={{ x: "100%", opacity: 0 }}
@@ -366,30 +598,30 @@ export default function LandingPage() {
                   </div>
                   {selectedProduct.name}
                 </h3>
-                <button 
+                <button
                   onClick={() => setSelectedProduct(null)}
                   className="w-10 h-10 rounded-full bg-slate-800 text-slate-300 flex items-center justify-center hover:bg-slate-700 hover:text-white transition-colors"
                 >
                   <X className="w-5 h-5" />
                 </button>
               </div>
-              
+
               {/* Drawer Content */}
               <div className="p-6 flex-grow flex flex-col gap-8">
                 <div className="relative w-full rounded-2xl overflow-hidden bg-white/5 p-4 border border-slate-800 shadow-inner">
-                  <Image 
-                    src={selectedProduct.img} 
-                    alt={selectedProduct.name} 
+                  <Image
+                    src={selectedProduct.img}
+                    alt={selectedProduct.name}
                     width={1200}
                     height={1200}
-                    className="w-full h-auto object-contain rounded-xl" 
+                    className="w-full h-auto object-contain rounded-xl"
                   />
                 </div>
-                
+
                 <div className="space-y-6">
                   <h4 className="text-sm font-bold text-blue-500 uppercase tracking-widest">Product Details</h4>
-                  
-                  <motion.div 
+
+                  <motion.div
                     className="text-slate-300 text-lg leading-relaxed flex flex-wrap gap-x-[0.25em]"
                     initial="hidden"
                     animate="visible"
@@ -402,8 +634,8 @@ export default function LandingPage() {
                     }}
                   >
                     {selectedProduct.desc.split(" ").map((word: string, i: number) => (
-                      <motion.span 
-                        key={i} 
+                      <motion.span
+                        key={i}
                         variants={{
                           hidden: { opacity: 0, y: 10 },
                           visible: { opacity: 1, y: 0 }
@@ -415,10 +647,10 @@ export default function LandingPage() {
                   </motion.div>
                 </div>
               </div>
-              
+
               {/* Sticky Footer */}
               <div className="p-6 border-t border-slate-800 bg-slate-900/50 mt-auto sticky bottom-0">
-                <button 
+                <button
                   onClick={() => setSelectedProduct(null)}
                   className="w-full bg-blue-600 hover:bg-blue-700 text-white px-6 py-4 rounded-xl font-bold transition-colors shadow-lg shadow-blue-900/20"
                 >

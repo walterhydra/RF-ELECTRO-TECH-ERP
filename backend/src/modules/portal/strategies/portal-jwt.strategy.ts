@@ -9,7 +9,7 @@ export class PortalJwtStrategy extends PassportStrategy(Strategy, 'portal-jwt') 
     super({
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
       ignoreExpiration: false,
-      secretOrKey: configService.get<string>('jwt.secret') || 'rfelectro_production_jwt_secret_key_2026_super_secure',
+      secretOrKey: configService.get<string>('jwt.accessSecret') || configService.get<string>('jwt.secret') || 'rfelectro_production_jwt_secret_key_2026_super_secure',
     });
   }
 

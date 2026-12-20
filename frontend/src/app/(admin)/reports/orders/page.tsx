@@ -8,9 +8,11 @@ import { getApiBaseUrl, fetchApi } from '@/lib/utils';
 export default function OrdersReportPage() {
   const [data, setData] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const fetchReport = async () => {
     setLoading(true);
+    setErrorMsg(null);
     try {
       const res = await fetchApi('/reports/orders');
       if (res.ok) {
@@ -24,12 +26,18 @@ export default function OrdersReportPage() {
         }
       } else {
         const posRes = await fetchApi('/customer-pos');
-        const posJson = posRes.ok ? await posRes.json() : [];
-        setData(Array.isArray(posJson) ? posJson : []);
+        if (posRes.ok) {
+          const posJson = await posRes.json();
+          setData(Array.isArray(posJson) ? posJson : []);
+        } else {
+          setData([]);
+          setErrorMsg(`Failed to load orders report (HTTP ${res.status}).`);
+        }
       }
     } catch (error) {
       console.error('Error fetching order report:', error);
       setData([]);
+      setErrorMsg('Unable to reach server. Please check your connection.');
     } finally {
       setLoading(false);
     }
@@ -41,10 +49,23 @@ export default function OrdersReportPage() {
 
   const exportCsv = () => {
     if (!Array.isArray(data) || data.length === 0) return;
+    const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const headers = ['PO No', 'Customer', 'Product', 'Order Qty', 'PO Date', 'Expected Delivery', 'Status'];
     const csvContent = [
-      headers.join(','),
-      ...data.map(r => `${r.poNo},${r.customer?.companyName || ''},${r.product?.name || ''},${r.orderQty || 0},${r.poDate ? new Date(r.poDate).toLocaleDateString() : ''},${r.expectedDeliveryDate ? new Date(r.expectedDeliveryDate).toLocaleDateString() : ''},${r.status || ''}`)
+      headers.map(esc).join(','),
+      ...data.map((r) =>
+        [
+          r.poNo || '',
+          r.customer?.companyName || '',
+          r.product?.name || '',
+          r.orderQty || 0,
+          r.poDate ? new Date(r.poDate).toLocaleDateString() : '',
+          r.expectedDeliveryDate ? new Date(r.expectedDeliveryDate).toLocaleDateString() : '',
+          r.status || '',
+        ]
+          .map(esc)
+          .join(','),
+      ),
     ].join('\n');
     
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
@@ -99,6 +120,13 @@ export default function OrdersReportPage() {
           </button>
         </div>
       </div>
+
+      {errorMsg && (
+        <div className="bg-rose-50 border border-rose-200 text-rose-800 px-4 py-3 rounded-xl text-xs font-semibold flex items-center justify-between">
+          <span>{errorMsg}</span>
+          <button onClick={fetchReport} className="underline cursor-pointer">Retry</button>
+        </div>
+      )}
 
       {/* Main Data Table */}
       <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-sm">
@@ -195,6 +223,13 @@ export default function OrdersReportPage() {
           </table>
         </div>
       </div>
+
+      {errorMsg && (
+        <div className="bg-rose-50 border border-rose-200 text-rose-800 px-4 py-3 rounded-xl text-xs font-semibold flex items-center justify-between">
+          <span>{errorMsg}</span>
+          <button onClick={fetchReport} className="underline cursor-pointer">Retry</button>
+        </div>
+      )}
 
     </div>
   );

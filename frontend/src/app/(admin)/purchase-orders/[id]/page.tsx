@@ -21,16 +21,9 @@ import {
   Download,
   ExternalLink,
 } from 'lucide-react';
-import { getApiBaseUrl } from '@/lib/utils';
+import { getApiBaseUrl, getAuthHeaders } from '@/lib/utils';
 
 const API = getApiBaseUrl();
-
-function getAuthHeaders(): HeadersInit {
-  const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null;
-  const headers: any = { 'Content-Type': 'application/json' };
-  if (token) headers['Authorization'] = `Bearer ${token}`;
-  return headers;
-}
 
 interface CustomerPO {
   id: string;
@@ -233,7 +226,7 @@ export default function CustomerPODetailPage() {
           <div className="flex items-center gap-6 bg-slate-50 p-3.5 rounded-xl border border-slate-200 text-xs font-mono">
             <div>
               <span className="text-slate-500 block text-[10px]">ORDER QUANTITY</span>
-              <span className="text-base font-bold text-slate-900">{po.orderQty.toLocaleString()} PCS</span>
+              <span className="text-base font-bold text-slate-900">{Number(po.orderQty ?? 0).toLocaleString()} PCS</span>
             </div>
             <div className="w-px h-8 bg-slate-200" />
             <div>

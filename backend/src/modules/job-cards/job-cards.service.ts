@@ -19,7 +19,7 @@ import {
 export class JobCardsService {
   constructor(private prisma: PrismaService) { }
 
-  async generateFromPo(customerPoId: string, createdById: string) {
+  async generateFromPo(customerPoId: string, createdById: string, expectedCategory?: string) {
     if (!createdById) {
       const defaultUser = await this.prisma.user.findFirst();
       createdById = defaultUser?.id || '';
@@ -31,7 +31,11 @@ export class JobCardsService {
     const po = await this.prisma.customerPO.findUnique({
       where: { id: customerPoId },
       include: {
-        product: true,
+        product: {
+          include: {
+            processFlow: { select: { name: true, category: true } },
+          },
+        },
         customer: true,
         jobCards: true,
       },
@@ -48,6 +52,18 @@ export class JobCardsService {
     if (!po.product || !po.product.processFlowId) {
       throw new BadRequestException(`Product specification card attached to PO lacks a manufacturing process flow`);
     }
+
+    const poCategory: JobCategory =
+      detectCategoryFromPartCode(po.product.specCardNo) ||
+      normalizeCategory(po.product.processFlow?.category) ||
+      detectCategoryFromFlowName(po.product.processFlow?.name) ||
+      'D';
+    assertCategoryMatches(expectedCategory, {
+      category: poCategory,
+      rfePartCode: po.product.specCardNo,
+      product: po.product,
+      processFlowMaster: po.product.processFlow,
+    });
 
     // Generate sequential jobCardNo safely
     const lastJc = await this.prisma.jobCard.findFirst({
@@ -71,6 +87,8 @@ export class JobCardsService {
       const jobCard = await tx.jobCard.create({
         data: {
           jobCardNo,
+          category: poCategory,
+          rfePartCode: po.product.specCardNo || null,
           customerPoId,
           productId: po.productId,
           processFlowMasterId: po.product.processFlowId,
@@ -214,25 +232,23 @@ export class JobCardsService {
         const masterPcbQty = Number(jc.totalPcbQty || jc.custPnlQty || (jc.prodPnlQty ? jc.prodPnlQty * 4 : 0));
 
         jc.subJobCards.forEach((sub, subIdx) => {
-          const subPcbQty = (sub.totalPcbQty && sub.totalPcbQty > 0) ? sub.totalPcbQty : (sub.qty && sub.qty > 0 ? sub.qty : masterPcbQty);
+          // Do not resurrect explicit 0-qty (scrapped/empty) lots back to masterPcbQty
+          const subPcbQty =
+            sub.totalPcbQty !== null && sub.totalPcbQty !== undefined
+              ? sub.totalPcbQty
+              : sub.qty !== null && sub.qty !== undefined
+                ? sub.qty
+                : masterPcbQty;
 
           let cleanNo = sub.subJobCardNo;
+          const isReworkLot = Boolean((sub as any).isRework) || /-RW\d+$/i.test(cleanNo || '');
 
-          // 1. If single lot: WIP No must match exact parent jobCardNo (e.g. 26-27-7151-80)
-          if (jc.subJobCards.length <= 1) {
-            cleanNo = jc.jobCardNo;
-          } else {
-            // 2. If multiple lots:
-            // Lot 0 (main / remaining lot): keeps exact jc.jobCardNo if not letter-suffixed
-            if (subIdx === 0 && (cleanNo === `${jc.jobCardNo}-1` || cleanNo === jc.jobCardNo || !cleanNo.startsWith(`${jc.jobCardNo}-`))) {
+          // 1. Preserve -RW* rework suffixes untouched
+          if (!isReworkLot) {
+            if (jc.subJobCards.length <= 1) {
               cleanNo = jc.jobCardNo;
-            } else if (subIdx > 0) {
-              // Split lots: Must have exact base jobCardNo + letter suffix (e.g. 26-27-7151-80-A, 26-27-7151-80-B)
-              const letter = String.fromCharCode(65 + (subIdx - 1));
-              const suffix = cleanNo.startsWith(`${jc.jobCardNo}-`) ? cleanNo.slice(`${jc.jobCardNo}-`.length).trim() : '';
-              if (!suffix || !/^[A-Z]+$/i.test(suffix)) {
-                cleanNo = `${jc.jobCardNo}-${letter}`;
-              }
+            } else if (subIdx === 0 && (cleanNo === `${jc.jobCardNo}-1` || cleanNo === jc.jobCardNo || !cleanNo.startsWith(`${jc.jobCardNo}-`))) {
+              cleanNo = jc.jobCardNo;
             }
           }
 
@@ -240,18 +256,9 @@ export class JobCardsService {
             sub.totalPcbQty = subPcbQty;
             sub.qty = subPcbQty;
             sub.custPnlQty = subPcbQty;
-            sub.prodPnlQty = Math.ceil(subPcbQty / 4);
+            sub.prodPnlQty = subPcbQty > 0 ? Math.ceil(subPcbQty / 4) : 0;
             sub.subJobCardNo = cleanNo;
-            this.prisma.subJobCard.update({
-              where: { id: sub.id },
-              data: {
-                totalPcbQty: subPcbQty,
-                qty: subPcbQty,
-                custPnlQty: subPcbQty,
-                prodPnlQty: Math.ceil(subPcbQty / 4),
-                subJobCardNo: cleanNo,
-              },
-            }).catch(() => { });
+            // Read-only enrichment inside GET — do not mutate DB on GET requests
           }
         });
 
@@ -319,8 +326,8 @@ export class JobCardsService {
         const flowStageNames: string[] = isMCat
           ? m1CanonicalStages
           : flowSteps.length > 0
-          ? flowSteps.map((s: any) => s.stage?.name).filter(Boolean)
-          : [];
+            ? flowSteps.map((s: any) => s.stage?.name).filter(Boolean)
+            : [];
         (jc as any).flowStages = flowStageNames;
         const firstFlowStageName = flowStageNames[0] || '1. SHEARING';
         const lastFlowStageName = flowStageNames[flowStageNames.length - 1] || '20. PACKING';
@@ -345,13 +352,13 @@ export class JobCardsService {
               const idxA = isMCat
                 ? resolveM1StageInfo(a.currentStage?.name).idx
                 : flowSteps.length > 0
-                ? flowSteps.findIndex((fs: any) => fs.stageId === a.currentStageId)
-                : (a.currentStage?.defaultOrder || 0);
+                  ? flowSteps.findIndex((fs: any) => fs.stageId === a.currentStageId)
+                  : (a.currentStage?.defaultOrder || 0);
               const idxB = isMCat
                 ? resolveM1StageInfo(b.currentStage?.name).idx
                 : flowSteps.length > 0
-                ? flowSteps.findIndex((fs: any) => fs.stageId === b.currentStageId)
-                : (b.currentStage?.defaultOrder || 0);
+                  ? flowSteps.findIndex((fs: any) => fs.stageId === b.currentStageId)
+                  : (b.currentStage?.defaultOrder || 0);
               return idxB - idxA;
             });
           const topSub = sortedSubCards[0];
@@ -379,8 +386,8 @@ export class JobCardsService {
         const flowStageNames: string[] = effectiveCat === 'M'
           ? CATEGORY_FLOW_DEFINITIONS.M[0].stageNames
           : flowSteps.length > 0
-          ? flowSteps.map((s: any) => s.stage?.name).filter(Boolean)
-          : [];
+            ? flowSteps.map((s: any) => s.stage?.name).filter(Boolean)
+            : [];
         (jc as any).flowStages = flowStageNames;
         if (jc.status === JobCardStatus.COMPLETED) {
           (jc as any).currentStageName = flowStageNames[flowStageNames.length - 1] || '20. PACKING';
@@ -760,7 +767,17 @@ export class JobCardsService {
 
       const createdSubCards = [];
       for (let i = 0; i < splits.length; i++) {
-        const subJobCardNo = `${jobCard.jobCardNo}-${i + 1}`;
+        // Rule 2: Single lot stays identical to jobCardNo; split lots get uppercase letter suffixes (-A, -B, -C)
+        const toLetters = (idx: number): string => {
+          let n = idx;
+          let res = '';
+          do {
+            res = String.fromCharCode(65 + (n % 26)) + res;
+            n = Math.floor(n / 26) - 1;
+          } while (n >= 0);
+          return res;
+        };
+        const subJobCardNo = splits.length <= 1 ? jobCard.jobCardNo : `${jobCard.jobCardNo}-${toLetters(i)}`;
         const qrCodeValue = `RFE-SJC-${subJobCardNo}-${Date.now().toString().slice(-4)}`;
         const subQty = Number(splits[i].qty);
         const ratio = jobCard.totalQty > 0 ? subQty / jobCard.totalQty : 1;
@@ -1001,6 +1018,10 @@ export class JobCardsService {
           }).catch(() => null);
 
           if (replacementStage) {
+            await this.prisma.user.updateMany({
+              where: { assignedStageId: stg.id },
+              data: { assignedStageId: replacementStage.id },
+            }).catch(() => { });
             await this.prisma.subJobCard.updateMany({
               where: { currentStageId: stg.id },
               data: { currentStageId: replacementStage.id },
@@ -1056,15 +1077,25 @@ export class JobCardsService {
       }
     }
 
-    // ── Ensure PF-01 (D Number) steps match the 20 canonical stages ──
-    if (processFlow && stages.length > 0) {
+    // ── Ensure PF-01 (D Number) steps match ONLY the 20 canonical D/S stages (never M1 extra stages) ──
+    const mExtraCodes = new Set(M_FLOW_EXTRA_STAGES.map((m) => m.code.toLowerCase().trim()));
+    const mExtraNames = new Set(M_FLOW_EXTRA_STAGES.map((m) => m.name.toLowerCase().trim()));
+    const pf01Stages = stages.filter((s) => {
+      const sCode = (s?.code || '').toLowerCase().trim();
+      const sNameClean = (s?.name || '').replace(/^\d+[\.\s\-]+/, '').toLowerCase().trim();
+      if ((s?.defaultOrder ?? 0) > 20) return false;
+      if (mExtraCodes.has(sCode) || mExtraNames.has(sNameClean)) return false;
+      return true;
+    });
+
+    if (processFlow && pf01Stages.length > 0) {
       if (processFlow.category !== 'D') {
         await this.prisma.processFlowMaster.update({
           where: { id: processFlow.id },
           data: { category: 'D' },
         }).catch(() => { });
       }
-      for (let i = 0; i < stages.length; i++) {
+      for (let i = 0; i < pf01Stages.length; i++) {
         await this.prisma.processFlowStep.upsert({
           where: {
             processFlowMasterId_stepOrder: {
@@ -1072,10 +1103,10 @@ export class JobCardsService {
               stepOrder: i + 1,
             },
           },
-          update: { stageId: stages[i].id },
+          update: { stageId: pf01Stages[i].id },
           create: {
             processFlowMasterId: processFlow.id,
-            stageId: stages[i].id,
+            stageId: pf01Stages[i].id,
             stepOrder: i + 1,
           },
         }).catch(() => { });
@@ -1084,13 +1115,13 @@ export class JobCardsService {
       await this.prisma.processFlowStep.deleteMany({
         where: {
           processFlowMasterId: processFlow.id,
-          stepOrder: { gt: stages.length },
+          stepOrder: { gt: pf01Stages.length },
         },
       }).catch(() => { });
 
       await this.prisma.processFlowMaster.update({
         where: { id: processFlow.id },
-        data: { totalSteps: stages.length },
+        data: { totalSteps: pf01Stages.length },
       }).catch(() => { });
 
       processFlow = await this.prisma.processFlowMaster.findUnique({
@@ -1454,13 +1485,13 @@ export class JobCardsService {
             name: partName,
             code: data.customerPartNo?.trim() || partName,
             layers: Number(data.layers) || 2,
-            thicknessMm: data.thicknessMm ? Number(data.thicknessMm) : null,
-            copperWeight: data.copperWeight ? String(data.copperWeight) : null,
-            surfaceFinish: data.surfaceFinish ? String(data.surfaceFinish) : null,
-            solderMask: data.solderMask ? String(data.solderMask) : null,
-            legend: data.legend ? String(data.legend) : null,
-            materialType: data.materialType ? String(data.materialType) : null,
-            pcbSize: data.pcbSize ? String(data.pcbSize) : null,
+            thicknessMm: Number(data.thicknessMm) || 1.6,
+            copperWeight: data.copperWeight ? String(data.copperWeight) : '1oz',
+            surfaceFinish: data.surfaceFinish ? String(data.surfaceFinish) : 'HASL',
+            solderMask: data.solderMask ? String(data.solderMask) : 'Green',
+            legend: data.legend ? String(data.legend) : 'White',
+            materialType: data.materialType ? String(data.materialType) : 'FR4',
+            pcbSize: data.pcbSize ? String(data.pcbSize) : 'Standard',
             processFlowId: processFlow?.id || deps.processFlow?.id,
             createdById: finalUserId,
           },
@@ -1581,9 +1612,18 @@ export class JobCardsService {
       const totalMasterPcb = Number(data.totalPcbQty) || 0;
       const rawSplits = Array.isArray(data.splits) ? data.splits : [];
       if (rawSplits.length > 0) {
+        const toLetters = (idx: number): string => {
+          let n = idx;
+          let out = '';
+          do {
+            out = String.fromCharCode(65 + (n % 26)) + out;
+            n = Math.floor(n / 26) - 1;
+          } while (n >= 0);
+          return out;
+        };
         for (let i = 0; i < rawSplits.length; i++) {
           const subQty = Number(typeof rawSplits[i] === 'object' ? rawSplits[i].qty : rawSplits[i]);
-          const subJobCardNo = `${jobCardNo}-${i + 1}`;
+          const subJobCardNo = rawSplits.length <= 1 ? jobCardNo : `${jobCardNo}-${toLetters(i)}`;
           const ratio = totalMasterPcb > 0 ? subQty / totalMasterPcb : 1;
 
           const existingSub = await tx.subJobCard.findFirst({ where: { subJobCardNo } });
@@ -1656,7 +1696,12 @@ export class JobCardsService {
     });
 
     if (!existing) {
-      return this.createJobCard(data, '');
+      throw new NotFoundException(`Job Card "${id}" not found.`);
+    }
+
+    const reqCatForGuard = normalizeCategory(data.expectedCategory || data.category);
+    if (reqCatForGuard) {
+      assertCategoryMatches(reqCatForGuard, existing);
     }
 
     const nextRfePartCode = data.rfePartCode ?? existing.rfePartCode;
@@ -1823,9 +1868,14 @@ export class JobCardsService {
         });
         launchSubCardId = createdSub.id;
       } else {
-        // Move all pending sub job cards to IN_STAGE at stage 1
+        if (jobCard.status !== JobCardStatus.CREATED && jobCard.status !== JobCardStatus.NOT_LAUNCHED) {
+          throw new BadRequestException(
+            `Job Card "${jobCard.jobCardNo}" is already "${jobCard.status}" and cannot be re-launched.`,
+          );
+        }
+        // Move ONLY pending sub job cards to IN_STAGE at stage 1 (never reset active/completed lots)
         await tx.subJobCard.updateMany({
-          where: { jobCardId: realJobCardId },
+          where: { jobCardId: realJobCardId, status: SubJobCardStatus.PENDING_LAUNCH },
           data: {
             status: SubJobCardStatus.IN_STAGE,
             currentStageId: firstStageId,
@@ -2075,6 +2125,11 @@ export class JobCardsService {
       return [];
     }
 
+    const effectiveHistCat = resolveEffectiveJobCategory(jobCard);
+    const defaultHistStages = CATEGORY_FLOW_DEFINITIONS[effectiveHistCat]?.[0]?.stageNames || CATEGORY_FLOW_DEFINITIONS.D[0].stageNames;
+    const histFirstStage = defaultHistStages[0] || '1. SHEARING';
+    const histLastStage = defaultHistStages[defaultHistStages.length - 1] || '20. PACKING';
+
     const subJobCardIds = (jobCard.subJobCards || []).map((s: any) => s.id).filter(Boolean);
 
     let logs = await this.prisma.stageMovementLog.findMany({
@@ -2109,8 +2164,8 @@ export class JobCardsService {
         id: `completed-summary-${jobCard.id}`,
         createdAt: jobCard.completedAt || jobCard.updatedAt || new Date(),
         subJobCard: { subJobCardNo: jobCard.jobCardNo },
-        stage: { name: '20. PACKING (COMPLETED)' },
-        stageName: '20. PACKING (COMPLETED)',
+        stage: { name: `${histLastStage} (COMPLETED)` },
+        stageName: `${histLastStage} (COMPLETED)`,
         qtyReceived: Number(jobCard.totalPcbQty || jobCard.totalQty || 0),
         qtyForwarded: Number(jobCard.totalPcbQty || jobCard.totalQty || 0),
         qtyProcessed: Number(jobCard.totalPcbQty || jobCard.totalQty || 0),
@@ -2152,8 +2207,8 @@ export class JobCardsService {
         id: `initial-launch-${jobCard.id}`,
         createdAt: jobCard.launchedAt,
         subJobCard: { subJobCardNo: jobCard.jobCardNo },
-        stage: { name: sameTimeAutoLaunch ? '1. SHEARING (CREATED & LAUNCHED)' : '1. SHEARING (INITIAL LAUNCH)' },
-        stageName: sameTimeAutoLaunch ? '1. SHEARING (CREATED & LAUNCHED)' : '1. SHEARING (INITIAL LAUNCH)',
+        stage: { name: sameTimeAutoLaunch ? `${histFirstStage} (CREATED & LAUNCHED)` : `${histFirstStage} (INITIAL LAUNCH)` },
+        stageName: sameTimeAutoLaunch ? `${histFirstStage} (CREATED & LAUNCHED)` : `${histFirstStage} (INITIAL LAUNCH)`,
         qtyReceived: totalQty,
         qtyForwarded: totalQty,
         qtyProcessed: totalQty,
@@ -2280,11 +2335,13 @@ export class JobCardsService {
   }
 
   async deleteJobCard(id: string, user: any) {
+    if (!user) {
+      throw new ForbiddenException('Authentication required to delete a Job Card.');
+    }
     const roleName = String(
       user?.roleName || user?.role || user?.role?.name || user?.roleCode || user?.role_name || ''
     ).toUpperCase();
     const isSuperAdminOrMaster =
-      !user ||
       roleName.includes('SUPER') ||
       roleName.includes('MASTER') ||
       roleName.includes('ADMIN') ||
@@ -2636,7 +2693,7 @@ export class JobCardsService {
         await this.prisma.jobCard.update({
           where: { id: jobCard.id },
           data: { processFlowMasterId: mFlow.id, category: 'M' },
-        }).catch(() => {});
+        }).catch(() => { });
       }
 
       return mFlow?.steps || existingSteps;
@@ -2664,7 +2721,7 @@ export class JobCardsService {
       await this.prisma.jobCard.update({
         where: { id: jobCard.id },
         data: { processFlowMasterId: sFlow.id, category: 'S' },
-      }).catch(() => {});
+      }).catch(() => { });
     }
 
     return sFlow?.steps || existingSteps;
@@ -2717,11 +2774,14 @@ export class JobCardsService {
         { jobCardNo: rawTarget },
         { jobCardNo: searchNo },
       ];
-      if (isUuidTarget) {
+      if (isUuid(rawTarget)) {
         jcOr.push({ id: rawTarget });
       }
+      if (isUuid(cardId) && cardId !== rawTarget) {
+        jcOr.push({ id: cardId });
+      }
 
-      let jc: any = await this.prisma.jobCard.findFirst({
+      const jc: any = await this.prisma.jobCard.findFirst({
         where: {
           OR: jcOr.filter(Boolean),
         },
@@ -2732,20 +2792,6 @@ export class JobCardsService {
           },
         },
       });
-
-      if (!jc && searchNo) {
-        jc = await this.prisma.jobCard.findFirst({
-          where: {
-            jobCardNo: { contains: searchNo },
-          },
-          include: {
-            subJobCards: { include: { currentStage: true } },
-            processFlowMaster: {
-              include: { steps: { include: { stage: true }, orderBy: { stepOrder: 'asc' } } },
-            },
-          },
-        });
-      }
 
       if (!jc) {
         throw new NotFoundException(`Job Card "${searchNo || rawTarget}" not found in database`);
@@ -2886,7 +2932,7 @@ export class JobCardsService {
         const firstStage = await tx.processStage.findFirst({ orderBy: { defaultOrder: 'asc' } });
         movementStageId = firstStage?.id || '';
       }
-      // Create movement log
+      // Create movement log with exact remarkType & QC review status so rejections show up in QC queue
       await tx.stageMovementLog.create({
         data: {
           subJobCardId: subCard.id,
@@ -2896,18 +2942,49 @@ export class JobCardsService {
           qtyForwarded: movedPcb,
           qtyRejected: rejectPcb,
           qtyHold: 0,
+          remarkType: rType,
+          qcReviewStatus: rejectPcb > 0 ? 'PENDING_QC' : 'NOT_APPLICABLE',
+          rejectionReason: rejectPcb > 0 ? (body.remark || 'Stage Rejection') : null,
           remarks: formattedRemarks,
           createdById: userId,
         },
       });
 
+      // If 100% rejected (0 PCBs remaining), mark this lot REJECTED_SCRAP instead of advancing a 0-qty lot
+      if (movedPcb <= 0) {
+        await tx.subJobCard.update({
+          where: { id: subCard.id },
+          data: {
+            status: SubJobCardStatus.REJECTED_SCRAP,
+            qty: 0,
+            totalPcbQty: 0,
+            custPnlQty: 0,
+            prodPnlQty: 0,
+            custPnlAreaSqm: 0,
+            prodPnlAreaSqm: 0,
+            qtyRejected: (subCard.qtyRejected || 0) + rejectPcb,
+          },
+        });
+        const remainingActive = await tx.subJobCard.count({
+          where: {
+            jobCardId,
+            status: { notIn: [SubJobCardStatus.COMPLETED, SubJobCardStatus.REJECTED_SCRAP] },
+          },
+        });
+        if (remainingActive === 0) {
+          await tx.jobCard.update({
+            where: { id: jobCardId },
+            data: { status: JobCardStatus.COMPLETED, completedAt: new Date(), updatedAt: new Date() },
+          });
+        }
+        return { success: true, message: 'All remaining quantity rejected; lot marked REJECTED_SCRAP.' };
+      }
+
       if (!isLastStage) {
         let stageToSetId = targetNextStageId;
         if (!stageToSetId) {
-          const fallbackNext = await tx.processStage.findFirst({
-            where: { defaultOrder: 2 },
-          });
-          stageToSetId = fallbackNext?.id || subCard.currentStageId;
+          // Stay safely on current stage rather than jumping to wrong category stage (e.g. D's DRILLING for SF-02/MF-01)
+          stageToSetId = subCard.currentStageId;
         }
 
         // AUTOMATIC LOT REUNIFICATION / MERGE:
@@ -2935,6 +3012,7 @@ export class JobCardsService {
               prodPnlQty: Math.ceil(mergedQty / 4),
               custPnlAreaSqm: mergedArea,
               prodPnlAreaSqm: mergedArea,
+              qtyRejected: (existingSubAtNextStage.qtyRejected || 0) + (subCard.qtyRejected || 0) + rejectPcb,
               status: SubJobCardStatus.IN_STAGE,
             },
           });
@@ -2978,6 +3056,7 @@ export class JobCardsService {
               prodPnlQty: Math.ceil(movedPcb / 4),
               custPnlAreaSqm: movedArea,
               prodPnlAreaSqm: movedArea,
+              qtyRejected: (subCard.qtyRejected || 0) + rejectPcb,
             },
           });
         }
@@ -3050,8 +3129,8 @@ export class JobCardsService {
           const packingStage = lastFlowStepStageId
             ? { id: lastFlowStepStageId }
             : await tx.processStage.findFirst({
-                where: { OR: [{ name: '20. PACKING' }, { code: 'PKG' }, { defaultOrder: 20 }] },
-              });
+              where: { OR: [{ name: '20. PACKING' }, { code: 'PKG' }, { defaultOrder: 20 }] },
+            });
           await tx.subJobCard.update({
             where: { id: subCard.id },
             data: {
@@ -3067,14 +3146,23 @@ export class JobCardsService {
           });
         }
 
-        await tx.jobCard.update({
-          where: { id: jobCardId },
-          data: {
-            status: JobCardStatus.COMPLETED,
-            completedAt: new Date(),
-            updatedAt: new Date(),
+        // Only mark parent Job Card COMPLETED when ALL sibling sub-lots have finished
+        const remainingActiveLots = await tx.subJobCard.count({
+          where: {
+            jobCardId,
+            status: { notIn: [SubJobCardStatus.COMPLETED, SubJobCardStatus.REJECTED_SCRAP] },
           },
         });
+        if (remainingActiveLots === 0) {
+          await tx.jobCard.update({
+            where: { id: jobCardId },
+            data: {
+              status: JobCardStatus.COMPLETED,
+              completedAt: new Date(),
+              updatedAt: new Date(),
+            },
+          });
+        }
       }
 
       return {
@@ -3186,7 +3274,7 @@ export class JobCardsService {
           : await this.prisma.processStage.findFirst({ orderBy: { defaultOrder: 'asc' } });
         subCard = (await this.prisma.subJobCard.create({
           data: {
-            subJobCardNo: `${jc.jobCardNo}-1`,
+            subJobCardNo: jc.jobCardNo,
             jobCardId: jc.id,
             qty: fullQty,
             totalPcbQty: fullQty,
@@ -3196,7 +3284,7 @@ export class JobCardsService {
             prodPnlAreaSqm: jc.prodPnlAreaSqm || jc.custPnlAreaSqm || 0,
             status: SubJobCardStatus.IN_STAGE,
             currentStageId: firstStage?.id || null,
-            qrCodeValue: `RFE-SJC-${jc.jobCardNo}-1-${Date.now().toString().slice(-4)}`,
+            qrCodeValue: `RFE-SJC-${jc.jobCardNo}-${Date.now().toString().slice(-4)}`,
             createdById: user?.id || jc.createdById,
           },
           include: { currentStage: true },
@@ -3372,9 +3460,29 @@ export class JobCardsService {
         }));
         const baseJobCardNo = parentJobCard?.jobCardNo || subCard.subJobCardNo;
 
-        // Follow user rule: Split lots receive sequential uppercase letter suffixes (-A, -B, -C...)
-        const splitIndex = allSubs.length;
-        const letterSuffix = String.fromCharCode(65 + Math.max(0, splitIndex - 1));
+        // Follow user rule: Split lots receive sequential unused uppercase letter suffixes (-A, -B, -C...)
+        const usedLetters = new Set<string>();
+        for (const s of allSubs) {
+          if (s.subJobCardNo.startsWith(`${baseJobCardNo}-`)) {
+            const suffix = s.subJobCardNo.slice(`${baseJobCardNo}-`.length).trim();
+            if (/^[A-Z]+$/i.test(suffix)) usedLetters.add(suffix.toUpperCase());
+          }
+        }
+        const toLetters = (idx: number): string => {
+          let n = idx;
+          let out = '';
+          do {
+            out = String.fromCharCode(65 + (n % 26)) + out;
+            n = Math.floor(n / 26) - 1;
+          } while (n >= 0);
+          return out;
+        };
+        let letterIdx = 0;
+        let letterSuffix = toLetters(letterIdx);
+        while (usedLetters.has(letterSuffix)) {
+          letterIdx++;
+          letterSuffix = toLetters(letterIdx);
+        }
         const nextSubNo = `${baseJobCardNo}-${letterSuffix}`;
 
         await tx.subJobCard.create({

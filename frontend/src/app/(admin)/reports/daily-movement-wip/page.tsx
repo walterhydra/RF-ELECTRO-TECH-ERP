@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { getApiBaseUrl, fetchApi } from '@/lib/utils';
+import { getActiveCategoryOrNull } from '@/lib/active-module';
 import {
   Calendar,
   Layers,
@@ -69,18 +70,28 @@ export default function DailyJobMovementWipReportPage() {
   );
   const [overdelayDays, setOverdelayDays] = useState<number>(3);
   const [loading, setLoading] = useState<boolean>(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [report, setReport] = useState<ReportData | null>(null);
 
   const fetchReportData = () => {
     setLoading(true);
-    fetchApi(`/reports/daily-movement-wip?date=${selectedDate}&overdelayDays=${overdelayDays}`)
-      .then((res) => (res.ok ? res.json() : null))
+    setErrorMsg(null);
+    const activeCat = getActiveCategoryOrNull();
+    const catParam = activeCat ? `&category=${activeCat}` : '';
+    fetchApi(`/reports/daily-movement-wip?date=${selectedDate}&overdelayDays=${overdelayDays}${catParam}`)
+      .then(async (res) => {
+        if (!res.ok) {
+          throw new Error(`Failed to load Daily Movement & WIP report (HTTP ${res.status}).`);
+        }
+        return res.json();
+      })
       .then((data) => {
         if (data) setReport(data);
         setLoading(false);
       })
       .catch((err) => {
         console.error('Failed to load Daily Movement & WIP report:', err);
+        setErrorMsg(err?.message || 'Unable to reach server.');
         setLoading(false);
       });
   };
@@ -97,8 +108,9 @@ export default function DailyJobMovementWipReportPage() {
     if (!report) return;
     let csv = 'Stage-Wise Job Status\n';
     csv += 'Stage,Total Jobs at Stage,Total PNL Qty,Total Sqm,Current WIP Sqm\n';
-    report.section1_stageStatusTable.forEach((row) => {
-      csv += `"${row.stageName}",${row.totalJobs},${row.totalPnlQty},${row.totalSqm},${row.currentWipSqm}\n`;
+    const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    (report.section1_stageStatusTable ?? []).forEach((row) => {
+      csv += `${esc(row.stageName)},${row.totalJobs},${row.totalPnlQty},${row.totalSqm},${row.currentWipSqm}\n`;
     });
 
     csv += '\nQuality & Loss Monitoring for Date: ' + report.selectedDate + '\n';
@@ -185,6 +197,13 @@ export default function DailyJobMovementWipReportPage() {
         </div>
       </div>
 
+      {errorMsg && (
+        <div className="bg-rose-950/70 border border-rose-500/40 text-rose-200 px-4 py-3 rounded-2xl text-xs font-semibold flex items-center justify-between">
+          <span>{errorMsg}</span>
+          <button onClick={fetchReportData} className="underline cursor-pointer">Retry</button>
+        </div>
+      )}
+
       {/* Summary Stat Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-slate-900 border border-slate-800 p-4 rounded-3xl space-y-1 shadow-xl">
@@ -192,13 +211,13 @@ export default function DailyJobMovementWipReportPage() {
             CURRENT TOTAL WIP SQM
           </span>
           <h3 className="text-2xl font-black text-emerald-400 font-mono">
-            {report?.section1_stageStatusTable
-              .reduce((acc, r) => acc + r.currentWipSqm, 0)
+            {(report?.section1_stageStatusTable ?? [])
+              .reduce((acc, r) => acc + (r.currentWipSqm || 0), 0)
               .toFixed(2)}{' '}
             Sqm
           </h3>
           <p className="text-[11px] text-slate-500 font-mono">
-            Across {report?.section1_stageStatusTable.length || 19} Stages
+            Across {(report?.section1_stageStatusTable ?? []).length} Stages
           </p>
         </div>
 

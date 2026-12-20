@@ -173,9 +173,9 @@ export const JOB_CATEGORY_META: Record<JobCategory, CategoryMeta> = {
 export function normalizeJobCategory(val?: string | null): JobCategory | null {
   if (!val) return null;
   const upper = String(val).trim().toUpperCase();
-  if (upper === 'D' || upper.startsWith('D ')) return 'D';
-  if (upper === 'S' || upper.startsWith('S ')) return 'S';
-  if (upper === 'M' || upper.startsWith('M ')) return 'M';
+  if (upper === 'D' || upper.startsWith('D ') || upper === 'D_NUMBER' || upper === 'D-NUMBER') return 'D';
+  if (upper === 'S' || upper.startsWith('S ') || upper === 'S_NUMBER' || upper === 'S-NUMBER') return 'S';
+  if (upper === 'M' || upper.startsWith('M ') || upper === 'M_NUMBER' || upper === 'M-NUMBER') return 'M';
   return null;
 }
 
@@ -293,7 +293,12 @@ export function getFlowStagesForJob(card?: {
 
   // For S Number cards, never fall back to PF-01 (20-stage D flow) even if legacy record points to PF-01
   if (cat === 'S') {
-    if (flowName.startsWith('SF-02')) return SF02_DEFAULT_STAGES;
+    if (flowName.startsWith('SF-02')) {
+      if (card?.flowStages && card.flowStages.length > 0 && card.flowStages.length < PF01_DEFAULT_STAGES.length) {
+        return card.flowStages;
+      }
+      return SF02_DEFAULT_STAGES;
+    }
     if (!flowName.startsWith('PF-')) {
       if (card?.flowStages && card.flowStages.length > 0 && (!flowName || flowName.startsWith('SF-') || card.flowStages.length < PF01_DEFAULT_STAGES.length)) {
         return card.flowStages;

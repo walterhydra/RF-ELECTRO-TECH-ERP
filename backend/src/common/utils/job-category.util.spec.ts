@@ -5,6 +5,7 @@ import {
   detectCategoryFromFlowName,
   detectCategoryFromPartCode,
   resolveEffectiveJobCategory,
+  resolveRequestCategory,
 } from './job-category.util';
 
 describe('Job Category (D / S / M) Validation Matrix', () => {
@@ -57,5 +58,14 @@ describe('Job Category (D / S / M) Validation Matrix', () => {
         expect(res.message).toBe(CATEGORY_MISMATCH_MESSAGE);
       }
     }
+  });
+
+  it('resolves request category from query first and X-Active-Category header second', () => {
+    expect(resolveRequestCategory('S', { headers: { 'x-active-category': 'D' } })).toBe('S');
+    expect(resolveRequestCategory(undefined, { headers: { 'x-active-category': 'M' } })).toBe('M');
+    expect(resolveRequestCategory('ALL', { headers: { 'x-active-category': 'S' } })).toBe('S');
+    expect(resolveRequestCategory(null, { headers: { 'X-Active-Category': ['D', 'M'] } })).toBe('D');
+    expect(resolveRequestCategory(undefined, { headers: { 'x-active-category': 'INVALID' } })).toBeNull();
+    expect(resolveRequestCategory(undefined, undefined)).toBeNull();
   });
 });

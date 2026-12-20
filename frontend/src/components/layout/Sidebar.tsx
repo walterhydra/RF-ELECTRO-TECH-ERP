@@ -21,6 +21,7 @@ import {
   ArrowRight,
   X
 } from 'lucide-react';
+import { ERP_MODULE_META, ErpModuleMode, getActiveModule } from '@/lib/active-module';
 
 export const Sidebar: React.FC = () => {
   const pathname = usePathname();
@@ -31,6 +32,7 @@ export const Sidebar: React.FC = () => {
   const [isMobileScreen, setIsMobileScreen] = React.useState(false);
 
   const [assignedStage, setAssignedStage] = React.useState<string | null>(null);
+  const [activeModule, setActiveModuleState] = React.useState<ErpModuleMode>('ALL');
 
   React.useEffect(() => {
     const role = localStorage.getItem('userRole');
@@ -39,6 +41,13 @@ export const Sidebar: React.FC = () => {
     if (role) setUserRole(role);
     if (email) setUserEmail(email);
     if (stage) setAssignedStage(stage);
+    setActiveModuleState(getActiveModule());
+
+    const handleModuleChange = (ev: Event) => {
+      const detail = (ev as CustomEvent<ErpModuleMode>).detail;
+      setActiveModuleState(detail || getActiveModule());
+    };
+    window.addEventListener('erp-module-changed', handleModuleChange);
 
     const handleResize = () => {
       setIsMobileScreen(window.innerWidth < 768);
@@ -49,6 +58,7 @@ export const Sidebar: React.FC = () => {
     const handleToggle = () => setIsMobileOpen(prev => !prev);
     window.addEventListener('toggle-mobile-sidebar', handleToggle);
     return () => {
+      window.removeEventListener('erp-module-changed', handleModuleChange);
       window.removeEventListener('resize', handleResize);
       window.removeEventListener('toggle-mobile-sidebar', handleToggle);
     };
@@ -90,7 +100,10 @@ export const Sidebar: React.FC = () => {
     });
   });
 
-  const displayedNavItems = navItems;
+  const qaAllowedHrefs = new Set(['/rejections', '/reports', '/scan']);
+  const displayedNavItems = activeModule === 'QA'
+    ? navItems.filter((item) => qaAllowedHrefs.has(item.href))
+    : navItems;
 
   const initials = userRole.split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase();
 
@@ -124,10 +137,24 @@ export const Sidebar: React.FC = () => {
           </button>
         </div>
 
+        {activeModule !== 'ALL' && (
+          <div className="px-4 pt-3 pb-1">
+            <div className={`flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg border text-[10px] font-mono font-bold tracking-wider ${ERP_MODULE_META[activeModule].badgeClass}`}>
+              <span>{ERP_MODULE_META[activeModule].shortLabel}</span>
+              <Link href="/" className="underline opacity-80 hover:opacity-100 whitespace-nowrap">
+                Switch
+              </Link>
+            </div>
+          </div>
+        )}
+
         <nav className="flex-1 px-4 py-4 space-y-1 overflow-y-auto">
           {displayedNavItems.map((item) => {
             const Icon = item.icon;
-            const isActive = pathname?.startsWith(item.href);
+            const isActive =
+              item.href === '/job-cards'
+                ? pathname === '/job-cards' || (pathname?.startsWith('/job-cards/') && !pathname.startsWith('/job-cards/movement'))
+                : pathname?.startsWith(item.href);
 
             if (isActive) {
               return (

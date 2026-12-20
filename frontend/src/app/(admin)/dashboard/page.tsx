@@ -49,6 +49,7 @@ export default function LiveProductionDashboardPage() {
   }, [router]);
   const [data, setData] = useState<LiveDashboardData>(fallbackDashboardData);
   const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [dashboardError, setDashboardError] = useState<string | null>(null);
   const [selectedShift, setSelectedShift] = useState<string>('A Shift');
   const [isAutoRefreshEnabled, setIsAutoRefreshEnabled] = useState<boolean>(true);
   const [lastUpdated, setLastUpdated] = useState<string>('');
@@ -66,6 +67,9 @@ export default function LiveProductionDashboardPage() {
         setData(result);
         setSelectedShift(result.shift);
         setLastUpdated(new Date().toLocaleTimeString());
+        setDashboardError(
+          result.isFallback ? 'Live production server unavailable — showing offline/zero fallback data.' : null,
+        );
       }
     } catch (err) {
       console.warn('Dashboard data refresh error:', err);
@@ -76,6 +80,9 @@ export default function LiveProductionDashboardPage() {
 
   useEffect(() => {
     loadDashboardData();
+    const onModuleChange = () => loadDashboardData();
+    window.addEventListener('erp-module-changed', onModuleChange);
+    return () => window.removeEventListener('erp-module-changed', onModuleChange);
   }, []);
 
   // 25-Second Auto-refresh live pulse for TV screens & shop-floor dashboards
@@ -116,6 +123,13 @@ export default function LiveProductionDashboardPage() {
         isAutoRefreshEnabled={isAutoRefreshEnabled}
         onToggleAutoRefresh={() => setIsAutoRefreshEnabled(prev => !prev)}
       />
+
+      {dashboardError && (
+        <div className="bg-rose-50 border border-rose-200 text-rose-800 px-4 py-2.5 rounded-xl text-xs font-semibold flex items-center justify-between">
+          <span>{dashboardError}</span>
+          <button onClick={() => loadDashboardData()} className="underline cursor-pointer">Retry</button>
+        </div>
+      )}
 
       {/* 2. TOP 7 KPI CARDS */}
       <KpiMetricsGrid

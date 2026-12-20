@@ -1,5 +1,6 @@
 import { Injectable, NotFoundException, ConflictException, BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
+import { detectCategoryFromFlowName, detectCategoryFromPartCode, normalizeCategory } from '../../common/utils/job-category.util';
 
 @Injectable()
 export class ProductMasterService {
@@ -27,6 +28,12 @@ export class ProductMasterService {
     if (!dto.name || !dto.code || !dto.pcbSize || !dto.layers || !dto.processFlowId || !dto.createdById) {
       throw new BadRequestException('Name, code, pcbSize, layers, processFlowId, and createdById are required');
     }
+    if (dto.thicknessMm === undefined || dto.thicknessMm === null || isNaN(Number(dto.thicknessMm))) {
+      throw new BadRequestException('Valid thicknessMm is required');
+    }
+    if (!dto.copperWeight || !dto.solderMask || !dto.legend || !dto.surfaceFinish) {
+      throw new BadRequestException('copperWeight, solderMask, legend, and surfaceFinish are required');
+    }
 
     const existingCode = await this.prisma.product.findFirst({ where: { code: dto.code } });
     if (existingCode) {
@@ -37,11 +44,18 @@ export class ProductMasterService {
     return this.prisma.$transaction(async (tx) => {
       let specCardNo = dto.specCardNo;
       if (!specCardNo) {
-        const count = await tx.product.count({ where: { isCurrentRevision: true } });
-        specCardNo = `D${String(count + 1).padStart(3, '0')}`;
+        const flow = await tx.processFlowMaster
+          .findUnique({ where: { id: dto.processFlowId }, select: { name: true, category: true } })
+          .catch(() => null);
+        const prefix =
+          normalizeCategory(flow?.category) || detectCategoryFromFlowName(flow?.name) || 'D';
+        const count = await tx.product.count({
+          where: { isCurrentRevision: true, specCardNo: { startsWith: prefix } },
+        });
+        specCardNo = `${prefix}${String(count + 1).padStart(3, '0')}`;
         const existingCard = await tx.product.findFirst({ where: { specCardNo } });
         if (existingCard) {
-          specCardNo = `D${String(count + Math.floor(Math.random() * 900) + 100).padStart(3, '0')}`;
+          specCardNo = `${prefix}${String(count + Math.floor(Math.random() * 900) + 100).padStart(3, '0')}`;
         }
       } else {
         const existingCard = await tx.product.findFirst({ where: { specCardNo } });
@@ -90,7 +104,7 @@ export class ProductMasterService {
     });
   }
 
-  async findAll(query?: { customerId?: string; isActive?: string; search?: string; allRevisions?: string }) {
+  async findAll(query?: { customerId?: string; isActive?: string; search?: string; allRevisions?: string; category?: string }) {
     const where: any = {};
     if (query?.allRevisions !== 'true') {
       where.isCurrentRevision = true;
@@ -105,7 +119,7 @@ export class ProductMasterService {
       ];
     }
 
-    return this.prisma.product.findMany({
+    const products = await this.prisma.product.findMany({
       where,
       include: {
         customer: true,
@@ -120,6 +134,18 @@ export class ProductMasterService {
         createdBy: { select: { id: true, name: true } },
       },
       orderBy: { createdAt: 'desc' },
+    });
+
+    const filterCategory = normalizeCategory(query?.category);
+    if (!filterCategory) return products;
+
+    return products.filter((p) => {
+      const cat =
+        detectCategoryFromPartCode(p.specCardNo) ||
+        normalizeCategory(p.processFlow?.category) ||
+        detectCategoryFromFlowName(p.processFlow?.name) ||
+        'D';
+      return cat === filterCategory;
     });
   }
 
@@ -276,7 +302,8 @@ export class ProductMasterService {
 
   async getRevisions(idOrSpecCardNo: string) {
     let specCardNo = idOrSpecCardNo;
-    if (idOrSpecCardNo.includes('-') && idOrSpecCardNo.length > 30) {
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(idOrSpecCardNo);
+    if (isUuid) {
       const prod = await this.prisma.product.findUnique({ where: { id: idOrSpecCardNo } });
       if (!prod) throw new NotFoundException('Product not found');
       specCardNo = prod.specCardNo;

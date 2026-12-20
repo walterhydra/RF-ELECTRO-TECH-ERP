@@ -122,7 +122,7 @@ export class PortalService {
 
   async getDashboardMetrics(customerId: string) {
     const activeOrders = await this.prisma.customerPO.count({
-      where: { customerId, status: { notIn: [POStatus.COMPLETED, POStatus.CANCELLED] } }
+      where: { customerId, status: { notIn: [POStatus.COMPLETED, POStatus.CLOSED, POStatus.CANCELLED] } }
     });
     const totalOrders = await this.prisma.customerPO.count({
       where: { customerId }
@@ -181,7 +181,10 @@ export class PortalService {
       poNo: order.poNo,
       productName: order.product.name,
       currentStageLabel,
-      pendingQty: order.status === POStatus.OPEN ? pendingQty || order.orderQty : 0,
+      pendingQty:
+        order.status === POStatus.OPEN || order.status === POStatus.IN_PRODUCTION
+          ? pendingQty || order.orderQty
+          : 0,
       edd: order.expectedDeliveryDate,
       dispatchStatus: order.status
     };
@@ -218,10 +221,8 @@ export class PortalService {
       qtyReceived: log.qtyReceived,
       qtyProcessed: log.qtyProcessed,
       qtyForwarded: log.qtyForwarded,
-      qtyRejected: log.qtyRejected,
-      qtyHold: log.qtyHold,
       scannedAt: log.createdAt,
-      // Intentionally omitting 'remarks', 'rejectionReason', 'createdById', 'qcRemarks' for customer privacy
+      // Intentionally omitting 'qtyRejected', 'qtyHold', 'remarks', 'rejectionReason', 'createdById', 'qcRemarks' for customer privacy
     }));
 
     return {

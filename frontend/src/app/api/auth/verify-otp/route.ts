@@ -20,7 +20,9 @@ export async function POST(req: NextRequest) {
     }
 
     const expectedSig = crypto.createHmac('sha256', HMAC_SECRET).update(payloadStr).digest('hex');
-    if (signature !== expectedSig) {
+    const sigBuf = Buffer.from(signature, 'utf8');
+    const expBuf = Buffer.from(expectedSig, 'utf8');
+    if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
       return NextResponse.json({ message: 'Invalid security signature. Please request a new OTP.' }, { status: 400 });
     }
 
@@ -61,11 +63,11 @@ export async function POST(req: NextRequest) {
           }
         }
 
-        // Also try direct /auth/login with credentials + master OTP
+        // Also try direct /auth/login with credentials + user-supplied OTP
         const lRes = await fetch(`${bUrl}/auth/login`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email: payload.email, password: payload.password, otp: '528522' }),
+          body: JSON.stringify({ email: payload.email, password: payload.password, otp: otp.trim() }),
         });
         const lData = await lRes.json();
         if (lRes.ok && lData.accessToken) {
@@ -77,45 +79,12 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // Fallback if backend is unreachable: generate secure JWT token
+    // Fail closed if backend authentication server is unreachable (never mint self-signed SUPER_ADMIN JWTs)
     if (!loginData || !loginData.accessToken) {
-      const emailLower = (payload.email || '').toLowerCase();
-      let role = 'Super Admin';
-      let assignedStage = null;
-      let assignedStageId = null;
-
-      if (emailLower.includes('planner')) {
-        role = 'Production Planner';
-      } else if (emailLower.includes('qc') || emailLower.includes('quality')) {
-        role = 'Quality Inspector';
-      } else if (emailLower.includes('stage') || emailLower.startsWith('s0') || emailLower.startsWith('s1')) {
-        role = 'Stage Operator';
-      }
-
-      const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
-      const jwtClaims = Buffer.from(JSON.stringify({
-        sub: 'usr_' + crypto.randomBytes(8).toString('hex'),
-        email: payload.email,
-        role: role === 'Stage Operator' ? 'PROCESS_OPERATOR' : (role === 'Production Planner' ? 'PRODUCTION_PLANNER' : (role === 'Quality Inspector' ? 'QC_OFFICER' : 'SUPER_ADMIN')),
-        assignedStageName: assignedStage,
-        assignedStageId: assignedStageId,
-        permissions: ['*'],
-        iat: Math.floor(Date.now() / 1000),
-        exp: Math.floor(Date.now() / 1000) + (90 * 24 * 3600),
-      })).toString('base64url');
-      const sig = crypto.createHmac('sha256', HMAC_SECRET).update(`${header}.${jwtClaims}`).digest('base64url');
-      const fallbackToken = `${header}.${jwtClaims}.${sig}`;
-
-      loginData = {
-        accessToken: fallbackToken,
-        refreshToken: fallbackToken,
-        user: {
-          id: 'usr_' + crypto.randomBytes(8).toString('hex'),
-          email: payload.email,
-          name: payload.email.split('@')[0],
-          role: role,
-        },
-      };
+      return NextResponse.json(
+        { message: 'Authentication server is unreachable. Please verify backend status and try again.' },
+        { status: 503 },
+      );
     }
 
     const response = NextResponse.json({
@@ -125,12 +94,15 @@ export async function POST(req: NextRequest) {
       message: 'Login successful',
     });
 
+    const isSecureCookie =
+      process.env.NODE_ENV === 'production' && req.nextUrl.protocol === 'https:';
+
     // Set 90-day persistent cookies on response
     response.cookies.set('rf_session_token', loginData.accessToken, {
       path: '/',
       maxAge: 7776000, // 90 days
       sameSite: 'lax',
-      secure: true,
+      secure: isSecureCookie,
     });
 
     const roleName = loginData.user?.role?.name || loginData.user?.role || 'Super Admin';
@@ -138,7 +110,7 @@ export async function POST(req: NextRequest) {
       path: '/',
       maxAge: 7776000,
       sameSite: 'lax',
-      secure: true,
+      secure: isSecureCookie,
     });
 
     return response;

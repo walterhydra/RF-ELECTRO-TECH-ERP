@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException, ConflictException, BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { POStatus } from '@prisma/client';
+import { detectCategoryFromPartCode, normalizeCategory, resolveEffectiveJobCategory } from '../../common/utils/job-category.util';
 
 @Injectable()
 export class CustomerPosService {
@@ -50,9 +51,15 @@ export class CustomerPosService {
     }
 
     const poDate = new Date(dto.poDate);
+    if (isNaN(poDate.getTime())) {
+      throw new BadRequestException('Invalid poDate provided');
+    }
     const expectedDeliveryDate = dto.expectedDeliveryDate
       ? new Date(dto.expectedDeliveryDate)
       : new Date(poDate.getTime() + 14 * 24 * 60 * 60 * 1000); // default 14 days later
+    if (isNaN(expectedDeliveryDate.getTime())) {
+      throw new BadRequestException('Invalid expectedDeliveryDate provided');
+    }
 
     return this.prisma.customerPO.create({
       data: {
@@ -81,6 +88,7 @@ export class CustomerPosService {
     search?: string;
     dateFrom?: string;
     dateTo?: string;
+    category?: string;
   }) {
     const where: any = {};
 
@@ -111,16 +119,41 @@ export class CustomerPosService {
       ];
     }
 
-    return this.prisma.customerPO.findMany({
+    const results = await this.prisma.customerPO.findMany({
       where,
       include: {
         customer: true,
-        product: true,
+        product: {
+          include: {
+            processFlow: { select: { name: true, category: true } },
+          },
+        },
         jobCards: {
-          select: { id: true, jobCardNo: true, status: true, totalQty: true },
+          select: { id: true, jobCardNo: true, status: true, totalQty: true, category: true, rfePartCode: true },
         },
       },
       orderBy: { createdAt: 'desc' },
+    });
+
+    const filterCategory = normalizeCategory(query?.category);
+    if (!filterCategory) return results;
+
+    return results.filter((po) => {
+      if (po.jobCards && po.jobCards.length > 0) {
+        return po.jobCards.some(
+          (jc) =>
+            resolveEffectiveJobCategory({
+              category: jc.category,
+              rfePartCode: jc.rfePartCode,
+              product: po.product,
+              processFlowMaster: po.product?.processFlow,
+            }) === filterCategory,
+        );
+      }
+      const fromProduct =
+        detectCategoryFromPartCode(po.product?.specCardNo) ||
+        normalizeCategory(po.product?.processFlow?.category);
+      return fromProduct === filterCategory;
     });
   }
 

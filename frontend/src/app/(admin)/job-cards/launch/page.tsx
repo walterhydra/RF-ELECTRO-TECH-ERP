@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 
 import { getApiBaseUrl, fetchApi, compressImageFile } from '@/lib/utils';
+import { Portal } from '@/components/ui/Portal';
 import {
   CATEGORY_MISMATCH_ERROR,
   detectCategoryFromFlowName,
@@ -30,6 +31,7 @@ import {
   JOB_CATEGORY_META,
   JobCategory,
 } from '@/lib/job-category';
+import { getActiveCategoryOrNull } from '@/lib/active-module';
 
 export default function JobCardLaunchPage() {
   const router = useRouter();
@@ -38,6 +40,7 @@ export default function JobCardLaunchPage() {
   const [toast, setToast] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
   // Form Defaults
+  const [lockedCategory, setLockedCategory] = useState<JobCategory | null>(null);
   const [availableFlows, setAvailableFlows] = useState<any[]>([]);
   const [launchForm, setLaunchForm] = useState({
     category: 'D' as JobCategory,
@@ -55,14 +58,29 @@ export default function JobCardLaunchPage() {
   });
 
   useEffect(() => {
+    const activeCat = getActiveCategoryOrNull();
+    setLockedCategory(activeCat);
+    const defaultCat: JobCategory = activeCat || 'D';
     setLaunchForm((prev) => ({
       ...prev,
+      category: defaultCat,
+      jobFlowSelection: JOB_CATEGORY_META[defaultCat].defaultFlow,
       jobCardNo: `26-27-${Math.floor(1000 + Math.random() * 9000)}`,
     }));
     fetchApi('/process-stages/flows')
       .then((res) => (res.ok ? res.json() : []))
       .then((data) => {
-        if (Array.isArray(data)) setAvailableFlows(data);
+        if (Array.isArray(data)) {
+          setAvailableFlows(data);
+          if (activeCat) {
+            const catFlows = data.filter(
+              (f: any) => (f.category || detectCategoryFromFlowName(f.name) || 'D') === activeCat,
+            );
+            if (catFlows[0]?.name) {
+              setLaunchForm((prev) => ({ ...prev, jobFlowSelection: catFlows[0].name }));
+            }
+          }
+        }
       })
       .catch(() => {});
   }, []);
@@ -95,13 +113,25 @@ export default function JobCardLaunchPage() {
       return;
     }
 
+    const totalPcbQty = Number(launchForm.totalPcbQty);
+    const prodPnlAreaSqm = Number(launchForm.prodPnlAreaSqm);
+    const parsedTargetDate = launchForm.targetDate ? new Date(launchForm.targetDate) : null;
+    if (!Number.isFinite(totalPcbQty) || totalPcbQty <= 0) {
+      showToastMsg('Please enter a valid Total PCB Qty greater than 0.', 'error');
+      return;
+    }
+    if (!Number.isFinite(prodPnlAreaSqm) || prodPnlAreaSqm <= 0) {
+      showToastMsg('Please enter a valid Production Panel Area (Sqm) greater than 0.', 'error');
+      return;
+    }
+    if (!parsedTargetDate || isNaN(parsedTargetDate.getTime())) {
+      showToastMsg('Please select a valid Target Date.', 'error');
+      return;
+    }
+
     setIsLoading(true);
 
     try {
-      // Post to NestJS backend if available
-      const totalPcbQty = Number(launchForm.totalPcbQty) || 160;
-      const prodPnlAreaSqm = Number(launchForm.prodPnlAreaSqm) || 45;
-
       const payload = {
         category: selectedCat,
         expectedCategory: selectedCat,
@@ -109,7 +139,10 @@ export default function JobCardLaunchPage() {
         customerPartNo: launchForm.customerPartNo,
         rfePartCode: launchForm.rfePartCode,
         customerCode: launchForm.customerCode,
-        targetDate: new Date(launchForm.targetDate).toISOString(),
+        launchedAt: launchForm.launchedAt && !isNaN(new Date(launchForm.launchedAt).getTime())
+          ? new Date(launchForm.launchedAt).toISOString()
+          : new Date().toISOString(),
+        targetDate: parsedTargetDate.toISOString(),
         priority: launchForm.priority,
         prodPnlQty: Math.ceil(totalPcbQty / 4),
         custPnlQty: totalPcbQty,
@@ -324,16 +357,20 @@ export default function JobCardLaunchPage() {
 
               {/* Grid 0: Job Card Category Workflow Selector */}
               <div className="bg-slate-900/70 border border-slate-700 p-4 rounded-2xl">
-                <label className="block font-bold text-amber-300 mb-2">Job Card Category (Strict Workflow Isolation) *</label>
+                <label className="block font-bold text-amber-300 mb-2">
+                  Job Card Category (Strict Workflow Isolation){lockedCategory ? ` — LOCKED TO ${lockedCategory}-JOB` : ' *'}
+                </label>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                  {(['D', 'S', 'M'] as JobCategory[]).map((cat) => {
+                  {(lockedCategory ? [lockedCategory] : (['D', 'S', 'M'] as JobCategory[])).map((cat) => {
                     const meta = JOB_CATEGORY_META[cat];
                     const isActive = launchForm.category === cat;
                     return (
                       <button
                         key={cat}
                         type="button"
+                        disabled={Boolean(lockedCategory)}
                         onClick={() => {
+                          if (lockedCategory) return;
                           const catFlows = availableFlows.filter(
                             (f) => (f.category || detectCategoryFromFlowName(f.name) || 'D') === cat,
                           );
@@ -575,12 +612,35 @@ export default function JobCardLaunchPage() {
         </div>
       )}
 
-      {/* Toast Notification */}
+      {/* Toast Notification — Rendered in Portal at z-[100000] so it always appears ABOVE modals */}
       {toast && (
-        <div className="fixed bottom-6 right-6 z-50 bg-slate-950 text-amber-400 border border-amber-500/40 px-5 py-3 rounded-2xl shadow-2xl text-xs font-black flex items-center gap-2">
-          <CheckCircle2 className="w-5 h-5 text-amber-400" />
-          <span>{toast.message}</span>
-        </div>
+        <Portal>
+          <div className="fixed top-5 left-1/2 -translate-x-1/2 z-[100000] max-w-[92vw] w-fit pointer-events-auto animate-in fade-in slide-in-from-top-4 duration-200">
+            <div
+              role={toast.type === 'error' ? 'alert' : 'status'}
+              className={`bg-slate-950 border px-5 py-3 rounded-2xl shadow-2xl text-xs sm:text-sm font-extrabold flex items-center gap-3 ${
+                toast.type === 'error'
+                  ? 'text-rose-400 border-rose-500/70 shadow-rose-950/40'
+                  : 'text-emerald-400 border-emerald-500/60 shadow-emerald-950/30'
+              }`}
+            >
+              {toast.type === 'error' ? (
+                <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+              ) : (
+                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+              )}
+              <span className="text-slate-100 leading-snug">{toast.message}</span>
+              <button
+                type="button"
+                aria-label="Close notification"
+                onClick={() => setToast(null)}
+                className="text-slate-400 hover:text-white text-xs ml-2 font-bold p-1 rounded hover:bg-slate-800 cursor-pointer shrink-0"
+              >
+                ✕
+              </button>
+            </div>
+          </div>
+        </Portal>
       )}
 
     </div>

@@ -27,6 +27,7 @@ import {
   YAxis,
 } from 'recharts';
 import { fetchApi } from '@/lib/utils';
+import { getActiveCategoryOrNull } from '@/lib/active-module';
 
 type ActiveSection = 'DAILY' | 'MONTHLY' | 'TIME';
 
@@ -62,6 +63,23 @@ function formatIstStamp(iso?: string): string {
   });
 }
 
+function csvCell(val: unknown): string {
+  const s = String(val ?? '');
+  return `"${s.replace(/"/g, '""')}"`;
+}
+
+function downloadCsvFile(filename: string, lines: string[]) {
+  const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
+
 export default function DepartmentProductionTimeAnalysisPage() {
   const todayDefault = useMemo(() => getTodayIstDate(), []);
   const [selectedDate, setSelectedDate] = useState<string>(todayDefault);
@@ -69,13 +87,27 @@ export default function DepartmentProductionTimeAnalysisPage() {
   const [selectedDepartment, setSelectedDepartment] = useState<string>('ALL');
   const [selectedParentDept, setSelectedParentDept] = useState<string>('ALL');
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
+  const [lockedCategory, setLockedCategory] = useState<'D' | 'S' | 'M' | null>(null);
+
+  useEffect(() => {
+    const syncLock = () => {
+      const cat = getActiveCategoryOrNull();
+      setLockedCategory(cat);
+      if (cat) setSelectedCategory(cat);
+    };
+    syncLock();
+    window.addEventListener('erp-module-changed', syncLock);
+    return () => window.removeEventListener('erp-module-changed', syncLock);
+  }, []);
   const [activeTab, setActiveTab] = useState<ActiveSection>('DAILY');
   const [jobLogSearch, setJobLogSearch] = useState<string>('');
   const [loading, setLoading] = useState<boolean>(true);
+  const [error, setError] = useState<string | null>(null);
   const [report, setReport] = useState<any>(null);
 
   const loadReport = useCallback(async () => {
     setLoading(true);
+    setError(null);
     try {
       const params = new URLSearchParams();
       if (selectedDate) params.set('date', selectedDate);
@@ -88,10 +120,17 @@ export default function DepartmentProductionTimeAnalysisPage() {
       if (res.ok) {
         setReport(await res.json());
       } else {
+        const errBody = await res.json().catch(() => null);
+        const msg =
+          res.status === 401
+            ? 'Session expired or unauthorized (401). Please sign in again to view this report.'
+            : errBody?.message || `Failed to load report (HTTP ${res.status}).`;
+        setError(Array.isArray(msg) ? msg.join(', ') : String(msg));
         setReport(null);
       }
-    } catch (err) {
+    } catch (err: any) {
       console.error('Failed to load department production & time analysis:', err);
+      setError(err?.message || 'Unable to reach backend server. Please check connection and retry.');
       setReport(null);
     } finally {
       setLoading(false);
@@ -112,6 +151,15 @@ export default function DepartmentProductionTimeAnalysisPage() {
   const filterParentDepts: string[] = Array.isArray(report?.filterOptions?.parentDepartments)
     ? report.filterOptions.parentDepartments
     : [];
+
+  // Reset selected stage filter if it no longer exists under the newly selected Flow / Group
+  useEffect(() => {
+    if (selectedDepartment === 'ALL' || filterDepts.length === 0) return;
+    const stillExists = filterDepts.some((d) => d.stageId === selectedDepartment);
+    if (!stillExists) {
+      setSelectedDepartment('ALL');
+    }
+  }, [filterDepts, selectedDepartment]);
 
   const filteredJobTimeLogs = useMemo(() => {
     if (!jobLogSearch.trim()) return jobCardTimeLogs;
@@ -173,10 +221,10 @@ export default function DepartmentProductionTimeAnalysisPage() {
     if (activeTab === 'DAILY') {
       filename = `daily_department_production_${selectedDate}.csv`;
       lines = [
-        'Department,Parent Group,Today Sqm,Yesterday Sqm,Selected Date Sqm,Today PCBs,Yesterday PCBs,Selected Date PCBs',
+        'Department,Parent Group,Today Sqm,Yesterday Sqm,Selected Date Sqm,Variance Today vs Yest Sqm,Today PCBs,Yesterday PCBs,Selected Date PCBs',
         ...dailyDepartments.map(
           (d) =>
-            `"${d.departmentName}","${d.parentDepartment}",${d.todaySqm},${d.yesterdaySqm},${d.selectedDateSqm},${d.todayPcb},${d.yesterdayPcb},${d.selectedDatePcb}`,
+            `${csvCell(d.stageName || d.departmentName)},${csvCell(d.parentDepartment)},${d.todaySqm},${d.yesterdaySqm},${d.selectedDateSqm},${d.varianceVsYesterdaySqm ?? 0},${d.todayPcb},${d.yesterdayPcb},${d.selectedDatePcb}`,
         ),
       ];
     } else if (activeTab === 'MONTHLY') {
@@ -185,7 +233,7 @@ export default function DepartmentProductionTimeAnalysisPage() {
         'Department,Parent Group,Monthly Total Sqm,Avg Daily Sqm,Active Days Avg Sqm,Active Days,Monthly Total PCBs,Lots Processed',
         ...monthlyDepartments.map(
           (d) =>
-            `"${d.departmentName}","${d.parentDepartment}",${d.monthlyTotalSqm},${d.avgDailySqm},${d.avgActiveDaySqm},${d.activeDaysCount},${d.monthlyTotalPcb},${d.monthlyLots}`,
+            `${csvCell(d.stageName || d.departmentName)},${csvCell(d.parentDepartment)},${d.monthlyTotalSqm},${d.avgDailySqm},${d.avgActiveDaySqm},${d.activeDaysCount},${d.monthlyTotalPcb},${d.monthlyLots}`,
         ),
       ];
     } else {
@@ -194,20 +242,60 @@ export default function DepartmentProductionTimeAnalysisPage() {
         'Department,Parent Group,Jobs Processed,Min Time (Mins),Avg Time (Mins),Max Time (Mins),Min Formatted,Avg Formatted,Max Formatted',
         ...monthlyDepartments.map(
           (d) =>
-            `"${d.departmentName}","${d.parentDepartment}",${d.jobsProcessedCount},${d.minMinutes},${d.avgMinutes},${d.maxMinutes},"${formatDuration(d.minMinutes)}","${formatDuration(d.avgMinutes)}","${formatDuration(d.maxMinutes)}"`,
+            `${csvCell(d.stageName || d.departmentName)},${csvCell(d.parentDepartment)},${d.jobsProcessedCount},${d.minMinutes},${d.avgMinutes},${d.maxMinutes},${csvCell(formatDuration(d.minMinutes))},${csvCell(formatDuration(d.avgMinutes))},${csvCell(formatDuration(d.maxMinutes))}`,
         ),
       ];
     }
 
-    const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = filename;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
+    downloadCsvFile(filename, lines);
+  };
+
+  const exportMatrixCsv = () => {
+    if (!report || monthlyDateWise.length === 0) return;
+    const header = [
+      'Date',
+      'Unique Job Sqm',
+      'Peak Stage Sqm',
+      'All-Stage Sum Sqm',
+      ...activeMatrixDepartments.map((d) => csvCell(d.stageName || d.departmentName)),
+    ].join(',');
+    const rows = monthlyDateWise.map((dayRow) => {
+      const cells = activeMatrixDepartments.map((d) =>
+        Number(dayRow.departmentsByStageId?.[d.stageId] ?? dayRow.departments?.[d.departmentName] ?? 0).toFixed(2),
+      );
+      return [
+        csvCell(dayRow.date),
+        Number(dayRow.uniqueJobSqm ?? 0).toFixed(2),
+        Number(dayRow.peakStageSqm ?? 0).toFixed(2),
+        Number(dayRow.totalSqm ?? 0).toFixed(2),
+        ...cells,
+      ].join(',');
+    });
+    downloadCsvFile(`monthly_matrix_${selectedMonth}.csv`, [header, ...rows]);
+  };
+
+  const exportTimeLogsCsv = () => {
+    if (!report || filteredJobTimeLogs.length === 0) return;
+    const lines = [
+      'Job Card No,Sub Job Card No,Flow,Stage,Parent Group,IN Time (IST),OUT Time (IST),Duration (Mins),Duration Formatted,PCBs,Sqm,IN Estimated',
+      ...filteredJobTimeLogs.map((log) =>
+        [
+          csvCell(log.jobCardNo),
+          csvCell(log.subJobCardNo),
+          csvCell(log.category),
+          csvCell(log.stageName),
+          csvCell(log.parentDepartment),
+          csvCell(formatIstStamp(log.inTime)),
+          csvCell(formatIstStamp(log.outTime)),
+          Number(log.durationMinutes || 0).toFixed(2),
+          csvCell(formatDuration(log.durationMinutes)),
+          Number(log.qtyPcb || 0),
+          Number(log.areaSqm || 0).toFixed(2),
+          log.isEstimatedInTime ? 'YES' : 'NO',
+        ].join(','),
+      ),
+    ];
+    downloadCsvFile(`job_card_in_out_logs_${selectedMonth}.csv`, lines);
   };
 
   return (
@@ -270,7 +358,13 @@ export default function DepartmentProductionTimeAnalysisPage() {
             <input
               type="date"
               value={selectedDate}
-              onChange={(e) => setSelectedDate(e.target.value || todayDefault)}
+              onChange={(e) => {
+                const nextDate = e.target.value || todayDefault;
+                setSelectedDate(nextDate);
+                if (nextDate && /^\d{4}-\d{2}-\d{2}$/.test(nextDate)) {
+                  setSelectedMonth(nextDate.slice(0, 7));
+                }
+              }}
               className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-mono font-bold text-slate-900 focus:outline-none focus:border-blue-500"
             />
           </div>
@@ -329,63 +423,96 @@ export default function DepartmentProductionTimeAnalysisPage() {
             </label>
             <select
               value={selectedCategory}
+              disabled={Boolean(lockedCategory)}
               onChange={(e) => setSelectedCategory(e.target.value)}
-              className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold text-slate-900 focus:outline-none focus:border-blue-500 cursor-pointer"
+              className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold text-slate-900 focus:outline-none focus:border-blue-500 cursor-pointer disabled:opacity-75 disabled:cursor-not-allowed"
             >
-              <option value="ALL">All Flows (D / S / M)</option>
-              <option value="D">D Number (Double Sided)</option>
-              <option value="S">S Number (Single Sided)</option>
-              <option value="M">M Number (Multilayer)</option>
+              {lockedCategory ? (
+                <option value={lockedCategory}>
+                  {lockedCategory === 'D' ? 'D Number (Double Sided)' : lockedCategory === 'S' ? 'S Number (Single Sided)' : 'M Number (Multilayer)'}
+                </option>
+              ) : (
+                <>
+                  <option value="ALL">All Flows (D / S / M)</option>
+                  <option value="D">D Number (Double Sided)</option>
+                  <option value="S">S Number (Single Sided)</option>
+                  <option value="M">M Number (Multilayer)</option>
+                </>
+              )}
             </select>
           </div>
         </div>
       </div>
 
+      {/* Error Banner */}
+      {error && (
+        <div className="bg-rose-50 border border-rose-200 text-rose-800 rounded-2xl p-4 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="text-xs font-bold">
+            Unable to load report data: <span className="font-normal">{error}</span>
+          </div>
+          <button
+            type="button"
+            onClick={loadReport}
+            className="px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-bold cursor-pointer shrink-0"
+          >
+            Retry
+          </button>
+        </div>
+      )}
+
       {/* Top KPI Summary Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
         <div className="bg-white border border-slate-200 p-4 rounded-2xl shadow-sm">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold text-slate-500 uppercase">Today Production</span>
+            <span className="text-[11px] font-bold text-slate-500 uppercase">Today Peak Stage</span>
             <TrendingUp className="w-4 h-4 text-emerald-600" />
           </div>
           <div className="text-2xl font-black text-slate-900 font-mono mt-1">
-            {(summary.todayTotalSqm || 0).toLocaleString()} <span className="text-xs font-bold text-slate-500">Sqm</span>
+            {(summary.todayPeakStageSqm ?? summary.todayTotalSqm ?? 0).toLocaleString()} <span className="text-xs font-bold text-slate-500">Sqm</span>
           </div>
-          <div className="text-[11px] text-slate-500 mt-1 font-mono">{filtersApplied.todayKey || todayDefault}</div>
+          <div className="text-[11px] text-slate-500 mt-1 font-mono">
+            {filtersApplied.todayKey || todayDefault} · All-Stage: {(summary.todayTotalSqm || 0).toLocaleString()}
+          </div>
         </div>
 
         <div className="bg-white border border-slate-200 p-4 rounded-2xl shadow-sm">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold text-slate-500 uppercase">Yesterday Production</span>
+            <span className="text-[11px] font-bold text-slate-500 uppercase">Yesterday Peak Stage</span>
             <Calendar className="w-4 h-4 text-blue-600" />
           </div>
           <div className="text-2xl font-black text-slate-900 font-mono mt-1">
-            {(summary.yesterdayTotalSqm || 0).toLocaleString()} <span className="text-xs font-bold text-slate-500">Sqm</span>
+            {(summary.yesterdayPeakStageSqm ?? summary.yesterdayTotalSqm ?? 0).toLocaleString()} <span className="text-xs font-bold text-slate-500">Sqm</span>
           </div>
-          <div className="text-[11px] text-slate-500 mt-1 font-mono">{filtersApplied.yesterdayKey || 'Yesterday'}</div>
+          <div className="text-[11px] text-slate-500 mt-1 font-mono">
+            {filtersApplied.yesterdayKey || 'Yesterday'} · All-Stage: {(summary.yesterdayTotalSqm || 0).toLocaleString()}
+          </div>
         </div>
 
         <div className="bg-white border border-amber-200 p-4 rounded-2xl shadow-sm">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold text-amber-800 uppercase">Selected Date Sqm</span>
+            <span className="text-[11px] font-bold text-amber-800 uppercase">Selected Date Peak</span>
             <Zap className="w-4 h-4 text-amber-600" />
           </div>
           <div className="text-2xl font-black text-amber-950 font-mono mt-1">
-            {(summary.selectedDateTotalSqm || 0).toLocaleString()} <span className="text-xs font-bold text-amber-700">Sqm</span>
+            {(summary.selectedDatePeakStageSqm ?? summary.selectedDateTotalSqm ?? 0).toLocaleString()} <span className="text-xs font-bold text-amber-700">Sqm</span>
           </div>
-          <div className="text-[11px] text-amber-700 mt-1 font-mono">{filtersApplied.selectedDateKey || selectedDate}</div>
+          <div className="text-[11px] text-amber-700 mt-1 font-mono">
+            {filtersApplied.selectedDateKey || selectedDate} · All-Stage: {(summary.selectedDateTotalSqm || 0).toLocaleString()}
+          </div>
         </div>
 
         <div className="bg-white border border-emerald-200 p-4 rounded-2xl shadow-sm">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold text-emerald-800 uppercase">Monthly Total &amp; Avg</span>
+            <span className="text-[11px] font-bold text-emerald-800 uppercase">Monthly Unique Sqm</span>
             <BarChart3 className="w-4 h-4 text-emerald-600" />
           </div>
           <div className="text-2xl font-black text-emerald-950 font-mono mt-1">
-            {(summary.monthlyTotalSqm || 0).toLocaleString()} <span className="text-xs font-bold text-emerald-700">Sqm</span>
+            {(summary.monthlyUniqueJobSqm ?? summary.monthlyTotalSqm ?? 0).toLocaleString()} <span className="text-xs font-bold text-emerald-700">Sqm</span>
           </div>
           <div className="text-[11px] text-emerald-700 mt-1 font-bold font-mono">
-            Avg: {summary.monthlyAvgDailySqm || 0} Sqm/day
+            {filtersApplied.isFutureMonth
+              ? 'Future month'
+              : `Avg: ${summary.monthlyUniqueAvgDailySqm ?? summary.monthlyAvgDailySqm ?? 0}/d · Pass: ${(summary.monthlyTotalSqm || 0).toLocaleString()}`}
           </div>
         </div>
 
@@ -585,7 +712,9 @@ export default function DepartmentProductionTimeAnalysisPage() {
                 Monthly Department Total &amp; Average Daily Production ({selectedMonth})
               </h3>
               <span className="text-xs font-mono text-slate-500">
-                Elapsed Days in Month: {filtersApplied.elapsedDaysInMonth || 1}
+                {filtersApplied.isFutureMonth
+                  ? 'Future Month (No Elapsed Days)'
+                  : `Elapsed Days in Month: ${filtersApplied.elapsedDaysInMonth ?? 0}`}
               </span>
             </div>
             <div className="overflow-x-auto">
@@ -634,23 +763,36 @@ export default function DepartmentProductionTimeAnalysisPage() {
 
           {/* Date-Wise & Department-Wise Production Matrix */}
           <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-sm">
-            <div className="p-4 border-b border-slate-200">
-              <h3 className="text-sm font-black text-slate-900">
-                Date-Wise × Department-Wise Monthly Production Matrix (Sqm)
-              </h3>
-              <p className="text-xs text-slate-500">
-                Every date of {selectedMonth} with department-wise output in Sqm
-              </p>
+            <div className="p-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-black text-slate-900">
+                  Date-Wise × Department-Wise Monthly Production Matrix (Sqm)
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Every date of {selectedMonth} with department-wise output in Sqm
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={exportMatrixCsv}
+                disabled={monthlyDateWise.length === 0}
+                className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-lg text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Export Matrix CSV</span>
+              </button>
             </div>
             <div className="overflow-x-auto max-h-[520px]">
               <table className="w-full text-left border-collapse text-xs">
                 <thead className="sticky top-0 z-10 bg-slate-900 text-white font-mono text-[10px] uppercase">
                   <tr>
                     <th className="py-3 px-3 whitespace-nowrap sticky left-0 bg-slate-900 z-20">Date</th>
-                    <th className="py-3 px-3 text-right whitespace-nowrap">Day Total (Sqm)</th>
+                    <th className="py-3 px-3 text-right whitespace-nowrap">Unique Job (Sqm)</th>
+                    <th className="py-3 px-3 text-right whitespace-nowrap">Peak Stage (Sqm)</th>
+                    <th className="py-3 px-3 text-right whitespace-nowrap">All-Stage Sum</th>
                     {activeMatrixDepartments.map((d) => (
                       <th key={d.stageId} className="py-3 px-3 text-right whitespace-nowrap">
-                        {d.departmentName}
+                        {d.stageName || d.departmentName}
                       </th>
                     ))}
                   </tr>
@@ -665,10 +807,20 @@ export default function DepartmentProductionTimeAnalysisPage() {
                         {dayRow.date}
                       </td>
                       <td className="py-2.5 px-3 text-right font-black text-emerald-700 whitespace-nowrap">
+                        {Number(dayRow.uniqueJobSqm ?? 0).toFixed(2)}
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-bold text-blue-700 whitespace-nowrap">
+                        {Number(dayRow.peakStageSqm ?? 0).toFixed(2)}
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-semibold text-slate-600 whitespace-nowrap">
                         {Number(dayRow.totalSqm || 0).toFixed(2)}
                       </td>
                       {activeMatrixDepartments.map((d) => {
-                        const val = Number(dayRow.departments?.[d.departmentName] || 0);
+                        const val = Number(
+                          dayRow.departmentsByStageId?.[d.stageId] ??
+                            dayRow.departments?.[d.departmentName] ??
+                            0,
+                        );
                         return (
                           <td key={d.stageId} className="py-2.5 px-3 text-right whitespace-nowrap">
                             {val > 0 ? (
@@ -808,17 +960,31 @@ export default function DepartmentProductionTimeAnalysisPage() {
                 </h3>
                 <p className="text-xs text-slate-500">
                   Exact IN and OUT timestamps derived automatically from ERP StageMovementLog
+                  {report?.timeLogsTruncated
+                    ? ` (showing latest ${jobCardTimeLogs.length} of ${report.totalTimeLogsCount} records)`
+                    : ` (${filteredJobTimeLogs.length} records)`}
                 </p>
               </div>
-              <div className="relative w-full sm:w-72">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  value={jobLogSearch}
-                  onChange={(e) => setJobLogSearch(e.target.value)}
-                  placeholder="Search Job Card No or Department..."
-                  className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-900 focus:outline-none focus:border-indigo-500"
-                />
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto">
+                <div className="relative w-full sm:w-64">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={jobLogSearch}
+                    onChange={(e) => setJobLogSearch(e.target.value)}
+                    placeholder="Search Job Card No or Department..."
+                    className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-900 focus:outline-none focus:border-indigo-500"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={exportTimeLogsCsv}
+                  disabled={filteredJobTimeLogs.length === 0}
+                  className="px-3 py-2 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Export Logs CSV</span>
+                </button>
               </div>
             </div>
             <div className="overflow-x-auto max-h-[460px]">
@@ -851,7 +1017,17 @@ export default function DepartmentProductionTimeAnalysisPage() {
                           </span>
                         </td>
                         <td className="py-2.5 px-4 font-semibold text-slate-800">{log.stageName}</td>
-                        <td className="py-2.5 px-4 font-mono text-slate-600">{formatIstStamp(log.inTime)}</td>
+                        <td className="py-2.5 px-4 font-mono text-slate-600">
+                          {formatIstStamp(log.inTime)}
+                          {log.isEstimatedInTime && (
+                            <span
+                              className="ml-1 px-1 py-0.5 rounded bg-amber-100 text-amber-800 text-[9px] font-bold"
+                              title="No INITIAL_LAUNCH log found; estimated from job/sub-card creation timestamp"
+                            >
+                              est
+                            </span>
+                          )}
+                        </td>
                         <td className="py-2.5 px-4 font-mono text-slate-600">{formatIstStamp(log.outTime)}</td>
                         <td className="py-2.5 px-4 text-right font-mono font-black text-indigo-700">
                           {formatDuration(log.durationMinutes)}

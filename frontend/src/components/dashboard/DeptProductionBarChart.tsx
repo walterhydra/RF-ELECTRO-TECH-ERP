@@ -24,7 +24,7 @@ export const DeptProductionBarChart: React.FC<DeptProductionBarChartProps> = ({ 
   const CustomTooltip = ({ active, payload }: any) => {
     if (active && payload && payload.length) {
       const item = payload[0].payload as DeptBarChartItem;
-      const percent = Math.round((item.sqm / item.target) * 100);
+      const percent = item.target > 0 ? Math.round((item.sqm / item.target) * 100) : 0;
       return (
         <div className="bg-white border border-slate-200 p-2.5 rounded-lg shadow-xl text-slate-800">
           <div className="flex items-center gap-2 font-bold text-slate-900 text-xs">

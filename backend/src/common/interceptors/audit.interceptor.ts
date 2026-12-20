@@ -9,35 +9,49 @@ export class AuditInterceptor implements NestInterceptor {
 
   constructor(private readonly prisma: PrismaService) {}
 
+  private redactSensitive(value: any): any {
+    if (value === null || value === undefined || typeof value !== 'object') return value;
+    if (Array.isArray(value)) return value.map((item) => this.redactSensitive(item));
+    const sensitiveKeys = new Set([
+      'accessToken',
+      'refreshToken',
+      'tempToken',
+      'password',
+      'passwordHash',
+      'otp',
+      'secret',
+      'token',
+    ]);
+    const out: Record<string, any> = {};
+    for (const [k, v] of Object.entries(value)) {
+      out[k] = sensitiveKeys.has(k) ? '[REDACTED]' : this.redactSensitive(v);
+    }
+    return out;
+  }
+
   intercept(context: ExecutionContext, next: CallHandler): Observable<any> {
     const request = context.switchToHttp().getRequest();
     const { method, url, ip, headers, user, body } = request;
     const userAgent = headers['user-agent'] || '';
+    const cleanPath = String(url || '').split('?')[0];
+    const entitySegment = cleanPath.split('/')[3] || 'GENERAL';
 
-    let effectiveUserId = user?.id || user?.sub || request.user?.id || request.user?.sub || body?.userId;
-    if (!effectiveUserId && headers?.authorization && typeof headers.authorization === 'string' && headers.authorization.startsWith('Bearer ')) {
-      try {
-        const token = headers.authorization.split(' ')[1];
-        if (token && token.includes('.')) {
-          const payload = JSON.parse(Buffer.from(token.split('.')[1], 'base64').toString('utf8'));
-          effectiveUserId = payload?.sub || payload?.id || null;
-        }
-      } catch (_) {}
-    }
+    const effectiveUserId = user?.id || user?.sub || request.user?.id || request.user?.sub || null;
 
     return next.handle().pipe(
       tap({
         next: async (data) => {
-          // Log mutating HTTP methods per 11_CODING_RULES.md
+          // Log mutating HTTP methods per 11_CODING_RULES.md (with sensitive fields redacted)
           if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
             try {
+              const sanitized = data ? this.redactSensitive(data) : null;
               await this.prisma.auditLog.create({
                 data: {
-                  userId: effectiveUserId || null,
-                  action: `${method}_${url.split('/')[3]?.toUpperCase() || 'UNKNOWN'}`,
-                  entityType: url.split('/')[3] || 'GENERAL',
+                  userId: effectiveUserId,
+                  action: `${method}_${entitySegment.toUpperCase()}`,
+                  entityType: entitySegment,
                   entityId: body?.id || data?.id || null,
-                  newValuesJson: data ? JSON.stringify(data) : null,
+                  newValuesJson: sanitized ? JSON.stringify(sanitized) : null,
                   ipAddress: ip,
                   userAgent: userAgent,
                 },

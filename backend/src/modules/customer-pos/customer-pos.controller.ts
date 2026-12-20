@@ -6,6 +6,7 @@ import { RbacGuard } from '../../common/guards/rbac.guard';
 import { RequirePermissions } from '../../common/decorators/require-permissions.decorator';
 import { POStatus } from '@prisma/client';
 import { JobCardsService } from '../job-cards/job-cards.service';
+import { assertCategoryMatches, detectCategoryFromPartCode, resolveRequestCategory } from '../../common/utils/job-category.util';
 
 @ApiTags('Customer Purchase Orders')
 @Controller('customer-pos')
@@ -27,14 +28,34 @@ export class CustomerPosController {
 
   @Get()
   @ApiOperation({ summary: 'List all Customer POs with filters' })
-  async findAll(@Query() query: any) {
-    return this.customerPosService.findAll(query);
+  async findAll(@Query() query: any, @Req() req: any) {
+    const reqCategory = resolveRequestCategory(query?.category, req);
+    return this.customerPosService.findAll(
+      reqCategory ? { ...query, category: reqCategory } : query,
+    );
   }
 
   @Get(':id')
   @ApiOperation({ summary: 'Get single Customer PO details by ID' })
-  async findOne(@Param('id') id: string) {
-    return this.customerPosService.findOne(id);
+  async findOne(@Param('id') id: string, @Query('category') category?: string, @Req() req?: any) {
+    const po = await this.customerPosService.findOne(id);
+    const reqCategory = resolveRequestCategory(category, req);
+    if (reqCategory && po) {
+      const jc = po.jobCards?.[0];
+      if (jc) {
+        assertCategoryMatches(reqCategory, {
+          category: (jc as any).category,
+          rfePartCode: (jc as any).rfePartCode,
+          product: po.product,
+        });
+      } else {
+        const prodCat = detectCategoryFromPartCode(po.product?.specCardNo);
+        if (prodCat) {
+          assertCategoryMatches(reqCategory, { category: prodCat, rfePartCode: po.product?.specCardNo });
+        }
+      }
+    }
+    return po;
   }
 
   @Patch(':id')
@@ -57,6 +78,7 @@ export class CustomerPosController {
   @ApiResponse({ status: 201, description: 'Job Card generated successfully' })
   async generateJobCard(@Param('id') id: string, @Req() req: any) {
     const createdById = req.user?.sub || req.user?.id || req.user?.userId;
-    return this.jobCardsService.generateFromPo(id, createdById);
+    const reqCategory = resolveRequestCategory(req?.body?.expectedCategory || req?.body?.category, req);
+    return this.jobCardsService.generateFromPo(id, createdById, reqCategory || undefined);
   }
 }

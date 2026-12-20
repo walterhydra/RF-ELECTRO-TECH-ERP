@@ -66,7 +66,7 @@ const FALLBACK_PORTAL_ORDERS: PortalOrder[] = [
 ];
 
 export default function PortalOrdersPage() {
-  const [orders, setOrders] = useState<PortalOrder[]>(FALLBACK_PORTAL_ORDERS);
+  const [orders, setOrders] = useState<PortalOrder[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -74,22 +74,25 @@ export default function PortalOrdersPage() {
     setIsLoading(true);
     setError('');
     try {
-      const token = localStorage.getItem('portal_token');
-      const headers: any = {};
-      if (token) {
-        headers['Authorization'] = `Bearer ${token}`;
+      const token = localStorage.getItem('portal_token') || localStorage.getItem('token');
+      if (!token) {
+        setOrders([]);
+        setError('Please sign in to view your orders.');
+        return;
       }
 
-      const res = await fetch(`${getApiBaseUrl()}/portal/orders`, { headers });
+      const res = await fetch(`${getApiBaseUrl()}/portal/orders`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
       if (!res.ok) {
-        throw new Error('Could not connect to backend API');
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData?.message || 'Could not load orders from server.');
       }
       const data = await res.json();
-      if (data.orders && Array.isArray(data.orders) && data.orders.length > 0) {
-        setOrders(data.orders);
-      }
-    } catch (e) {
-      // Keep fallback data if offline or unauthorized
+      setOrders(Array.isArray(data.orders) ? data.orders : Array.isArray(data) ? data : []);
+    } catch (e: any) {
+      setError(e?.message || 'Failed to load orders.');
+      setOrders([]);
     } finally {
       setIsLoading(false);
     }

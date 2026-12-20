@@ -1,6 +1,7 @@
 
 import { type ClassValue, clsx } from "clsx";
 import { twMerge } from "tailwind-merge";
+import { getActiveCategoryOrNull } from "./active-module";
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -79,6 +80,10 @@ export async function fetchApi(urlOrPath: string, options: RequestInit = {}): Pr
     if (token && !headers.has('Authorization')) {
       headers.set('Authorization', `Bearer ${token}`);
     }
+    const activeCat = getActiveCategoryOrNull();
+    if (activeCat && !headers.has('X-Active-Category')) {
+      headers.set('X-Active-Category', activeCat);
+    }
   }
 
   return fetch(fullUrl, { credentials: 'include', ...options, headers });
@@ -98,6 +103,10 @@ export function getAuthHeaders(): Record<string, string> {
     }
     if (token) {
       headers['Authorization'] = `Bearer ${token}`;
+    }
+    const activeCat = getActiveCategoryOrNull();
+    if (activeCat) {
+      headers['X-Active-Category'] = activeCat;
     }
   }
   return headers;

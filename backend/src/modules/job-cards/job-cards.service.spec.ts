@@ -107,6 +107,7 @@ describe('JobCardsService', () => {
     };
 
     it('should split successfully when sum of quantities equals totalQty', async () => {
+      mockPrismaService.jobCard.findFirst.mockResolvedValue(mockJc);
       mockPrismaService.jobCard.findUnique.mockResolvedValue(mockJc);
       mockPrismaService.subJobCard.deleteMany.mockResolvedValue({ count: 0 });
       mockPrismaService.subJobCard.create
@@ -120,6 +121,7 @@ describe('JobCardsService', () => {
     });
 
     it('should throw BadRequestException when sum of quantities does not equal totalQty', async () => {
+      mockPrismaService.jobCard.findFirst.mockResolvedValue(mockJc);
       mockPrismaService.jobCard.findUnique.mockResolvedValue(mockJc);
       const splits = [{ qty: 400 }, { qty: 500 }]; // Sum = 900 !== 1000
 

@@ -4,6 +4,7 @@ import { ProcessStagesService } from './process-stages.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RbacGuard } from '../../common/guards/rbac.guard';
 import { RequirePermissions } from '../../common/decorators/require-permissions.decorator';
+import { resolveRequestCategory } from '../../common/utils/job-category.util';
 
 @ApiTags('Process Master & Flows')
 @Controller('process-stages')
@@ -36,8 +37,9 @@ export class ProcessStagesController {
 
   @Get('flows')
   @ApiOperation({ summary: 'List all process flow masters' })
-  async findAllFlows(@Query('category') category?: string) {
-    return this.processStagesService.findAllFlows(category);
+  async findAllFlows(@Query('category') category?: string, @Request() req?: any) {
+    const reqCategory = resolveRequestCategory(category, req);
+    return this.processStagesService.findAllFlows(reqCategory || undefined);
   }
 
   @Get('flows/:id')

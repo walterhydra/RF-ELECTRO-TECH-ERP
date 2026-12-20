@@ -19,6 +19,10 @@ export class DispatchesService {
     const expectedCategory = data.expectedCategory || data.category;
     const jobCategory = assertCategoryMatches(expectedCategory, jobCard);
 
+    if (!data.dispatchedQty || Number(data.dispatchedQty) <= 0 || isNaN(Number(data.dispatchedQty))) {
+      throw new BadRequestException('dispatchedQty must be a positive number');
+    }
+
     if (jobCard.status !== 'COMPLETED' && jobCard.status !== 'READY_FOR_DISPATCH') {
       throw new BadRequestException('Job Card is not ready for dispatch');
     }
@@ -81,23 +85,36 @@ export class DispatchesService {
     return dispatch;
   }
 
-  async updateDeliveryStatus(id: string, data: any) {
+  async updateDeliveryStatus(id: string, data: any, expectedCategory?: string) {
     const dispatch = await this.prisma.dispatch.findUnique({
       where: { id },
-      include: { jobCard: { include: { customerPO: true } } }
+      include: {
+        jobCard: {
+          include: {
+            customerPO: true,
+            product: { select: { specCardNo: true } },
+            processFlowMaster: { select: { name: true, category: true } },
+          },
+        },
+      },
     });
 
     if (!dispatch) {
       throw new NotFoundException('Dispatch not found');
     }
 
+    if (expectedCategory && dispatch.jobCard) {
+      assertCategoryMatches(expectedCategory, dispatch.jobCard);
+    }
+
+    const nextDeliveryStatus = data.deliveryStatus || dispatch.deliveryStatus;
     const updated = await this.prisma.dispatch.update({
       where: { id },
       data: {
-        deliveryStatus: data.deliveryStatus || 'DELIVERED',
+        deliveryStatus: nextDeliveryStatus,
         deliveryPhotoUrl: data.deliveryPhotoUrl !== undefined ? data.deliveryPhotoUrl : dispatch.deliveryPhotoUrl,
         deliveredByName: data.deliveredByName || dispatch.deliveredByName,
-        deliveredAt: (data.deliveryStatus === 'DELIVERED' || !data.deliveryStatus) ? (dispatch.deliveredAt || new Date()) : null,
+        deliveredAt: nextDeliveryStatus === 'DELIVERED' ? (dispatch.deliveredAt || new Date()) : dispatch.deliveredAt,
         receiverName: data.receiverName !== undefined ? data.receiverName : dispatch.receiverName,
         receiverMobile: data.receiverMobile !== undefined ? data.receiverMobile : dispatch.receiverMobile,
         deliveryRemarks: data.deliveryRemarks !== undefined ? data.deliveryRemarks : dispatch.deliveryRemarks,
@@ -173,7 +190,7 @@ export class DispatchesService {
       }));
   }
 
-  async getDispatchById(id: string) {
+  async getDispatchById(id: string, category?: string) {
     const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
     const dispatch = await this.prisma.dispatch.findFirst({
       where: isUuid ? { id } : { dispatchNo: id },
@@ -196,6 +213,11 @@ export class DispatchesService {
 
     if (!dispatch) {
       throw new NotFoundException(`Dispatch record '${id}' not found`);
+    }
+
+    const expectedCategory = normalizeCategory(category);
+    if (expectedCategory && dispatch.jobCard) {
+      assertCategoryMatches(expectedCategory, dispatch.jobCard);
     }
 
     return dispatch;

@@ -18,16 +18,9 @@ import {
   Settings,
   ShieldAlert,
 } from 'lucide-react';
-import { getApiBaseUrl } from '@/lib/utils';
+import { getApiBaseUrl, getAuthHeaders } from '@/lib/utils';
 
 const API = getApiBaseUrl();
-
-function getAuthHeaders(): HeadersInit {
-  const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null;
-  const headers: any = { 'Content-Type': 'application/json' };
-  if (token) headers['Authorization'] = `Bearer ${token}`;
-  return headers;
-}
 
 interface ProductSpec {
   id: string;
@@ -87,8 +80,11 @@ export default function SpecCardDetailPage() {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch(`${API}/product-master/${id}`, { headers: getAuthHeaders() });
-      if (!res.ok) throw new Error(`Product Spec Card not found (${res.status})`);
+      const res = await fetch(`${API}/products/${id}`, { headers: getAuthHeaders() });
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData?.message || `Product Spec Card not found (${res.status})`);
+      }
       const data = await res.json();
       setProduct(data);
     } catch (err: any) {

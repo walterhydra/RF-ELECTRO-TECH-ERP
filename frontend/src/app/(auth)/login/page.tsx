@@ -6,6 +6,14 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { Mail, Lock, ArrowRight, Eye, EyeOff, RefreshCw, AlertCircle, KeyRound, CheckCircle } from 'lucide-react';
 import { getApiBaseUrl } from '@/lib/utils';
+import {
+  ERP_MODULE_META,
+  ErpModuleMode,
+  getActiveModule,
+  getModuleLandingRoute,
+  normalizeErpModule,
+  setActiveModule,
+} from '@/lib/active-module';
 
 function parseJwtBrowser(token: string): any {
   try {
@@ -50,18 +58,29 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [infoMessage, setInfoMessage] = useState('');
+  const [selectedModule, setSelectedModule] = useState<ErpModuleMode>('ALL');
 
-  // ── Device Persistence Check ──
-  // If already authenticated on this device, skip login and redirect directly!
+  // ── Read Selected Module from URL (?module=S|D|M|QA) & Device Persistence Check ──
   useEffect(() => {
     try {
+      const urlModule =
+        typeof window !== 'undefined'
+          ? normalizeErpModule(new URLSearchParams(window.location.search).get('module'))
+          : null;
+      const previousModule = getActiveModule();
+      const effectiveModule = urlModule || previousModule;
+      // Do NOT overwrite the existing session's active module until the user completes login
+      setSelectedModule(effectiveModule);
+
       const isAuth = localStorage.getItem('isAuthenticated') === 'true';
       const token = localStorage.getItem('token');
       const hasCookie = typeof document !== 'undefined' && document.cookie.includes('rf_session_token');
 
-      if (isAuth && (token || hasCookie)) {
+      // When the user explicitly selects a module card from the landing page (?module=S|D|M|QA),
+      // always show the login page so they authenticate cleanly into that isolated module.
+      if (!urlModule && isAuth && (token || hasCookie)) {
         const isMobileScreen = typeof window !== 'undefined' && window.innerWidth < 768;
-        router.replace(isMobileScreen ? '/job-cards' : '/dashboard');
+        router.replace(getModuleLandingRoute(effectiveModule, isMobileScreen));
       }
     } catch {
       // Ignore during initial SSR
@@ -382,11 +401,19 @@ export default function LoginPage() {
     }
 
     const isMobileScreen = typeof window !== 'undefined' && window.innerWidth < 768;
+    const urlModule =
+      typeof window !== 'undefined'
+        ? normalizeErpModule(new URLSearchParams(window.location.search).get('module'))
+        : null;
+    const targetModule = urlModule || selectedModule || 'ALL';
+    setActiveModule(targetModule);
 
     if (isMobileScreen || isStageOperator) {
       router.push('/job-cards');
+    } else if (targetModule === 'QA') {
+      router.push('/rejections');
     } else {
-      router.push('/dashboard');
+      router.push(getModuleLandingRoute(targetModule, isMobileScreen));
     }
   };
 
@@ -461,6 +488,12 @@ export default function LoginPage() {
           {/* ── UNIFIED CREDENTIALS & 2FA OTP LOGIN FORM ── */}
           <div className="space-y-6 animate-in fade-in duration-300">
             <div className="space-y-2 text-center md:text-left">
+              {selectedModule !== 'ALL' && (
+                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-50 border border-blue-200 text-blue-700 text-xs font-bold mb-1">
+                  <span className="w-1.5 h-1.5 rounded-full bg-blue-600" />
+                  <span>{ERP_MODULE_META[selectedModule].label}</span>
+                </div>
+              )}
               <h2 className="text-3xl font-bold text-slate-900 tracking-tight">Welcome back</h2>
               <p className="text-slate-500 text-sm">Enter your credentials and verification code to sign in</p>
             </div>

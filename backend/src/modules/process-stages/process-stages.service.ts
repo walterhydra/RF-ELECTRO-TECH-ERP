@@ -306,9 +306,21 @@ export class ProcessStagesService {
       throw new ConflictException(`Process flow "${dto.name}" already exists`);
     }
 
-    const normalizedCat = dto.category && ['D', 'S', 'M'].includes(dto.category.toUpperCase())
-      ? dto.category.toUpperCase()
-      : 'D';
+    const uniqueStageIds = new Set(dto.stageIds);
+    if (uniqueStageIds.size !== dto.stageIds.length) {
+      throw new BadRequestException('Duplicate stageIds are not allowed in a process flow.');
+    }
+    if (dto.category && !['D', 'S', 'M'].includes(dto.category.toUpperCase())) {
+      throw new BadRequestException('Invalid flow category. Allowed values: D, S, M.');
+    }
+    const normalizedCat = dto.category ? dto.category.toUpperCase() : 'D';
+
+    if (dto.category !== undefined && !['D', 'S', 'M'].includes(dto.category.toUpperCase())) {
+      throw new BadRequestException('Invalid flow category. Allowed values: D, S, M.');
+    }
+    if (dto.stageIds !== undefined && new Set(dto.stageIds).size !== dto.stageIds.length) {
+      throw new BadRequestException('Duplicate stageIds are not allowed in a process flow.');
+    }
 
     return this.prisma.$transaction(async (tx) => {
       const flow = await tx.processFlowMaster.create({
@@ -352,6 +364,13 @@ export class ProcessStagesService {
     if (dto.name && dto.name !== flow.name) {
       const existing = await this.prisma.processFlowMaster.findUnique({ where: { name: dto.name } });
       if (existing) throw new ConflictException(`Process flow "${dto.name}" already exists`);
+    }
+
+    if (dto.category !== undefined && !['D', 'S', 'M'].includes(dto.category.toUpperCase())) {
+      throw new BadRequestException('Invalid flow category. Allowed values: D, S, M.');
+    }
+    if (dto.stageIds !== undefined && new Set(dto.stageIds).size !== dto.stageIds.length) {
+      throw new BadRequestException('Duplicate stageIds are not allowed in a process flow.');
     }
 
     return this.prisma.$transaction(async (tx) => {

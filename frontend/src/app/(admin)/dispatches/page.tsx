@@ -4,6 +4,7 @@ import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { getApiBaseUrl, fetchApi, compressImageFile } from "@/lib/utils";
 import { CATEGORY_MISMATCH_ERROR, getCardCategory, JOB_CATEGORY_META, JobCategory } from "@/lib/job-category";
+import { getActiveCategoryOrNull } from "@/lib/active-module";
 import {
   Truck,
   Search,
@@ -34,7 +35,19 @@ import { format } from "date-fns";
 export default function DispatchesPage() {
   const [dispatches, setDispatches] = useState<any[]>([]);
   const [jobCards, setJobCards] = useState<any[]>([]);
+  const [lockedCategory, setLockedCategory] = useState<JobCategory | null>(null);
   const [activeCategory, setActiveCategory] = useState<JobCategory>('D');
+
+  useEffect(() => {
+    const syncModuleLock = () => {
+      const cat = getActiveCategoryOrNull();
+      setLockedCategory(cat);
+      if (cat) setActiveCategory(cat);
+    };
+    syncModuleLock();
+    window.addEventListener('erp-module-changed', syncModuleLock);
+    return () => window.removeEventListener('erp-module-changed', syncModuleLock);
+  }, []);
   const [loading, setLoading] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
 
@@ -171,10 +184,14 @@ export default function DispatchesPage() {
     if (!selectedDispatch) return;
     setIsSubmittingDelivery(true);
     try {
-      await fetchApi(`/dispatches/${selectedDispatch.id}/confirm-delivery`, {
+      const res = await fetchApi(`/dispatches/${selectedDispatch.id}/confirm-delivery`, {
         method: "PATCH",
-        body: JSON.stringify(deliveryForm),
+        body: JSON.stringify({ ...deliveryForm, expectedCategory: activeCategory }),
       });
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData?.message || `Failed to update delivery (${res.status})`);
+      }
 
       const updatedStatus = deliveryForm.deliveryStatus;
       const updatedPhoto = deliveryForm.deliveryPhotoUrl;
@@ -259,8 +276,8 @@ export default function DispatchesPage() {
       </div>
 
       {/* 3 Separate Job Dispatch Options (D, S, M) */}
-      <div className="bg-white border border-slate-200 p-3 rounded-2xl shadow-sm grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-        {(['D', 'S', 'M'] as JobCategory[]).map((cat, idx) => {
+      <div className={`bg-white border border-slate-200 p-3 rounded-2xl shadow-sm grid grid-cols-1 ${lockedCategory ? 'sm:grid-cols-1' : 'sm:grid-cols-3'} gap-2.5`}>
+        {(lockedCategory ? [lockedCategory] : (['D', 'S', 'M'] as JobCategory[])).map((cat, idx) => {
           const meta = JOB_CATEGORY_META[cat];
           const isSelected = activeCategory === cat;
           const catDispCount = dispatches.filter((d) => (d.jobCard ? getCardCategory(d.jobCard) : (d.category || 'D')) === cat).length;

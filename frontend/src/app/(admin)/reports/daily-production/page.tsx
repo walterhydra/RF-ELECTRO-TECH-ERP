@@ -7,9 +7,11 @@ import { getApiBaseUrl, fetchApi } from '@/lib/utils';
 export default function DailyProductionPage() {
   const [data, setData] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const fetchReport = async () => {
     setLoading(true);
+    setErrorMsg(null);
     try {
       const res = await fetchApi('/reports/daily-production');
       if (res.ok) {
@@ -19,10 +21,12 @@ export default function DailyProductionPage() {
         else setData([]);
       } else {
         setData([]);
+        setErrorMsg(`Failed to load daily production report (HTTP ${res.status}).`);
       }
     } catch (error) {
       console.error(error);
       setData([]);
+      setErrorMsg('Unable to reach server. Please check your connection.');
     } finally {
       setLoading(false);
     }
@@ -34,10 +38,15 @@ export default function DailyProductionPage() {
 
   const exportCsv = () => {
     if (!Array.isArray(data) || data.length === 0) return;
+    const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const headers = ['Date', 'Process Stage', 'Qty Received', 'Qty Processed', 'Qty Forwarded', 'Qty Rejected'];
     const csvContent = [
-      headers.join(','),
-      ...data.map(r => `${r.date || ''},${r.stageName || ''},${r.qtyReceived || 0},${r.qtyProcessed || 0},${r.qtyForwarded || 0},${r.qtyRejected || 0}`)
+      headers.map(esc).join(','),
+      ...data.map((r) =>
+        [r.date || '', r.stageName || '', r.qtyReceived || 0, r.qtyProcessed || 0, r.qtyForwarded || 0, r.qtyRejected || 0]
+          .map(esc)
+          .join(','),
+      ),
     ].join('\n');
     
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
@@ -89,6 +98,13 @@ export default function DailyProductionPage() {
           </button>
         </div>
       </div>
+
+      {errorMsg && (
+        <div className="bg-rose-50 border border-rose-200 text-rose-800 px-4 py-3 rounded-xl text-xs font-semibold flex items-center justify-between">
+          <span>{errorMsg}</span>
+          <button onClick={fetchReport} className="underline cursor-pointer">Retry</button>
+        </div>
+      )}
 
       <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-sm">
         <div className="overflow-x-auto">

@@ -18,8 +18,9 @@ export default function CustomerTraceability() {
       setIsLoading(true);
       setError('');
       setTraceData(null);
-      const token = localStorage.getItem('token');
-      const res = await fetch(`${getApiBaseUrl()}/portal/traceability/${encodeURIComponent(jobCardNo.trim())}`, {
+      const token = localStorage.getItem('portal_token') || localStorage.getItem('token');
+      if (!token) throw new Error('Please sign in to the Customer Portal first.');
+      const res = await fetch(`${getApiBaseUrl()}/portal/orders/${encodeURIComponent(jobCardNo.trim())}/traceability`, {
         headers: {
           'Authorization': `Bearer ${token}`
         }
@@ -104,7 +105,7 @@ export default function CustomerTraceability() {
           <div className="bg-slate-900 border border-slate-800 rounded-lg p-6">
             <h3 className="text-lg font-bold text-white mb-6">Manufacturing History</h3>
             <div>
-              {traceData.logs.length === 0 ? (
+              {(!Array.isArray(traceData.logs) || traceData.logs.length === 0) ? (
                 <p className="text-slate-400 text-sm">No manufacturing logs available yet.</p>
               ) : (
                 <div className="relative space-y-6 before:absolute before:inset-0 before:ml-5 before:-translate-x-px md:before:mx-auto md:before:translate-x-0 before:h-full before:w-0.5 before:bg-gradient-to-b before:from-transparent before:via-slate-700 before:to-transparent">
@@ -117,7 +118,7 @@ export default function CustomerTraceability() {
                         <div className="flex items-center justify-between mb-2">
                           <h3 className="font-bold text-white">{log.stageName}</h3>
                           <span className="text-xs text-slate-500 font-mono">
-                            {new Date(log.scannedAt).toLocaleDateString()}
+                            {log.scannedAt ? new Date(log.scannedAt).toLocaleDateString() : '—'}
                           </span>
                         </div>
                         <div className="grid grid-cols-2 gap-2 text-xs font-mono mt-3">
@@ -129,22 +130,10 @@ export default function CustomerTraceability() {
                             <span className="text-slate-500 block">Processed:</span>
                             <span className="text-emerald-400">{log.qtyProcessed}</span>
                           </div>
-                          <div className="bg-slate-900 p-2 rounded">
+                          <div className="bg-slate-900 p-2 rounded col-span-2">
                             <span className="text-slate-500 block">Forwarded:</span>
                             <span className="text-teal-400">{log.qtyForwarded}</span>
                           </div>
-                          <div className="bg-slate-900 p-2 rounded">
-                            <span className="text-slate-500 block">Rejected:</span>
-                            <span className={log.qtyRejected > 0 ? "text-red-400 font-bold" : "text-slate-400"}>{log.qtyRejected || 0}</span>
-                          </div>
-                          {((log.qtyHold && log.qtyHold > 0) || (log.qtyProcessed > log.qtyForwarded + (log.qtyRejected || 0))) && (
-                            <div className="bg-slate-900 p-2 rounded col-span-2 border border-amber-500/30">
-                              <span className="text-amber-400 block font-semibold">Partial / Hold at Stage:</span>
-                              <span className="text-amber-300 font-bold">
-                                {log.qtyHold || Math.max(0, log.qtyProcessed - log.qtyForwarded - (log.qtyRejected || 0))} PCBs
-                              </span>
-                            </div>
-                          )}
                         </div>
                       </div>
                     </div>

@@ -31,6 +31,7 @@ interface ProcessStage {
   description: string | null;
   defaultOrder: number;
   departmentId?: string | null;
+  department?: { id: string; name: string } | null;
   departmentName?: string;
   isActive: boolean;
 }
@@ -79,6 +80,7 @@ export default function ProcessesPage() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isFlowModalOpen, setIsFlowModalOpen] = useState(false);
   const [editingStage, setEditingStage] = useState<ProcessStage | null>(null);
+  const [dbDepartments, setDbDepartments] = useState<Array<{ id: string; name: string }>>([]);
 
   // Forms
   const [formData, setFormData] = useState({
@@ -99,7 +101,14 @@ export default function ProcessesPage() {
     fetchApi('/process-stages')
       .then((res) => (res.ok ? res.json() : []))
       .then((data) => {
-        if (Array.isArray(data)) setStages(data);
+        if (Array.isArray(data)) {
+          setStages(
+            data.map((s: any) => ({
+              ...s,
+              departmentName: s.department?.name || s.departmentName || 'Production',
+            })),
+          );
+        }
       })
       .catch((err) => console.error("Failed to fetch process stages:", err));
 
@@ -109,6 +118,13 @@ export default function ProcessesPage() {
         if (Array.isArray(data)) setFlows(data);
       })
       .catch((err) => console.error("Failed to fetch process flows:", err));
+
+    fetchApi('/users/departments')
+      .then((res) => (res.ok ? res.json() : []))
+      .then((data) => {
+        if (Array.isArray(data)) setDbDepartments(data);
+      })
+      .catch(() => {});
   }, []);
 
   const handleOpenAdd = () => {
@@ -161,13 +177,27 @@ export default function ProcessesPage() {
         ? `/process-stages/${editingStage.id}`
         : `/process-stages`;
 
+      const matchedDept = dbDepartments.find(
+        (d) => d.name.toLowerCase() === formData.departmentName.toLowerCase(),
+      );
       const res = await fetchApi(endpoint, {
         method,
-        body: JSON.stringify(formData),
+        body: JSON.stringify({
+          name: formData.name,
+          code: formData.code || undefined,
+          description: formData.description || undefined,
+          defaultOrder: Number(formData.defaultOrder),
+          departmentId: matchedDept?.id || editingStage?.departmentId || undefined,
+          isActive: formData.isActive,
+        }),
       });
 
       if (res.ok) {
-        const saved = await res.json();
+        const rawSaved = await res.json();
+        const saved = {
+          ...rawSaved,
+          departmentName: rawSaved.department?.name || formData.departmentName || 'Production',
+        };
         if (editingStage) {
           setStages(
             stages
@@ -180,6 +210,9 @@ export default function ProcessesPage() {
           );
         }
         setIsModalOpen(false);
+      } else {
+        const errData = await res.json().catch(() => ({}));
+        setError(errData?.message || `Failed to save process stage (${res.status})`);
       }
     } catch (err: any) {
       setError(err?.message || "Failed to save process stage");
@@ -209,6 +242,9 @@ export default function ProcessesPage() {
         const saved = await res.json();
         setFlows([...flows, saved]);
         setIsFlowModalOpen(false);
+      } else {
+        const errData = await res.json().catch(() => ({}));
+        setError(errData?.message || `Failed to create process flow (${res.status})`);
       }
     } catch (err: any) {
       setError(err?.message || "Failed to create process flow");
@@ -217,9 +253,14 @@ export default function ProcessesPage() {
 
   const toggleStatus = async (id: string) => {
     try {
-      await fetchApi(`/process-stages/${id}/status`, {
+      const res = await fetchApi(`/process-stages/${id}/status`, {
         method: "PATCH",
       });
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        setError(errData?.message || `Failed to toggle status (${res.status})`);
+        return;
+      }
       setStages(
         stages.map((s) => (s.id === id ? { ...s, isActive: !s.isActive } : s))
       );

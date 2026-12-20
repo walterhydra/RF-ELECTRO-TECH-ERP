@@ -1,9 +1,11 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
+import { usePathname } from 'next/navigation';
 import { Calculator, X, Delete, Copy, Check, Volume2, VolumeX } from 'lucide-react';
 
 export default function FloatingCalculator() {
+  const pathname = usePathname();
   const [isOpen, setIsOpen] = useState(false);
   const [display, setDisplay] = useState('0');
   const [prevValue, setPrevValue] = useState<number | null>(null);
@@ -211,6 +213,9 @@ export default function FloatingCalculator() {
         return;
       }
 
+      // Never hijack browser shortcuts like Ctrl+C / Cmd+C / Ctrl+A
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+
       if (e.key >= '0' && e.key <= '9') {
         e.preventDefault();
         inputDigit(e.key);
@@ -226,7 +231,7 @@ export default function FloatingCalculator() {
       } else if (e.key === '/') {
         e.preventDefault();
         performOperation('÷');
-      } else if (e.key === 'Enter' || e.key === '=') {
+      } else if (e.key === '=') {
         e.preventDefault();
         handleEquals();
       } else if (e.key === 'Backspace') {
@@ -256,6 +261,8 @@ export default function FloatingCalculator() {
     if (text.length > 10) return 'text-2xl sm:text-3xl';
     return 'text-3xl sm:text-4xl';
   };
+
+  if (pathname === '/') return null;
 
   return (
     <div ref={calcRef} className={`fixed bottom-5 right-5 ${isOpen ? 'z-[9999999]' : 'z-40'} select-none font-sans`}>

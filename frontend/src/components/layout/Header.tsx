@@ -4,6 +4,7 @@ import React from 'react';
 import { useRouter, usePathname } from 'next/navigation';
 import { Bell, Wifi, Search, ChevronDown, LogOut, User, Loader2, Menu } from 'lucide-react';
 import { getApiBaseUrl, fetchApi } from '@/lib/utils';
+import { clearActiveModule, getActiveModule } from '@/lib/active-module';
 
 export const Header: React.FC = () => {
   const pathname = usePathname();
@@ -19,6 +20,13 @@ export const Header: React.FC = () => {
   const [searchResults, setSearchResults] = React.useState<any[]>([]);
   const [isLoading, setIsLoading] = React.useState(false);
   const searchTimeoutRef = React.useRef<NodeJS.Timeout | null>(null);
+  const searchSeqRef = React.useRef(0);
+
+  React.useEffect(() => {
+    return () => {
+      if (searchTimeoutRef.current) clearTimeout(searchTimeoutRef.current);
+    };
+  }, []);
 
   const loadNotifications = React.useCallback(async () => {
     try {
@@ -44,10 +52,16 @@ export const Header: React.FC = () => {
   }, [loadNotifications]);
 
   const handleMarkAsRead = async (id: string) => {
+    const existing = notifications.find((n) => n.id === id);
+    if (!existing || existing.isRead) return;
     try {
       setNotifications(prev => prev.map(n => n.id === id ? { ...n, isRead: true } : n));
-      await fetchApi(`/notifications/${id}/read`, { method: 'PATCH' });
+      const res = await fetchApi(`/notifications/${id}/read`, { method: 'PATCH' });
+      if (!res.ok) {
+        setNotifications(prev => prev.map(n => n.id === id ? { ...n, isRead: false } : n));
+      }
     } catch (e) {
+      setNotifications(prev => prev.map(n => n.id === id ? { ...n, isRead: false } : n));
       console.warn('Failed to mark read:', e);
     }
   };
@@ -82,6 +96,7 @@ export const Header: React.FC = () => {
     }
 
     searchTimeoutRef.current = setTimeout(async () => {
+      const seq = ++searchSeqRef.current;
       try {
         const queryTerm = encodeURIComponent(val.trim());
         const [jobRes, poRes, prodRes] = await Promise.all([
@@ -89,6 +104,7 @@ export const Header: React.FC = () => {
           fetchApi(`/customer-pos?search=${queryTerm}`).then(r => r.ok ? r.json() : []).catch(() => []),
           fetchApi(`/products?search=${queryTerm}`).then(r => r.ok ? r.json() : []).catch(() => []),
         ]);
+        if (seq !== searchSeqRef.current) return;
 
         const combined: any[] = [];
 
@@ -138,6 +154,7 @@ export const Header: React.FC = () => {
   };
 
   const [assignedStage, setAssignedStage] = React.useState<string | null>(null);
+  const [activeModule, setActiveModuleState] = React.useState<string>('ALL');
 
   React.useEffect(() => {
     const role = localStorage.getItem('userRole');
@@ -146,12 +163,18 @@ export const Header: React.FC = () => {
     if (role) setUserRole(role);
     if (email) setUserEmail(email);
     if (stage && stage.toUpperCase() !== 'ALL') setAssignedStage(stage);
+    setActiveModuleState(getActiveModule());
+    const onModuleChange = (ev: Event) => {
+      setActiveModuleState((ev as CustomEvent<string>).detail || getActiveModule());
+    };
+    window.addEventListener('erp-module-changed', onModuleChange);
+    return () => window.removeEventListener('erp-module-changed', onModuleChange);
   }, []);
 
-  // Format the path to a nice title
-  const title = pathname
-    ? pathname.split('/').filter(Boolean)[0]?.charAt(0).toUpperCase() + pathname.split('/').filter(Boolean)[0]?.slice(1) || 'Dashboard'
-    : 'Dashboard';
+  const title = (() => {
+    const first = pathname ? pathname.split('/').filter(Boolean)[0] : '';
+    return first ? first.charAt(0).toUpperCase() + first.slice(1) : 'Dashboard';
+  })();
 
   // Get initials from role
   const initials = userRole.split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase();
@@ -162,6 +185,7 @@ export const Header: React.FC = () => {
       if (token) {
         await fetch(`${getApiBaseUrl()}/auth/logout`, {
           method: 'POST',
+          credentials: 'include',
           headers: {
             'Content-Type': 'application/json',
             Authorization: `Bearer ${token}`,
@@ -181,11 +205,12 @@ export const Header: React.FC = () => {
     localStorage.removeItem('refreshToken');
     localStorage.removeItem('assignedStage');
     localStorage.removeItem('assignedStageId');
-    localStorage.removeItem('rf_electro_job_cards_v3');
+    clearActiveModule();
 
     // Clear cookies
     document.cookie = 'rf_session_token=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT; max-age=0; SameSite=Lax';
     document.cookie = 'rf_user_role=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT; max-age=0; SameSite=Lax';
+    document.cookie = 'rf_active_module=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT; max-age=0; SameSite=Lax';
 
     router.push('/login');
   };
@@ -202,6 +227,7 @@ export const Header: React.FC = () => {
         </button>
         <h1 className="text-base sm:text-xl font-extrabold text-slate-800 tracking-tight truncate min-w-0">{title}</h1>
 
+        {activeModule !== 'QA' && (
         <div className="relative flex-1 max-w-2xl hidden md:block">
           {isLoading ? (
             <Loader2 className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-blue-500 animate-spin" />
@@ -265,6 +291,7 @@ export const Header: React.FC = () => {
             </>
           )}
         </div>
+        )}
       </div>
 
       <div className="flex items-center space-x-3 lg:space-x-5">
@@ -332,9 +359,8 @@ export const Header: React.FC = () => {
                       <div
                         key={n.id}
                         onClick={() => handleMarkAsRead(n.id)}
-                        className={`p-3.5 hover:bg-slate-50 cursor-pointer transition-colors relative ${
-                          !n.isRead ? 'bg-blue-50/30' : ''
-                        }`}
+                        className={`p-3.5 hover:bg-slate-50 cursor-pointer transition-colors relative ${!n.isRead ? 'bg-blue-50/30' : ''
+                          }`}
                       >
                         <div className="flex items-start justify-between gap-2">
                           <p className={`text-xs font-semibold ${!n.isRead ? 'text-slate-900 font-bold' : 'text-slate-700'}`}>
@@ -346,12 +372,14 @@ export const Header: React.FC = () => {
                         </div>
                         <p className="text-xs text-slate-500 mt-1 leading-relaxed">{n.message}</p>
                         <p className="text-[10px] text-slate-400 mt-1.5 font-medium">
-                          {new Date(n.createdAt).toLocaleDateString('en-GB', {
-                            day: '2-digit',
-                            month: 'short',
-                            hour: '2-digit',
-                            minute: '2-digit'
-                          })}
+                          {n.createdAt && !isNaN(new Date(n.createdAt).getTime())
+                            ? new Date(n.createdAt).toLocaleDateString('en-GB', {
+                                day: '2-digit',
+                                month: 'short',
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })
+                            : '—'}
                         </p>
                       </div>
                     ))

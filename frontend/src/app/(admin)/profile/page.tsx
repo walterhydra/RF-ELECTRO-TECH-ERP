@@ -23,6 +23,7 @@ import {
   Building
 } from 'lucide-react';
 import { fetchApi } from '@/lib/utils';
+import { Portal } from '@/components/ui/Portal';
 
 type ProfileTab = 'general' | 'security' | 'permissions';
 
@@ -143,12 +144,10 @@ export default function ProfilePage() {
               }
             });
         } else {
-          localStorage.setItem('userName', fullName);
-          triggerToast('success', 'Profile updated locally');
+          triggerToast('error', 'Failed to update profile on server.');
         }
       } else {
-        localStorage.setItem('userName', fullName);
-        triggerToast('success', 'Profile updated locally');
+        triggerToast('error', 'Active user session not found. Please sign in again.');
       }
     } catch {
       triggerToast('error', 'Unable to reach server. Please check connection.');
@@ -180,7 +179,8 @@ export default function ProfilePage() {
           triggerToast('success', 'Password updated successfully');
           setPasswordData({ newPassword: '', confirmPassword: '' });
         } else {
-          triggerToast('error', 'Failed to update password');
+          const errData = await res.json().catch(() => ({}));
+          triggerToast('error', errData?.message || `Failed to update password (${res.status})`);
         }
       } else {
         triggerToast('error', 'Active session not found. Please log in again.');
@@ -197,21 +197,33 @@ export default function ProfilePage() {
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 p-4 sm:p-6 lg:p-8 font-sans">
       
-      {/* Toast Alert */}
+      {/* Toast Alert — Rendered in Portal at z-[100000] so it always appears ABOVE modals */}
       {toast && (
-        <div className={`fixed top-5 right-5 z-50 flex items-center gap-2.5 px-4 py-3 rounded-xl shadow-lg border text-sm font-medium transition-all ${
-          toast.type === 'success' 
-            ? 'bg-emerald-50 text-emerald-800 border-emerald-200' 
-            : 'bg-rose-50 text-rose-800 border-rose-200'
-        }`}>
-          {toast.type === 'success' ? (
-            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-          ) : (
-            <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
-          )}
-          <span>{toast.message}</span>
-          <button onClick={() => setToast(null)} className="ml-2 text-slate-400 hover:text-slate-600">✕</button>
-        </div>
+        <Portal>
+          <div
+            role={toast.type === 'error' ? 'alert' : 'status'}
+            className={`fixed top-5 left-1/2 -translate-x-1/2 z-[100000] max-w-[92vw] w-fit flex items-center gap-3 px-5 py-3 rounded-2xl shadow-2xl border text-xs sm:text-sm font-extrabold transition-all ${
+              toast.type === 'success'
+                ? 'bg-slate-950 text-emerald-400 border-emerald-500/60 shadow-emerald-950/30'
+                : 'bg-slate-950 text-rose-400 border-rose-500/70 shadow-rose-950/40'
+            }`}
+          >
+            {toast.type === 'success' ? (
+              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+            ) : (
+              <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+            )}
+            <span className="text-slate-100 leading-snug">{toast.message}</span>
+            <button
+              type="button"
+              aria-label="Close notification"
+              onClick={() => setToast(null)}
+              className="ml-2 text-slate-400 hover:text-white p-1 rounded hover:bg-slate-800 cursor-pointer shrink-0"
+            >
+              ✕
+            </button>
+          </div>
+        </Portal>
       )}
 
       <div className="max-w-5xl mx-auto space-y-6">
@@ -573,7 +585,7 @@ export default function ProfilePage() {
                 { module: 'Customer PO & Sales Management', access: 'Read / Write / Split', desc: 'Accept customer purchase orders, manage revisions, and track order quantities.' },
                 { module: 'Product Gerber & Stackup Specs', access: 'CAM Verification', desc: 'Approve CAM tooling specs, base laminates, copper thickness, and solder mask.' },
                 { module: 'Job Card Generation & Lot Splitting', access: 'Full Access', desc: 'Generate exact WIP Job Cards without stripping suffixes, create -A/-B sub-lots.' },
-                { module: 'Shop Floor PWA & QR Tracking', access: 'All Stages Override', desc: 'Authorized to scan and advance panel WIP across all 20 PF-01 process stages.' },
+                { module: 'Shop Floor PWA & QR Tracking', access: 'All Stages Override', desc: 'Authorized to scan and advance panel WIP across all assigned process stages.' },
                 { module: 'Quality Assurance & Non-Conformance (NC)', access: 'Sign-Off Authority', desc: 'Accept, scrap, or assign rework for panels failing inspection checks.' },
                 { module: 'Dispatch & Delivery Challan Export', access: 'Authorized Signatory', desc: 'Generate delivery challans, gate passes, and signed shipping documentation.' },
                 { module: 'User Management & Security Governance', access: 'Administrator', desc: 'Manage staff accounts, assign manufacturing stages, and control ERP permissions.' },

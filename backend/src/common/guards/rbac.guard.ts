@@ -17,6 +17,18 @@ export class RbacGuard implements CanActivate {
       return true;
     }
 
+    const request = context.switchToHttp().getRequest();
+    const user = request.user;
+
+    // Rule 9: MIS_VIEWER is read-only. Block any mutating HTTP method (POST, PUT, PATCH, DELETE)
+    // even on routes without explicit @RequirePermissions metadata.
+    const method = request.method?.toUpperCase();
+    if (user && (user.role === RoleCode.MIS_VIEWER || user.roleName === RoleCode.MIS_VIEWER)) {
+      if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
+        throw new ForbiddenException('MIS Viewer access is strictly read-only. Data modification is prohibited.');
+      }
+    }
+
     const requiredPermissions = this.reflector.getAllAndOverride<string[]>(PERMISSIONS_KEY, [
       context.getHandler(),
       context.getClass(),
@@ -26,19 +38,8 @@ export class RbacGuard implements CanActivate {
       return true;
     }
 
-    const request = context.switchToHttp().getRequest();
-    const user = request.user;
-
     if (!user) {
       throw new ForbiddenException('Authentication required');
-    }
-
-    // Rule 9: MIS_VIEWER is read-only. Block any mutating HTTP method (POST, PUT, PATCH, DELETE)
-    const method = request.method?.toUpperCase();
-    if (user.role === RoleCode.MIS_VIEWER || user.roleName === RoleCode.MIS_VIEWER) {
-      if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
-        throw new ForbiddenException('MIS Viewer access is strictly read-only. Data modification is prohibited.');
-      }
     }
 
     // SUPER_ADMIN has unrestricted bypass access across all internal modules

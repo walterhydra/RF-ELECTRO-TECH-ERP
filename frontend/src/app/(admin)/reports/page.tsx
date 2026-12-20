@@ -172,33 +172,58 @@ const REPORT_MODULES: ReportCardItem[] = [
 ];
 
 import { getApiBaseUrl, fetchApi } from '@/lib/utils';
+import { getActiveCategoryOrNull } from '@/lib/active-module';
 
 export default function ReportsPage() {
   const [selectedCategory, setSelectedCategory] = useState<'ALL' | 'QC' | 'FLOOR' | 'COMMERCIAL'>('ALL');
   const [timeRange, setTimeRange] = useState('THIS_MONTH');
   const [stagePerformance, setStagePerformance] = useState<any[]>([]);
   const [liveStats, setLiveStats] = useState<Record<string, { stat: string; trend: string; isPositive: boolean }>>({});
+  const [overviewKpis, setOverviewKpis] = useState<{
+    fpy: string;
+    oee: string;
+    monthlyOutput: string;
+    scrapRate: string;
+  }>({ fpy: '—', oee: '—', monthlyOutput: '—', scrapRate: '—' });
 
   useEffect(() => {
+    const activeCat = getActiveCategoryOrNull();
+    const catQs = activeCat ? `?category=${activeCat}` : '';
     Promise.all([
       fetchApi('/process-stages').then((r) => (r.ok ? r.json() : [])),
-      fetchApi('/reports/dashboard-summary').then((r) => (r.ok ? r.json() : null)),
-      fetchApi('/reports/live-production-dashboard').then((r) => (r.ok ? r.json() : null)),
-      fetchApi('/reports/daily-production').then((r) => (r.ok ? r.json() : [])),
-      fetchApi('/reports/rejection-summary').then((r) => (r.ok ? r.json() : [])),
+      fetchApi(`/reports/dashboard-summary${catQs}`).then((r) => (r.ok ? r.json() : null)),
+      fetchApi(`/reports/live-production-dashboard${catQs}`).then((r) => (r.ok ? r.json() : null)),
+      fetchApi(`/reports/daily-production${catQs}`).then((r) => (r.ok ? r.json() : [])),
+      fetchApi(`/reports/rejection-summary${catQs}`).then((r) => (r.ok ? r.json() : [])),
+      fetchApi(`/reports/orders${catQs}`).then((r) => (r.ok ? r.json() : [])).catch(() => []),
+      fetchApi(`/reports/department-production-time${catQs}`)
+        .then((r) => (r.ok ? r.json() : null))
+        .catch(() => null),
     ])
-      .then(([stages, summary, liveDash, dailyProd, rejSummary]) => {
+      .then(([stages, summary, liveDash, dailyProd, rejSummary, ordersList, deptTimeReport]) => {
         const statsMap: Record<string, { stat: string; trend: string; isPositive: boolean }> = {};
+        const rejNum = summary ? Number(String(summary.rejectionRatePercent ?? summary.rejectionRate ?? 0).replace('%', '')) : null;
+        const fpyNum = rejNum !== null && Number.isFinite(rejNum) ? Math.max(0, 100 - rejNum).toFixed(1) : null;
+        const monthSqm = liveDash?.kpis?.monthProductionSqm ?? null;
+        const targetMin = liveDash?.kpis?.todayTargetMin || 0;
+        const todaySqm = liveDash?.kpis?.todayProductionSqm ?? 0;
+        setOverviewKpis({
+          fpy: fpyNum !== null ? `${fpyNum}%` : '—',
+          oee: targetMin > 0 ? `${Math.min(100, Math.round((todaySqm / targetMin) * 100))}%` : '—',
+          monthlyOutput: monthSqm !== null ? `${Number(monthSqm).toLocaleString()} SQM` : '—',
+          scrapRate: rejNum !== null && Number.isFinite(rejNum) ? `${rejNum.toFixed(2)}%` : '—',
+        });
 
         if (summary) {
+          const rejVal = String(summary.rejectionRatePercent ?? summary.rejectionRate ?? '0.00').replace('%', '');
           statsMap['rejections'] = {
-            stat: `${summary.rejectionRate || '0.0'}%`,
+            stat: `${rejVal}%`,
             trend: 'Live Rate',
-            isPositive: Number(summary.rejectionRate || 0) <= 2.5,
+            isPositive: Number(rejVal || 0) <= 2.5,
           };
           statsMap['wip'] = {
             stat: `${(summary.totalWipQty || 0).toLocaleString()} PCS`,
-            trend: `${summary.activeJobCards?.length || 0} Active Lots`,
+            trend: `${summary.activeJobCardsCount ?? summary.activeJobCards?.length ?? 0} Active Lots`,
             isPositive: true,
           };
         }
@@ -214,13 +239,20 @@ export default function ReportsPage() {
             isPositive: true,
           };
           statsMap['orders'] = {
-            stat: `${liveDash.kpis?.monthProductionSqm || 0} SQM`,
-            trend: 'Monthly Prod',
+            stat: `${Array.isArray(ordersList) ? ordersList.length : 0} POs`,
+            trend: 'Live POs',
             isPositive: true,
           };
           statsMap['dispatch'] = {
             stat: `${liveDash.kpis?.monthDispatchedSqm || 0} SQM`,
             trend: `${liveDash.kpis?.todayDispatchedSqm || 0} Today`,
+            isPositive: true,
+          };
+        }
+        if (deptTimeReport?.summaryKpis) {
+          statsMap['department-analysis'] = {
+            stat: `${deptTimeReport.summaryKpis.monthlyUniqueJobSqm ?? deptTimeReport.summaryKpis.monthlyTotalSqm ?? 0} SQM`,
+            trend: `${deptTimeReport.summaryKpis.todayPeakStageSqm ?? 0} Today Peak`,
             isPositive: true,
           };
         }
@@ -272,8 +304,11 @@ export default function ReportsPage() {
                 const output = metrics.processed;
                 const scrap = metrics.rejected;
                 const yieldPct =
-                  input > 0 && output > 0 ? Math.min(100, Math.round(((output - scrap) / input) * 100)) : 100;
+                  input > 0 && output > 0
+                    ? Math.max(0, Math.min(100, Math.round(((output - scrap) / input) * 100)))
+                    : 100;
                 return {
+                  id: s.id || s.name,
                   code: s.code || s.name.slice(0, 3).toUpperCase(),
                   name: s.name,
                   input,
@@ -339,12 +374,29 @@ export default function ReportsPage() {
 
         {/* Action CTAs */}
         <div className="flex items-center gap-2.5 shrink-0">
-          <button className="bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 shadow-2xs font-semibold px-4 py-2.5 rounded-xl text-xs flex items-center gap-2 transition-all">
+          <button
+            type="button"
+            onClick={async () => {
+              const activeCat = getActiveCategoryOrNull();
+              const res = await fetchApi(`/reports/export?type=job-cards${activeCat ? `&category=${activeCat}` : ''}`);
+              if (!res.ok) return;
+              const blob = await res.blob();
+              const link = document.createElement('a');
+              link.href = URL.createObjectURL(blob);
+              link.download = `erp-job-cards-${new Date().toISOString().split('T')[0]}.csv`;
+              link.click();
+            }}
+            className="bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 shadow-2xs font-semibold px-4 py-2.5 rounded-xl text-xs flex items-center gap-2 transition-all cursor-pointer"
+          >
             <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
             <span>Export Excel Sheet</span>
           </button>
 
-          <button className="bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold px-4 py-2.5 rounded-xl text-xs flex items-center gap-2 transition-all shadow-sm">
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold px-4 py-2.5 rounded-xl text-xs flex items-center gap-2 transition-all shadow-sm cursor-pointer"
+          >
             <Printer className="w-4 h-4" />
             <span>Export PDF Analytics</span>
           </button>
@@ -356,9 +408,9 @@ export default function ReportsPage() {
         <div className="bg-white border border-slate-200 p-4 rounded-xl flex items-center justify-between shadow-sm">
           <div className="space-y-1">
             <p className="text-xs font-medium text-slate-500">First Pass Yield (FPY)</p>
-            <p className="text-xl font-bold text-slate-900">97.8%</p>
+            <p className="text-xl font-bold text-slate-900">{overviewKpis.fpy}</p>
             <p className="text-[11px] text-emerald-600 font-semibold flex items-center gap-1">
-              <ArrowUpRight className="w-3.5 h-3.5" /> +1.2% vs last month
+              <ArrowUpRight className="w-3.5 h-3.5" /> Live Production Rate
             </p>
           </div>
           <div className="w-10 h-10 rounded-lg bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-600 shrink-0">
@@ -368,10 +420,10 @@ export default function ReportsPage() {
 
         <div className="bg-white border border-slate-200 p-4 rounded-xl flex items-center justify-between shadow-sm">
           <div className="space-y-1">
-            <p className="text-xs font-medium text-slate-500">Overall OEE Rating</p>
-            <p className="text-xl font-bold text-slate-900">89.4%</p>
+            <p className="text-xs font-medium text-slate-500">Target Achievement</p>
+            <p className="text-xl font-bold text-slate-900">{overviewKpis.oee}</p>
             <p className="text-[11px] text-blue-600 font-semibold flex items-center gap-1">
-              <CheckCircle2 className="w-3.5 h-3.5" /> Optimal Plant Efficiency
+              <CheckCircle2 className="w-3.5 h-3.5" /> Today vs Target
             </p>
           </div>
           <div className="w-10 h-10 rounded-lg bg-blue-50 border border-blue-200 flex items-center justify-center text-blue-600 shrink-0">
@@ -382,9 +434,9 @@ export default function ReportsPage() {
         <div className="bg-white border border-slate-200 p-4 rounded-xl flex items-center justify-between shadow-sm">
           <div className="space-y-1">
             <p className="text-xs font-medium text-slate-500">Total Monthly Output</p>
-            <p className="text-xl font-bold text-slate-900">48,500 PCBs</p>
+            <p className="text-xl font-bold text-slate-900">{overviewKpis.monthlyOutput}</p>
             <p className="text-[11px] text-amber-600 font-semibold flex items-center gap-1">
-              <TrendingUp className="w-3.5 h-3.5" /> On Target (+5%)
+              <TrendingUp className="w-3.5 h-3.5" /> Live Monthly SQM
             </p>
           </div>
           <div className="w-10 h-10 rounded-lg bg-amber-50 border border-amber-200 flex items-center justify-center text-amber-600 shrink-0">
@@ -395,9 +447,9 @@ export default function ReportsPage() {
         <div className="bg-white border border-slate-200 p-4 rounded-xl flex items-center justify-between shadow-sm">
           <div className="space-y-1">
             <p className="text-xs font-medium text-slate-500">Scrap Rejection Rate</p>
-            <p className="text-xl font-bold text-rose-700">2.2%</p>
+            <p className="text-xl font-bold text-rose-700">{overviewKpis.scrapRate}</p>
             <p className="text-[11px] text-emerald-600 font-semibold flex items-center gap-1">
-              <ArrowDownRight className="w-3.5 h-3.5" /> -0.4% Reduction
+              <ArrowDownRight className="w-3.5 h-3.5" /> Live Rejection Rate
             </p>
           </div>
           <div className="w-10 h-10 rounded-lg bg-rose-50 border border-rose-200 flex items-center justify-center text-rose-600 shrink-0">
@@ -538,7 +590,7 @@ export default function ReportsPage() {
             </thead>
             <tbody className="divide-y divide-slate-100 text-xs">
               {stagePerformance.map((stg) => (
-                <tr key={stg.code} className="hover:bg-slate-50/80 transition-colors">
+                <tr key={stg.id || stg.name} className="hover:bg-slate-50/80 transition-colors">
                   <td className="py-3 px-4 font-mono font-bold text-slate-900">
                     <span className="px-2 py-0.5 rounded bg-slate-100 border border-slate-200">{stg.code}</span>
                   </td>

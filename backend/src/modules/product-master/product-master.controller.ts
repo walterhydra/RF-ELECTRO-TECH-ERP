@@ -4,6 +4,7 @@ import { ProductMasterService } from './product-master.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RbacGuard } from '../../common/guards/rbac.guard';
 import { RequirePermissions } from '../../common/decorators/require-permissions.decorator';
+import { assertCategoryMatches, detectCategoryFromFlowName, detectCategoryFromPartCode, normalizeCategory, resolveRequestCategory } from '../../common/utils/job-category.util';
 
 @ApiTags('Product Master')
 @Controller('products')
@@ -23,8 +24,11 @@ export class ProductMasterController {
 
   @Get()
   @ApiOperation({ summary: 'List all PCB products with optional customer filter and search' })
-  async findAll(@Query() query: any) {
-    return this.productMasterService.findAll(query);
+  async findAll(@Query() query: any, @Request() req: any) {
+    const reqCategory = resolveRequestCategory(query?.category, req);
+    return this.productMasterService.findAll(
+      reqCategory ? { ...query, category: reqCategory } : query,
+    );
   }
 
   @Get('options')
@@ -49,8 +53,18 @@ export class ProductMasterController {
 
   @Get(':id')
   @ApiOperation({ summary: 'Get single PCB product specification details' })
-  async findOne(@Param('id') id: string) {
-    return this.productMasterService.findOne(id);
+  async findOne(@Param('id') id: string, @Query('category') category?: string, @Request() req?: any) {
+    const product = await this.productMasterService.findOne(id);
+    const reqCategory = resolveRequestCategory(category, req);
+    if (reqCategory && product) {
+      const prodCat =
+        detectCategoryFromPartCode(product.specCardNo) ||
+        normalizeCategory(product.processFlow?.category) ||
+        detectCategoryFromFlowName(product.processFlow?.name) ||
+        'D';
+      assertCategoryMatches(reqCategory, { category: prodCat, rfePartCode: product.specCardNo });
+    }
+    return product;
   }
 
   @Patch(':id')

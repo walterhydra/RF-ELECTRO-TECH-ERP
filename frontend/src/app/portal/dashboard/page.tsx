@@ -16,7 +16,8 @@ export default function CustomerDashboard() {
     async function fetchDashboard() {
       try {
         setIsLoading(true);
-        const token = localStorage.getItem('token');
+        const token = localStorage.getItem('portal_token') || localStorage.getItem('token');
+        if (!token) return;
         const res = await fetch(`${getApiBaseUrl()}/portal/dashboard`, {
           headers: {
             'Authorization': `Bearer ${token}`
@@ -24,7 +25,7 @@ export default function CustomerDashboard() {
         });
         if (res.ok) {
           const data = await res.json();
-          setMetrics(data);
+          if (data && typeof data === 'object') setMetrics(data);
         }
       } catch (error) {
         console.error('Failed to fetch dashboard metrics:', error);

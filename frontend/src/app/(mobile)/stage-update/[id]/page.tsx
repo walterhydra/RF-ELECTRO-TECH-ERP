@@ -1,11 +1,12 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, useId } from 'react';
+import React, { Suspense, useState, useEffect, useCallback, useId } from 'react';
 import { useRouter, useParams, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { TraceLineTracker, TraceStage } from '@/components/ui/TraceLineTracker';
 import { QuantityStepper } from '@/components/ui/QuantityStepper';
-import { getApiBaseUrl } from '@/lib/utils';
+import { getApiBaseUrl, fetchApi } from '@/lib/utils';
+import { getActiveCategoryOrNull } from '@/lib/active-module';
 import {
   CheckCircle2,
   AlertTriangle,
@@ -23,13 +24,6 @@ import {
 } from 'lucide-react';
 
 const API = getApiBaseUrl();
-
-function getAuthHeaders(): HeadersInit {
-  const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null;
-  const headers: any = { 'Content-Type': 'application/json' };
-  if (token) headers['Authorization'] = `Bearer ${token}`;
-  return headers;
-}
 
 interface StageInfo {
   subJobCardId: string;
@@ -66,12 +60,12 @@ interface MovementLog {
   createdAt: string;
 }
 
-export default function StageUpdatePage() {
+function StageUpdateContent() {
   const params = useParams();
   const searchParams = useSearchParams();
   const router = useRouter();
   const id = params?.id as string;
-  const expectedCategory = searchParams?.get('category') || undefined;
+  const expectedCategory = searchParams?.get('category') || getActiveCategoryOrNull() || undefined;
 
   const [stageInfo, setStageInfo] = useState<StageInfo | null>(null);
   const [history, setHistory] = useState<MovementLog[]>([]);
@@ -130,7 +124,8 @@ export default function StageUpdatePage() {
     setLoading(true);
     setError('');
     try {
-      const res = await fetch(`${API}/sub-job-cards/${id}/current-stage`, { headers: getAuthHeaders() });
+      const qs = expectedCategory ? `?category=${encodeURIComponent(expectedCategory)}` : '';
+      const res = await fetchApi(`/sub-job-cards/${id}/current-stage${qs}`);
       if (!res.ok) throw new Error(`Failed to load stage info (${res.status})`);
       const data: StageInfo = await res.json();
       setStageInfo(data);
@@ -147,7 +142,8 @@ export default function StageUpdatePage() {
 
   const loadHistory = useCallback(async () => {
     try {
-      const res = await fetch(`${API}/sub-job-cards/${id}/history`, { headers: getAuthHeaders() });
+      const qs = expectedCategory ? `?category=${encodeURIComponent(expectedCategory)}` : '';
+      const res = await fetchApi(`/sub-job-cards/${id}/history${qs}`);
       if (res.ok) {
         setHistory(await res.json());
       }
@@ -168,6 +164,7 @@ export default function StageUpdatePage() {
   const isValid =
     stageMatches &&
     qtyReceived > 0 &&
+    Boolean(stageInfo && qtyReceived <= stageInfo.wip.qtyTotal) &&
     qtyProcessed <= qtyReceived &&
     totalOut <= qtyProcessed &&
     (qtyRejected === 0 || rejectionReason.trim().length > 0);
@@ -192,9 +189,8 @@ export default function StageUpdatePage() {
       const isIncomplete = qtyForwarded < qtyReceived;
       const clientRequestId = `mobile-${id}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
-      const res = await fetch(`${API}/sub-job-cards/${id}/stage-update`, {
+      const res = await fetchApi(`/sub-job-cards/${id}/stage-update`, {
         method: 'POST',
-        headers: getAuthHeaders(),
         body: JSON.stringify({
           qtyReceived,
           qtyProcessed,
@@ -603,5 +599,17 @@ export default function StageUpdatePage() {
         )}
       </div>
     </div>
+  );
+}
+
+export default function StageUpdatePage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="p-8 text-center text-sm text-slate-400">Loading stage details...</div>
+      }
+    >
+      <StageUpdateContent />
+    </Suspense>
   );
 }

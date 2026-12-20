@@ -16,8 +16,9 @@ import {
   Eye,
   X,
 } from 'lucide-react';
-import { getApiBaseUrl } from '@/lib/utils';
+import { getApiBaseUrl, fetchApi } from '@/lib/utils';
 import { generateCode128Svg } from '@/lib/barcode';
+import { getFlowStagesForJob } from '@/lib/job-category';
 
 interface SubLotItem {
   id: string;
@@ -98,15 +99,8 @@ export default function JobCardPdfPage() {
 
   useEffect(() => {
     if (!id) return;
-    const API = getApiBaseUrl();
-    const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null;
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    };
-
     setLoading(true);
-    fetch(`${API}/job-cards/${encodeURIComponent(id)}`, { headers })
+    fetchApi(`/job-cards/${encodeURIComponent(id)}`)
       .then((res) => {
         if (!res.ok) throw new Error(`Server returned status ${res.status}`);
         return res.json();
@@ -122,8 +116,8 @@ export default function JobCardPdfPage() {
         const product = isDemoProduct ? {} : rawProduct;
         const customer = (isDemoProduct && rawCustomer.companyName === 'Acme Electronics Ltd' && !j.customerCode) ? {} : rawCustomer;
 
-        // Total PCB Quantity strictly from genuine data
-        const pcbQty = Number(j.totalPcbQty || j.custPnlQty || j.totalQty || 0);
+        // Total PCB Quantity strictly from genuine data (prefer totalPcbQty/totalQty before panel count)
+        const pcbQty = Number(j.totalPcbQty ?? j.totalQty ?? j.custPnlQty ?? 0);
 
         // Map live stage movements
         const movements: { stageName: string; qtyIn: number; passQty: number; rejQty: number }[] = [];
@@ -174,15 +168,27 @@ export default function JobCardPdfPage() {
         const displayQtyPerPanel = product.qtyPerPanel ? Number(product.qtyPerPanel) : '—';
         const displayProdPnlQty = j.prodPnlQty ? Number(j.prodPnlQty) : '—';
 
-        // Process stages from the specific Process Flow Master attached to this Job Card
-        let stagesList: ProcessStageItem[] = DEFAULT_PF01_STAGES;
+        // Process stages from the specific Process Flow Master attached to this Job Card (sorted by stepOrder)
+        let stagesList: ProcessStageItem[] = [];
         if (j.processFlowMaster?.steps && Array.isArray(j.processFlowMaster.steps) && j.processFlowMaster.steps.length > 0) {
-          stagesList = j.processFlowMaster.steps.map((st: any, idx: number) => ({
-            id: st.stepOrder || idx + 1,
-            code: st.stage?.code || `STG-${idx + 1}`,
-            name: st.stage?.name || `Stage ${idx + 1}`,
-            department: st.stage?.department?.name || 'Production',
-          }));
+          stagesList = [...j.processFlowMaster.steps]
+            .sort((a: any, b: any) => (a.stepOrder || 0) - (b.stepOrder || 0))
+            .map((st: any, idx: number) => ({
+              id: st.stepOrder || idx + 1,
+              code: st.stage?.code || `STG-${idx + 1}`,
+              name: st.stage?.name || `Stage ${idx + 1}`,
+              department: st.stage?.department?.name || 'Production',
+            }));
+        } else {
+          const flowNames = getFlowStagesForJob(j);
+          stagesList = (flowNames.length > 0 ? flowNames : DEFAULT_PF01_STAGES.map((s) => s.name)).map(
+            (name, idx) => ({
+              id: idx + 1,
+              code: name.replace(/^\d+[\.\s\-]+/, '').slice(0, 6).toUpperCase(),
+              name,
+              department: 'Production',
+            }),
+          );
         }
 
         setCard({
@@ -206,7 +212,7 @@ export default function JobCardPdfPage() {
           priority: j.priority || 'NORMAL',
           targetDate: j.targetDate ? new Date(j.targetDate).toISOString().split('T')[0] : '—',
           createdDate: j.createdAt ? new Date(j.createdAt).toISOString().split('T')[0] : new Date().toISOString().split('T')[0],
-          currentStage: topSub?.currentStage?.name || j.currentStageName || DEFAULT_PF01_STAGES[0].name,
+          currentStage: topSub?.currentStage?.name || j.currentStageName || stagesList[0]?.name || DEFAULT_PF01_STAGES[0].name,
           status: j.status || 'IN_PROGRESS',
           jobFlow: j.processFlowMaster?.name || 'PF-01 (Standard Rigid PCB)',
           stages: stagesList,
@@ -226,7 +232,7 @@ export default function JobCardPdfPage() {
   // Live origin for QR codes
   const liveOrigin = typeof window !== 'undefined' && window.location.origin
     ? window.location.origin
-    : 'https://api.rfgenix.com';
+    : 'https://rfgenix.com';
 
   const qrDataPayload = `${liveOrigin}/job-cards-pdf/${encodeURIComponent(id)}`;
   const qrImageUrl = `https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=${encodeURIComponent(qrDataPayload)}`;
@@ -548,7 +554,7 @@ export default function JobCardPdfPage() {
                     <span className="font-mono font-bold text-slate-950">{sub.subJobCardNo}</span>
                   </div>
                   <span className="font-semibold text-slate-900">
-                    {sub.totalPcbQty || sub.qty || (typeof card.totalPcbQty === 'number' ? Math.round(card.totalPcbQty / card.subJobCards.length) : '—')} PCBs
+                    {sub.totalPcbQty ?? sub.qty ?? '—'} PCBs
                   </span>
                 </div>
               ))}
@@ -584,10 +590,20 @@ export default function JobCardPdfPage() {
               </thead>
               <tbody className="divide-y divide-slate-200">
                 {card.stages.map((stg) => {
-                  const movement = card.stageMovements?.find((m) =>
-                    m.stageName.toLowerCase().includes(stg.name.replace(/^\d+\.\s*/, '').toLowerCase()) ||
-                    stg.name.toLowerCase().includes(m.stageName.replace(/^\d+\.\s*/, '').toLowerCase())
+                  const normStage = (s: string) =>
+                    String(s || '').toLowerCase().replace(/^\d+[\.\s\-]+/, '').replace(/[^a-z0-9]/g, '').trim();
+                  const targetSlug = normStage(stg.name);
+                  const matchedMovements = (card.stageMovements || []).filter(
+                    (m) => normStage(m.stageName) === targetSlug,
                   );
+                  const movement =
+                    matchedMovements.length > 0
+                      ? {
+                          qtyIn: matchedMovements.reduce((sum, m) => sum + (m.qtyIn || 0), 0),
+                          passQty: matchedMovements.reduce((sum, m) => sum + (m.passQty || 0), 0),
+                          rejQty: matchedMovements.reduce((sum, m) => sum + (m.rejQty || 0), 0),
+                        }
+                      : undefined;
                   return (
                     <tr key={stg.id} className="odd:bg-white even:bg-slate-50/60 hover:bg-slate-100/40 transition-colors">
                       <td className="py-1.5 px-2 border-r border-slate-200 text-center font-bold text-slate-500 text-[11px]">

@@ -26,16 +26,9 @@ import {
   Trash2,
   User,
 } from 'lucide-react';
-import { getApiBaseUrl } from '@/lib/utils';
+import { getApiBaseUrl, getAuthHeaders } from '@/lib/utils';
 
 const getApi = () => getApiBaseUrl();
-
-function getAuthHeaders(): HeadersInit {
-  const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null;
-  const headers: any = { 'Content-Type': 'application/json' };
-  if (token) headers['Authorization'] = `Bearer ${token}`;
-  return headers;
-}
 
 interface SubJobCard {
   id: string;
@@ -138,15 +131,20 @@ export default function JobCardDetailPage() {
     setDeleting(true);
 
     try {
-      await fetch(`${getApi()}/job-cards/${id}`, {
+      const res = await fetch(`${getApi()}/job-cards/${id}`, {
         method: 'DELETE',
         headers: getAuthHeaders(),
       });
-    } catch (err: any) {
-      console.warn('Backend DELETE call warning or offline mode', err);
-    } finally {
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        alert(errData?.message || `Delete failed (${res.status})`);
+        return;
+      }
       alert(`Job Card ${jobCard.jobCardNo} deleted successfully!`);
       router.push('/job-cards');
+    } catch (err: any) {
+      alert(err?.message || 'Failed to delete Job Card');
+    } finally {
       setDeleting(false);
     }
   };
@@ -166,7 +164,8 @@ export default function JobCardDetailPage() {
           setHistory(await histRes.json());
         }
       } else {
-        setError('Job Card record not found in system.');
+        const errData = res ? await res.json().catch(() => ({})) : {};
+        setError(errData?.message || 'Job Card record not found in system.');
         setJobCard(null);
       }
     } catch (err: any) {
@@ -363,7 +362,7 @@ export default function JobCardDetailPage() {
           <div className="flex items-center gap-6 bg-slate-50 p-3.5 rounded-xl border border-slate-200 text-xs font-mono">
             <div>
               <span className="text-slate-500 block text-[10px]">TOTAL BATCH QTY</span>
-              <span className="text-base font-bold text-slate-900">{jobCard.totalQty.toLocaleString()} PCS</span>
+              <span className="text-base font-bold text-slate-900">{Number(jobCard.totalQty ?? 0).toLocaleString()} PCS</span>
             </div>
             <div className="w-px h-8 bg-slate-200" />
             <div>
@@ -400,7 +399,7 @@ export default function JobCardDetailPage() {
               </div>
               <div className="flex justify-between">
                 <span className="text-slate-500">Order Quantity:</span>
-                <span className="font-bold text-slate-900 font-mono">{jobCard.customerPO?.orderQty.toLocaleString()} PCS</span>
+                <span className="font-bold text-slate-900 font-mono">{Number(jobCard.customerPO?.orderQty ?? 0).toLocaleString()} PCS</span>
               </div>
             </div>
           </div>

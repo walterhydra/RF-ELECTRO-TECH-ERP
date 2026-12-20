@@ -43,18 +43,28 @@ async function bootstrap() {
       // Allow requests with no origin (like mobile apps, curl, Postman, health checks)
       if (!origin || allowedOrigins.includes(origin) || process.env.NODE_ENV !== 'production') {
         callback(null, true);
-      } else {
-        // Also allow any vercel.app preview URL for RF Electro
-        if (origin.endsWith('.vercel.app')) {
-          callback(null, true);
-        } else {
-          callback(null, true); // Permissive CORS for seamless mobile PWA / cross-origin API access
-        }
+        return;
       }
+      try {
+        const hostname = new URL(origin).hostname;
+        if (
+          hostname.endsWith('.vercel.app') ||
+          hostname === 'rfgenix.com' ||
+          hostname.endsWith('.rfgenix.com') ||
+          hostname === 'localhost' ||
+          hostname === '127.0.0.1'
+        ) {
+          callback(null, true);
+          return;
+        }
+      } catch {
+        // invalid origin URL
+      }
+      callback(new Error(`Origin ${origin} not allowed by CORS`), false);
     },
     credentials: true,
     methods: 'GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS',
-    allowedHeaders: 'Content-Type, Accept, Authorization, Bypass-Tunnel-Reminder, bypass-tunnel-reminder',
+    allowedHeaders: 'Content-Type, Accept, Authorization, Bypass-Tunnel-Reminder, bypass-tunnel-reminder, X-Active-Category, x-active-category',
   });
 
   // Global validation pipes with DTO transform

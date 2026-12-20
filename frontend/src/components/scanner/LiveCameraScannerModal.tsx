@@ -39,7 +39,8 @@ export function parseScannedJobCode(rawText: string): string {
   const rfeMatch = clean.match(/^RFE-(?:JC|SJC)-([A-Za-z0-9\-_]+)/i);
   if (rfeMatch && rfeMatch[1]) {
     const rawCode = rfeMatch[1].trim();
-    const strippedSuffix = rawCode.match(/^(\d{2}-\d{2}-\d+(?:-[A-Za-z0-9]+)?)-\d{4}$/);
+    // Strip trailing 4-digit timestamp suffix while preserving multi-segment split suffixes (e.g. 26-27-7151-80-A)
+    const strippedSuffix = rawCode.match(/^(.+?)-\d{4}$/);
     if (strippedSuffix && strippedSuffix[1]) {
       return strippedSuffix[1];
     }
@@ -47,7 +48,7 @@ export function parseScannedJobCode(rawText: string): string {
   }
 
   // 4. If it is a URL with job card in path
-  const urlMatch = clean.match(/\/job-cards(?:-pdf)?\/([A-Za-z0-9\-_]+)/i);
+  const urlMatch = clean.match(/\/(?:job-cards|job-cards-pdf|stage-update)\/([A-Za-z0-9\-_]+)/i);
   if (urlMatch && urlMatch[1]) {
     return urlMatch[1].trim();
   }
@@ -62,8 +63,8 @@ export function parseScannedJobCode(rawText: string): string {
     } catch {}
   }
 
-  // 6. Look for typical Job Card number pattern e.g. 26-27-1234 or 26-27-1234-A or 26-27-1234-1
-  const standardPattern = clean.match(/\b\d{2}-\d{2}-\d+(?:-[A-Za-z0-9]+)?\b/);
+  // 6. Look for typical Job Card number pattern including multi-segment suffixes (e.g. 26-27-7151-80 or 26-27-7151-80-A)
+  const standardPattern = clean.match(/\b\d{2}-\d{2}-\d+(?:-[A-Za-z0-9]+)*\b/);
   if (standardPattern && standardPattern[0]) {
     return standardPattern[0].trim();
   }
@@ -133,10 +134,15 @@ export const LiveCameraScannerModal: React.FC<LiveCameraScannerModalProps> = ({
   const isScanningActiveRef = useRef(false);
   const isStoppingRef = useRef(false);
   const prevIsOpenRef = useRef(false);
+  const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const viewportId = useRef('rf-live-camera-feed-viewport');
 
   // Clean stop scanner instance
   const stopScanner = useCallback(async () => {
+    if (closeTimerRef.current) {
+      clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
     isScanningActiveRef.current = false;
     if (isStoppingRef.current) return;
     if (scannerRef.current) {
@@ -178,7 +184,9 @@ export const LiveCameraScannerModal: React.FC<LiveCameraScannerModalProps> = ({
     }
 
     // Short visual confirmation before closing
-    setTimeout(() => {
+    if (closeTimerRef.current) clearTimeout(closeTimerRef.current);
+    closeTimerRef.current = setTimeout(() => {
+      closeTimerRef.current = null;
       onScanSuccessRef.current(clean, decodedText);
       onCloseRef.current();
     }, 450);

@@ -1,4 +1,5 @@
 import { getApiBaseUrl, fetchApi } from '@/lib/utils';
+import { getActiveCategoryOrNull } from '@/lib/active-module';
 
 export interface KpiMetrics {
   monthRejectionPercent: number;
@@ -206,18 +207,22 @@ export const fallbackDashboardData: LiveDashboardData = {
   todayDispatchedSqm: 0,
 };
 
-export async function fetchLiveProductionDashboard(shift?: string): Promise<LiveDashboardData> {
+export async function fetchLiveProductionDashboard(shift?: string): Promise<LiveDashboardData & { isFallback?: boolean }> {
   try {
-    const query = shift ? `?shift=${encodeURIComponent(shift)}` : '';
-    const res = await fetchApi(`/reports/live-production-dashboard${query}`);
+    const params = new URLSearchParams();
+    if (shift) params.set('shift', shift);
+    const activeCat = getActiveCategoryOrNull();
+    if (activeCat) params.set('category', activeCat);
+    const qs = params.toString();
+    const res = await fetchApi(`/reports/live-production-dashboard${qs ? `?${qs}` : ''}`);
     if (res.ok) {
       const data = await res.json();
       if (data && data.kpis) {
-        return data;
+        return { ...data, isFallback: false };
       }
     }
   } catch (err) {
     console.warn('Live production dashboard API call failed, falling back to local dataset:', err);
   }
-  return fallbackDashboardData;
+  return { ...fallbackDashboardData, isFallback: true };
 }

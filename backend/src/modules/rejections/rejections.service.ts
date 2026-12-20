@@ -1,13 +1,14 @@
 import { Injectable, NotFoundException, BadRequestException, ForbiddenException } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { DispositionDto, DispositionAction } from './rejections.dto';
+import { assertCategoryMatches, CATEGORY_FLOW_DEFINITIONS, normalizeCategory, resolveEffectiveJobCategory } from '../../common/utils/job-category.util';
 
 @Injectable()
 export class RejectionsService {
   constructor(private prisma: PrismaService) {}
 
-  async getPendingRejections() {
-    return this.prisma.stageMovementLog.findMany({
+  async getPendingRejections(category?: string) {
+    const records = await this.prisma.stageMovementLog.findMany({
       where: {
         qtyRejected: { gt: 0 },
         qcReviewStatus: 'PENDING_QC',
@@ -20,8 +21,9 @@ export class RejectionsService {
           include: {
             jobCard: {
               include: {
+                processFlowMaster: { select: { name: true, category: true } },
                 product: {
-                  select: { code: true, name: true }
+                  select: { code: true, name: true, specCardNo: true }
                 }
               }
             }
@@ -33,9 +35,16 @@ export class RejectionsService {
       },
       orderBy: { createdAt: 'asc' },
     });
+
+    const filterCategory = normalizeCategory(category);
+    if (!filterCategory) return records;
+
+    return records.filter((r) =>
+      resolveEffectiveJobCategory(r.subJobCard?.jobCard || {}) === filterCategory,
+    );
   }
 
-  async setDisposition(movementId: string, dto: DispositionDto, user: any) {
+  async setDisposition(movementId: string, dto: DispositionDto, user: any, expectedCategory?: string) {
     const roleName = user?.roleName || user?.role || user?.role?.name;
     const isQcOrAdmin = ['SUPER_ADMIN', 'QC_OFFICER', 'admin', 'qc'].includes(roleName);
 
@@ -48,7 +57,12 @@ export class RejectionsService {
       include: {
         subJobCard: {
           include: {
-            jobCard: true
+            jobCard: {
+              include: {
+                product: { select: { specCardNo: true } },
+                processFlowMaster: { select: { name: true, category: true } },
+              }
+            }
           }
         }
       }
@@ -58,12 +72,36 @@ export class RejectionsService {
       throw new NotFoundException(`Movement log with ID ${movementId} not found`);
     }
 
+    if (expectedCategory && movement.subJobCard?.jobCard) {
+      assertCategoryMatches(expectedCategory, movement.subJobCard.jobCard);
+    }
+
     if (movement.qcReviewStatus !== 'PENDING_QC') {
       throw new BadRequestException('This rejection has already been reviewed');
     }
 
-    if (dto.action === DispositionAction.REWORK && !dto.reworkStageId) {
-      throw new BadRequestException('reworkStageId is required when disposition is REWORK');
+    if (dto.action === DispositionAction.REWORK) {
+      if (!dto.reworkStageId) {
+        throw new BadRequestException('reworkStageId is required when disposition is REWORK');
+      }
+      const jcCat = resolveEffectiveJobCategory(movement.subJobCard?.jobCard || {});
+      const targetStage = await this.prisma.processStage
+        .findUnique({ where: { id: dto.reworkStageId }, select: { name: true } })
+        .catch(() => null);
+      if (!targetStage) {
+        throw new NotFoundException(`Rework target stage "${dto.reworkStageId}" not found.`);
+      }
+      const norm = (s: string) =>
+        String(s || '').toLowerCase().replace(/^\d+[\.\s\-]+/, '').replace(/[^a-z0-9]/g, '').trim();
+      const allowedSlugs = new Set<string>();
+      (CATEGORY_FLOW_DEFINITIONS[jcCat] || []).forEach((fl) =>
+        fl.stageNames.forEach((st) => allowedSlugs.add(norm(st))),
+      );
+      if (allowedSlugs.size > 0 && !allowedSlugs.has(norm(targetStage.name))) {
+        throw new BadRequestException(
+          `Selected rework stage "${targetStage.name}" does not belong to the ${jcCat}-Number process flow.`,
+        );
+      }
     }
 
     const userId = user?.id || user?.sub || user?.userId;
@@ -81,14 +119,22 @@ export class RejectionsService {
       });
 
       if (dto.action === DispositionAction.REWORK) {
-        // Spawn a new SubJobCard for Rework
-        const existingCount = await tx.subJobCard.count({
-          where: { jobCardId: movement.subJobCard.jobCardId }
+        // Pick next unused -RW<n> suffix by scanning existing sub-lot numbers (safe against deletions)
+        const existingSubs = await tx.subJobCard.findMany({
+          where: { jobCardId: movement.subJobCard.jobCardId },
+          select: { subJobCardNo: true },
         });
-        
-        // Suffix -RW1, -RW2, etc. (Or just based on count)
-        const reworkSuffix = `-RW${existingCount + 1}`;
-        const reworkSubJobCardNo = `${movement.subJobCard.jobCard.jobCardNo}${reworkSuffix}`;
+        let maxRw = 0;
+        for (const s of existingSubs) {
+          const m = s.subJobCardNo.match(/-RW(\d+)$/i);
+          if (m) maxRw = Math.max(maxRw, parseInt(m[1], 10) || 0);
+        }
+        const reworkSubJobCardNo = `${movement.subJobCard.jobCard.jobCardNo}-RW${maxRw + 1}`;
+        const parentJc = movement.subJobCard.jobCard;
+        const basePcb = Number(parentJc.totalPcbQty || parentJc.totalQty || movement.subJobCard.qty || 1);
+        const ratio = basePcb > 0 ? movement.qtyRejected / basePcb : 0;
+        const rwProdArea = parentJc.prodPnlAreaSqm ? Number((parentJc.prodPnlAreaSqm * ratio).toFixed(2)) : null;
+        const rwCustArea = parentJc.custPnlAreaSqm ? Number((parentJc.custPnlAreaSqm * ratio).toFixed(2)) : rwProdArea;
         
         const newReworkCard = await tx.subJobCard.create({
           data: {
@@ -97,6 +143,11 @@ export class RejectionsService {
             parentSubJobCardId: movement.subJobCardId,
             currentStageId: dto.reworkStageId,
             qty: movement.qtyRejected,
+            totalPcbQty: movement.qtyRejected,
+            custPnlQty: movement.qtyRejected,
+            prodPnlQty: movement.qtyRejected,
+            prodPnlAreaSqm: rwProdArea,
+            custPnlAreaSqm: rwCustArea,
             qtyReceived: movement.qtyRejected,
             qtyProcessed: 0,
             qtyHold: 0,
@@ -107,6 +158,14 @@ export class RejectionsService {
             createdById: userId,
           }
         });
+
+        // Reopen parent JobCard if it was previously marked COMPLETED
+        if (parentJc.status === 'COMPLETED') {
+          await tx.jobCard.update({
+            where: { id: parentJc.id },
+            data: { status: 'IN_PROGRESS' },
+          });
+        }
 
         // We also need to decrement the rejected quantity from the original subjobcard 
         // because it's no longer 'rejected/scrap', it's active WIP again as rework.

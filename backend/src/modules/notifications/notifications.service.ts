@@ -88,22 +88,31 @@ export class NotificationsService {
   }
 
   async markAsRead(id: string, userId?: string) {
-    return this.prisma.notification.updateMany({
-      where: { id },
-      data: { isRead: true },
-    });
-  }
-
-  async markAllAsRead(userId?: string) {
-    const where: any = { isRead: false };
+    const where: any = { id };
     if (userId) {
       where.OR = [
         { recipientUserId: userId },
         { recipientUserId: null, recipientCustomerId: null },
       ];
+    } else {
+      return { count: 0 };
     }
     return this.prisma.notification.updateMany({
       where,
+      data: { isRead: true },
+    });
+  }
+
+  async markAllAsRead(userId?: string) {
+    if (!userId) return { count: 0 };
+    return this.prisma.notification.updateMany({
+      where: {
+        isRead: false,
+        OR: [
+          { recipientUserId: userId },
+          { recipientUserId: null, recipientCustomerId: null },
+        ],
+      },
       data: { isRead: true },
     });
   }

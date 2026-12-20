@@ -14,7 +14,7 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d pcb_erp"]
+      test: [ "CMD-SHELL", "pg_isready -U postgres -d pcb_erp" ]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -26,10 +26,12 @@ services:
     container_name: pcb_erp_backend
     restart: always
     environment:
-      DATABASE_URL: "postgresql://postgres:password@postgres:5432/pcb_erp?schema=public"
-      JWT_SECRET: "rfelectro_production_jwt_secret_key_2026_super_secure"
+      DATABASE_URL: "postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-password}@postgres:5432/${POSTGRES_DB:-pcb_erp}?schema=public"
+      JWT_ACCESS_SECRET: "${JWT_ACCESS_SECRET:-change_me_in_env_access_secret}"
+      JWT_REFRESH_SECRET: "${JWT_REFRESH_SECRET:-change_me_in_env_refresh_secret}"
+      PORTAL_JWT_SECRET: "${PORTAL_JWT_SECRET:-change_me_in_env_portal_secret}"
       PORT: 3001
-      CORS_ORIGINS: "http://localhost:3000,http://localhost,http://127.0.0.1"
+      CORS_ORIGINS: "${CORS_ORIGINS:-http://localhost:3000,http://localhost,http://127.0.0.1}"
     ports:
       - "3001:3001"
     depends_on:

@@ -51,7 +51,7 @@ interface CustomerPO {
   orderQty: number;
   poDate: string;
   expectedDeliveryDate: string;
-  status: 'OPEN' | 'IN_PRODUCTION' | 'READY' | 'DISPATCHED' | 'CANCELLED';
+  status: 'OPEN' | 'IN_PRODUCTION' | 'COMPLETED' | 'CLOSED' | 'CANCELLED';
   attachmentUrl?: string | null;
   notes?: string | null;
   customer?: {
@@ -77,8 +77,8 @@ const STATUS_OPTIONS = [
   { id: 'ALL', label: 'All Orders' },
   { id: 'OPEN', label: '🔵 Open / Unlaunched' },
   { id: 'IN_PRODUCTION', label: '🟠 In Production' },
-  { id: 'READY', label: '🟢 Ready for Dispatch' },
-  { id: 'DISPATCHED', label: '🟣 Dispatched' },
+  { id: 'COMPLETED', label: '🟢 Completed' },
+  { id: 'CLOSED', label: '🟣 Closed' },
   { id: 'CANCELLED', label: '🔴 Cancelled' },
 ];
 
@@ -97,7 +97,7 @@ export default function POsPage() {
   const [editingPo, setEditingPo] = useState<CustomerPO | null>(null);
   
   const [formData, setFormData] = useState({
-    poNo: `PO-${new Date().getFullYear()}-${Math.floor(100 + Math.random() * 900)}`,
+    poNo: '',
     customerId: '',
     productId: '',
     orderQty: 1000,
@@ -496,8 +496,8 @@ export default function POsPage() {
                     >
                       <option value="OPEN">🔵 OPEN</option>
                       <option value="IN_PRODUCTION">🟠 IN PRODUCTION</option>
-                      <option value="READY">🟢 READY FOR DISPATCH</option>
-                      <option value="DISPATCHED">🟣 DISPATCHED</option>
+                      <option value="COMPLETED">🟢 COMPLETED</option>
+                      <option value="CLOSED">🟣 CLOSED</option>
                       <option value="CANCELLED">🔴 CANCELLED</option>
                     </select>
                   </td>

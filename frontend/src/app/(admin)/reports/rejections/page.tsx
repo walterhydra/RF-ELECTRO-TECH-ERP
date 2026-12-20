@@ -7,9 +7,11 @@ import { getApiBaseUrl, fetchApi } from '@/lib/utils';
 export default function RejectionsReportPage() {
   const [data, setData] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   const fetchReport = async () => {
     setLoading(true);
+    setError(null);
     try {
       const res = await fetchApi('/reports/rejections');
       if (res.ok) {
@@ -18,10 +20,12 @@ export default function RejectionsReportPage() {
         else if (json && Array.isArray(json.data)) setData(json.data);
         else setData([]);
       } else {
+        setError(res.status === 401 ? 'Session expired (401). Please sign in again.' : `Failed to load report (HTTP ${res.status}).`);
         setData([]);
       }
-    } catch (error) {
-      console.error(error);
+    } catch (err) {
+      console.error(err);
+      setError('Unable to reach server. Please check connection and retry.');
       setData([]);
     } finally {
       setLoading(false);
@@ -32,19 +36,42 @@ export default function RejectionsReportPage() {
     fetchReport();
   }, []);
 
+  const getQtyRejected = (r: any) =>
+    Number(r?.qtyRejected ?? r?.totalRejected ?? 0);
+
+  const getReasonText = (r: any) => {
+    if (r?.reason) return r.reason;
+    const entries = Object.entries(r?.reasons || {}) as Array<[string, number]>;
+    if (entries.length === 0) return 'Standard Scrap';
+    return entries.sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} (${v})`).join(', ');
+  };
+
   const exportCsv = () => {
     if (!Array.isArray(data) || data.length === 0) return;
-    const headers = ['Stage Code', 'Stage Name', 'Total Rejected (PCS)', 'Defect Reason'];
+    const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const headers = ['Stage Code', 'Stage Name', 'Total Rejected (PCS)', 'Scrapped', 'Reworked', 'Pending Review', 'Defect Reason'];
     const csvContent = [
       headers.join(','),
-      ...data.map(r => `${r.stageCode || ''},${r.stageName || ''},${r.qtyRejected || 0},"${r.reason || ''}"`)
+      ...data.map((r) => [
+        esc(r.stageCode || 'QC'),
+        esc(r.stageName || ''),
+        getQtyRejected(r),
+        Number(r.totalScrapped ?? 0),
+        Number(r.totalReworked ?? 0),
+        Number(r.pendingReview ?? 0),
+        esc(getReasonText(r)),
+      ].join(','))
     ].join('\n');
-    
+
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
-    link.href = URL.createObjectURL(blob);
+    link.href = url;
     link.download = `rejections_report_${new Date().toISOString().split('T')[0]}.csv`;
+    document.body.appendChild(link);
     link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
   };
 
   const safeData = Array.isArray(data) ? data : [];
@@ -79,6 +106,13 @@ export default function RejectionsReportPage() {
         </div>
       </div>
 
+      {error && (
+        <div className="bg-rose-50 border border-rose-200 text-rose-800 rounded-2xl p-4 text-xs font-bold flex items-center justify-between gap-3">
+          <span>{error}</span>
+          <button onClick={fetchReport} className="px-3 py-1.5 bg-rose-600 text-white rounded-lg cursor-pointer">Retry</button>
+        </div>
+      )}
+
       <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-sm">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
@@ -107,13 +141,13 @@ export default function RejectionsReportPage() {
                 </tr>
               ) : (
                 safeData.map((row: any, i: number) => (
-                  <tr key={i} className="hover:bg-slate-50/80 transition-colors">
+                  <tr key={row.stageName || i} className="hover:bg-slate-50/80 transition-colors">
                     <td className="py-3.5 px-4 font-mono font-bold text-slate-900 whitespace-nowrap">
                       <span className="px-2 py-0.5 rounded bg-slate-100 border border-slate-200">{row.stageCode || 'QC'}</span>
                     </td>
                     <td className="py-3.5 px-4 font-semibold text-slate-900">{row.stageName}</td>
-                    <td className="py-3.5 px-4 text-right font-mono font-bold text-rose-700">{row.qtyRejected?.toLocaleString()} pcs</td>
-                    <td className="py-3.5 px-4 text-slate-700">{row.reason || 'Standard Scrap'}</td>
+                    <td className="py-3.5 px-4 text-right font-mono font-bold text-rose-700">{getQtyRejected(row).toLocaleString()} pcs</td>
+                    <td className="py-3.5 px-4 text-slate-700">{getReasonText(row)}</td>
                   </tr>
                 ))
               )}

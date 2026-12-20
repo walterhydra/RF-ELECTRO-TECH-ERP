@@ -7,9 +7,11 @@ import { getApiBaseUrl, fetchApi } from '@/lib/utils';
 export default function JobCardsReportPage() {
   const [data, setData] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   const fetchReport = async () => {
     setLoading(true);
+    setError(null);
     try {
       const res = await fetchApi('/reports/job-cards');
       if (res.ok) {
@@ -18,10 +20,12 @@ export default function JobCardsReportPage() {
         else if (json && Array.isArray(json.data)) setData(json.data);
         else setData([]);
       } else {
+        setError(res.status === 401 ? 'Session expired (401). Please sign in again.' : `Failed to load report (HTTP ${res.status}).`);
         setData([]);
       }
-    } catch (error) {
-      console.error(error);
+    } catch (err) {
+      console.error(err);
+      setError('Unable to reach server. Please check connection and retry.');
       setData([]);
     } finally {
       setLoading(false);
@@ -32,19 +36,37 @@ export default function JobCardsReportPage() {
     fetchReport();
   }, []);
 
+  const getProductCode = (r: any) =>
+    r?.productCode || r?.product?.code || r?.rfePartCode || '—';
+
+  const getSubLotsCount = (r: any) =>
+    Number(r?.subJobCardsCount ?? r?.subJobCards?.length ?? 0);
+
   const exportCsv = () => {
     if (!Array.isArray(data) || data.length === 0) return;
+    const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const headers = ['Job Card No', 'Product Code', 'Total Qty', 'Sub-Job Batches', 'Status', 'Created Date'];
     const csvContent = [
       headers.join(','),
-      ...data.map(r => `${r.jobCardNo || ''},${r.productCode || ''},${r.totalQty || 0},${r.subJobCardsCount || 0},${r.status || ''},${r.createdAt ? new Date(r.createdAt).toLocaleDateString() : ''}`)
+      ...data.map((r) => [
+        esc(r.jobCardNo || ''),
+        esc(getProductCode(r)),
+        Number(r.totalPcbQty ?? r.totalQty ?? 0),
+        getSubLotsCount(r),
+        esc(r.status || ''),
+        esc(r.createdAt ? new Date(r.createdAt).toLocaleDateString('en-GB') : ''),
+      ].join(','))
     ].join('\n');
-    
+
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
-    link.href = URL.createObjectURL(blob);
+    link.href = url;
     link.download = `job_cards_report_${new Date().toISOString().split('T')[0]}.csv`;
+    document.body.appendChild(link);
     link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
   };
 
   const safeData = Array.isArray(data) ? data : [];
@@ -79,6 +101,13 @@ export default function JobCardsReportPage() {
         </div>
       </div>
 
+      {error && (
+        <div className="bg-rose-50 border border-rose-200 text-rose-800 rounded-2xl p-4 text-xs font-bold flex items-center justify-between gap-3">
+          <span>{error}</span>
+          <button onClick={fetchReport} className="px-3 py-1.5 bg-rose-600 text-white rounded-lg cursor-pointer">Retry</button>
+        </div>
+      )}
+
       <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-sm">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
@@ -108,11 +137,11 @@ export default function JobCardsReportPage() {
                 </tr>
               ) : (
                 safeData.map((row: any, i: number) => (
-                  <tr key={i} className="hover:bg-slate-50/80 transition-colors">
+                  <tr key={row.id || i} className="hover:bg-slate-50/80 transition-colors">
                     <td className="py-3.5 px-4 font-mono font-bold text-slate-900 whitespace-nowrap">{row.jobCardNo}</td>
-                    <td className="py-3.5 px-4 font-semibold text-slate-900">{row.productCode}</td>
-                    <td className="py-3.5 px-4 text-right font-mono font-bold text-purple-700">{row.totalQty?.toLocaleString()} pcs</td>
-                    <td className="py-3.5 px-4 text-right font-mono font-bold text-slate-900">{row.subJobCardsCount || 0} Batches</td>
+                    <td className="py-3.5 px-4 font-semibold text-slate-900">{getProductCode(row)}</td>
+                    <td className="py-3.5 px-4 text-right font-mono font-bold text-purple-700">{Number(row.totalPcbQty ?? row.totalQty ?? 0).toLocaleString()} pcs</td>
+                    <td className="py-3.5 px-4 text-right font-mono font-bold text-slate-900">{getSubLotsCount(row)} Batches</td>
                     <td className="py-3.5 px-4 whitespace-nowrap">
                       <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-purple-50 text-purple-700 border border-purple-200">
                         {row.status || 'ACTIVE'}

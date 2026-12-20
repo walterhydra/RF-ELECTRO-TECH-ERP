@@ -6,6 +6,7 @@ import { RbacGuard } from '../../common/guards/rbac.guard';
 import { RequirePermissions } from '../../common/decorators/require-permissions.decorator';
 import { Public } from '../../common/decorators/public.decorator';
 import { JobCardStatus } from '@prisma/client';
+import { assertCategoryMatches, resolveRequestCategory } from '../../common/utils/job-category.util';
 
 @ApiTags('Job Cards')
 @Controller('job-cards')
@@ -69,7 +70,11 @@ export class JobCardsController {
   @ApiOperation({ summary: 'List all Job Cards with optional status and search filters' })
   async findAll(@Query() query: any, @Req() req: any) {
     const user = this.resolveUser(req);
-    return this.jobCardsService.findAll(query, user);
+    const reqCategory = resolveRequestCategory(query?.category, req);
+    return this.jobCardsService.findAll(
+      reqCategory ? { ...query, category: reqCategory } : query,
+      user,
+    );
   }
 
   @Post('create')
@@ -88,7 +93,11 @@ export class JobCardsController {
     try {
       const user = this.resolveUser(req, body);
       const createdById = user?.sub || user?.id || user?.userId;
-      const res = await this.jobCardsService.createJobCard(body, createdById);
+      const reqCategory = resolveRequestCategory(body?.expectedCategory || body?.category, req);
+      const payload = reqCategory
+        ? { ...body, expectedCategory: body?.expectedCategory || reqCategory, category: body?.category || reqCategory }
+        : body;
+      const res = await this.jobCardsService.createJobCard(payload, createdById);
       console.log('--- SUCCESS IN CONTROLLER createJobCard ---', res?.jobCardNo || res?.id);
       return res;
     } catch (err: any) {
@@ -101,15 +110,16 @@ export class JobCardsController {
   @Public()
   @ApiOperation({ summary: 'Generate Job Card from Customer Purchase Order' })
   @ApiResponse({ status: 201, description: 'Job Card generated successfully' })
-  async generateFromPo(@Body() body: { customerPoId: string }, @Req() req: any) {
+  async generateFromPo(@Body() body: { customerPoId: string; expectedCategory?: string; category?: string }, @Req() req: any) {
     console.log('--- ROUTE HIT: POST /job-cards/generate ---');
     const user = this.resolveUser(req, body);
     const createdById = user?.sub || user?.id || user?.userId;
-    return this.jobCardsService.generateFromPo(body.customerPoId, createdById);
+    const reqCategory = resolveRequestCategory(body?.expectedCategory || body?.category, req);
+    return this.jobCardsService.generateFromPo(body.customerPoId, createdById, reqCategory || undefined);
   }
 
   @Get('seed-cloud-db')
-  @Public()
+  @RequirePermissions('settings.manage')
   @ApiOperation({ summary: 'Explicitly seed cloud database with default production Job Cards' })
   async seedCloudDb() {
     console.log('--- ROUTE HIT: GET /job-cards/seed-cloud-db ---');
@@ -119,24 +129,31 @@ export class JobCardsController {
   @Get(':id')
   @Public()
   @ApiOperation({ summary: 'Get single Job Card details with full hierarchy and stages' })
-  async findOne(@Param('id') id: string) {
+  async findOne(@Param('id') id: string, @Query('category') category?: string, @Req() req?: any) {
     console.log('--- ROUTE HIT: GET /job-cards/:id ---', id);
-    return this.jobCardsService.findOne(id);
+    const card = await this.jobCardsService.findOne(id);
+    const reqCategory = resolveRequestCategory(category, req);
+    if (reqCategory && card) {
+      assertCategoryMatches(reqCategory, card);
+    }
+    return card;
   }
 
   @Put(':id')
   @Public()
   @ApiOperation({ summary: 'Update an existing Job Card (PUT)' })
-  async updateJobCardPut(@Param('id') id: string, @Body() body: any) {
-    return this.updateJobCard(id, body);
+  async updateJobCardPut(@Param('id') id: string, @Body() body: any, @Req() req: any) {
+    return this.updateJobCard(id, body, req);
   }
 
   @Patch(':id')
   @Public()
   @ApiOperation({ summary: 'Update an existing Job Card' })
-  async updateJobCard(@Param('id') id: string, @Body() body: any) {
+  async updateJobCard(@Param('id') id: string, @Body() body: any, @Req() req: any) {
     console.log('--- ROUTE HIT: PUT/PATCH /job-cards/:id ---', id);
-    return this.jobCardsService.updateJobCard(id, body);
+    const reqCategory = resolveRequestCategory(body?.expectedCategory || body?.category, req);
+    const payload = reqCategory ? { ...body, expectedCategory: body?.expectedCategory || reqCategory } : body;
+    return this.jobCardsService.updateJobCard(id, payload);
   }
 
   @Post(':id/split')
@@ -146,6 +163,11 @@ export class JobCardsController {
   async splitJobCard(@Param('id') id: string, @Body() body: any, @Req() req: any) {
     const user = this.resolveUser(req, body);
     const createdById = user?.sub || user?.id || user?.userId;
+    const reqCategory = resolveRequestCategory(body?.expectedCategory || body?.category, req);
+    if (reqCategory) {
+      const card = await this.jobCardsService.findOne(id);
+      if (card) assertCategoryMatches(reqCategory, card);
+    }
     return this.jobCardsService.splitJobCard(id, body, createdById);
   }
 
@@ -156,7 +178,9 @@ export class JobCardsController {
   async launchJobCardRoot(@Body() body: any, @Req() req: any) {
     const user = this.resolveUser(req, body);
     const targetId = body?.id || body?.cardId || body?.jobCardNo || body?.subJobCardNo || '';
-    return this.jobCardsService.launchJobCard(targetId, user, body);
+    const reqCategory = resolveRequestCategory(body?.expectedCategory || body?.category, req);
+    const payload = reqCategory ? { ...body, expectedCategory: body?.expectedCategory || reqCategory } : body;
+    return this.jobCardsService.launchJobCard(targetId, user, payload);
   }
 
   @Post(':id/launch')
@@ -166,28 +190,49 @@ export class JobCardsController {
   async launchJobCard(@Param('id') id: string, @Body() body: any, @Req() req: any) {
     const user = this.resolveUser(req, body);
     const targetId = id || body?.id || body?.cardId || body?.jobCardNo || body?.subJobCardNo || '';
-    return this.jobCardsService.launchJobCard(targetId, user, body);
+    const reqCategory = resolveRequestCategory(body?.expectedCategory || body?.category, req);
+    const payload = reqCategory ? { ...body, expectedCategory: body?.expectedCategory || reqCategory } : body;
+    return this.jobCardsService.launchJobCard(targetId, user, payload);
   }
 
   @Patch(':id/status')
   @Public()
   @ApiOperation({ summary: 'Update Job Card status' })
-  async updateStatus(@Param('id') id: string, @Body() body: { status: JobCardStatus }) {
+  async updateStatus(
+    @Param('id') id: string,
+    @Body() body: { status: JobCardStatus; expectedCategory?: string; category?: string },
+    @Req() req: any,
+  ) {
+    const reqCategory = resolveRequestCategory(body?.expectedCategory || body?.category, req);
+    if (reqCategory) {
+      const card = await this.jobCardsService.findOne(id);
+      if (card) assertCategoryMatches(reqCategory, card);
+    }
     return this.jobCardsService.updateStatus(id, body.status);
   }
 
   @Get(':id/qr')
   @Public()
   @ApiOperation({ summary: 'Get high-resolution PNG QR Code data URL for Job Card sticker printing' })
-  async getQrCodeImage(@Param('id') id: string) {
+  async getQrCodeImage(@Param('id') id: string, @Query('category') category?: string, @Req() req?: any) {
+    const reqCategory = resolveRequestCategory(category, req);
+    if (reqCategory) {
+      const card = await this.jobCardsService.findOne(id);
+      if (card) assertCategoryMatches(reqCategory, card);
+    }
     return this.jobCardsService.getQrCodeImage(id);
   }
 
   @Get(':id/history')
   @Public()
   @ApiOperation({ summary: 'Get full chronological traceability timeline for Job Card and all its Sub Job Cards' })
-  async getTraceabilityHistory(@Param('id') id: string, @Req() req: any) {
+  async getTraceabilityHistory(@Param('id') id: string, @Query('category') category?: string, @Req() req?: any) {
     const user = this.resolveUser(req);
+    const reqCategory = resolveRequestCategory(category, req);
+    if (reqCategory) {
+      const card = await this.jobCardsService.findOne(id);
+      if (card) assertCategoryMatches(reqCategory, card);
+    }
     return this.jobCardsService.getTraceabilityHistory(id, user);
   }
 
@@ -217,12 +262,14 @@ export class JobCardsController {
   @ApiOperation({ summary: 'Execute Full Job Movement to next process stage' })
   async moveFull(
     @Param('id') pathId: string,
-    @Body() body: { id?: string; cardId?: string; jobId?: string; jobCardNo?: string; rejectPcbQty?: number; rejectQty?: number; remark?: string; remarkType?: string; status?: string },
+    @Body() body: { id?: string; cardId?: string; jobId?: string; jobCardNo?: string; rejectPcbQty?: number; rejectQty?: number; remark?: string; remarkType?: string; status?: string; expectedCategory?: string; category?: string },
     @Req() req: any,
   ) {
     const user = this.resolveUser(req, body);
     const targetId = pathId || body?.id || body?.cardId || body?.jobId || body?.jobCardNo || '';
-    return this.jobCardsService.moveFull(targetId, body, user);
+    const reqCategory = resolveRequestCategory(body?.expectedCategory || body?.category, req);
+    const payload = reqCategory ? { ...body, expectedCategory: body?.expectedCategory || reqCategory } : body;
+    return this.jobCardsService.moveFull(targetId, payload, user);
   }
 
   @Post(':id/move-partial')
@@ -235,7 +282,9 @@ export class JobCardsController {
   ) {
     const user = this.resolveUser(req, body);
     const targetId = pathId || body?.id || body?.cardId || body?.subJobCardId || body?.subJobCardNo || body?.jobCardNo || '';
-    return this.jobCardsService.movePartial(targetId, body, user);
+    const reqCategory = resolveRequestCategory(body?.expectedCategory || body?.category, req);
+    const payload = reqCategory ? { ...body, expectedCategory: body?.expectedCategory || reqCategory } : body;
+    return this.jobCardsService.movePartial(targetId, payload, user);
   }
 
   @Post('move-partial')
@@ -244,21 +293,28 @@ export class JobCardsController {
   async movePartialRoot(@Body() body: any, @Req() req: any) {
     const user = this.resolveUser(req, body);
     const targetId = body?.id || body?.cardId || body?.subJobCardId || body?.subJobCardNo || body?.jobCardNo || '';
-    return this.jobCardsService.movePartial(targetId, body, user);
+    const reqCategory = resolveRequestCategory(body?.expectedCategory || body?.category, req);
+    const payload = reqCategory ? { ...body, expectedCategory: body?.expectedCategory || reqCategory } : body;
+    return this.jobCardsService.movePartial(targetId, payload, user);
   }
 
   @Delete('clear-all/all')
-  @Public()
-  @ApiOperation({ summary: 'Clear all Job Cards permanently' })
+  @RequirePermissions('settings.manage')
+  @ApiOperation({ summary: 'Clear all Job Cards permanently (Admin only)' })
   async clearAllJobCards() {
     return this.jobCardsService.clearAllJobCards();
   }
 
   @Delete(':id')
-  @Public()
+  @RequirePermissions('job_cards.manage', 'production.manage')
   @ApiOperation({ summary: 'Delete Job Card (Master role restricted)' })
-  async deleteJobCard(@Param('id') id: string, @Req() req: any) {
+  async deleteJobCard(@Param('id') id: string, @Query('category') category?: string, @Req() req?: any) {
     const user = this.resolveUser(req);
+    const reqCategory = resolveRequestCategory(category, req);
+    if (reqCategory) {
+      const card = await this.jobCardsService.findOne(id);
+      if (card) assertCategoryMatches(reqCategory, card);
+    }
     return this.jobCardsService.deleteJobCard(id, user);
   }
 }

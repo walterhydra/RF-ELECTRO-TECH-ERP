@@ -9,8 +9,7 @@ const TARGET_OTP_EMAIL =
   RAW_ENV_OTP_EMAIL && !BLOCKED_OTP_EMAILS.has(RAW_ENV_OTP_EMAIL)
     ? process.env.OTP_TARGET_EMAIL!.trim()
     : 'ocbpl.qms@gmail.com';
-const SENDER_EMAIL = 'ocbpl.qms@gmail.com';
-const SENDER_PASS = 'dehnhzzfsjvttbow';
+const SENDER_EMAIL = process.env.SMTP_USER || 'ocbpl.qms@gmail.com';
 
 export async function POST(req: NextRequest) {
   try {
@@ -73,17 +72,28 @@ export async function POST(req: NextRequest) {
     const signature = crypto.createHmac('sha256', HMAC_SECRET).update(tokenPayload).digest('hex');
     const tempToken = Buffer.from(`${tokenPayload}::${signature}`).toString('base64url');
 
-    // 4. Send Email via Gmail SMTP
+    // 4. Send Email via Gmail SMTP (strictly via env credentials)
+    const smtpPass = process.env.SMTP_PASS;
+    if (!smtpPass) {
+      return NextResponse.json(
+        { message: 'Email OTP service is not configured on the server.' },
+        { status: 503 },
+      );
+    }
+    const escHtml = (val: unknown) =>
+      String(val ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
     const transporter = nodemailer.createTransport({
-      host: 'smtp.gmail.com',
-      port: 465,
-      secure: true,
+      host: process.env.SMTP_HOST || 'smtp.gmail.com',
+      port: Number(process.env.SMTP_PORT || 465),
+      secure: Number(process.env.SMTP_PORT || 465) === 465,
       auth: {
-        user: SENDER_EMAIL,
-        pass: SENDER_PASS,
-      },
-      tls: {
-        rejectUnauthorized: false,
+        user: process.env.SMTP_USER || SENDER_EMAIL,
+        pass: smtpPass,
       },
     });
 
@@ -94,9 +104,9 @@ export async function POST(req: NextRequest) {
           <p style="color: #64748b; font-size: 13px; margin-top: 4px;">Security Login Verification Code</p>
         </div>
         <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 20px; text-align: center; margin-bottom: 20px;">
-          <p style="color: #475569; font-size: 14px; margin: 0 0 16px;">A login request was initiated for: <strong>${email}</strong> (${authData.user?.name || 'Authorized User'})</p>
+          <p style="color: #475569; font-size: 14px; margin: 0 0 16px;">A login request was initiated for: <strong>${escHtml(email)}</strong> (${escHtml(authData.user?.name || 'Authorized User')})</p>
           <div style="font-size: 36px; font-weight: 800; letter-spacing: 8px; color: #1e40af; padding: 14px 24px; background: #eff6ff; border: 2px dashed #93c5fd; border-radius: 8px; display: inline-block; font-family: monospace;">
-            ${otp}
+            ${escHtml(otp)}
           </div>
           <p style="color: #64748b; font-size: 12px; margin-top: 14px;">Enter this 6-digit verification code to complete sign-in. Code expires in <strong>10 minutes</strong>.</p>
         </div>
@@ -108,15 +118,18 @@ export async function POST(req: NextRequest) {
 
     try {
       await transporter.sendMail({
-        from: `"RF Electro ERP" <${SENDER_EMAIL}>`,
+        from: `"RF Electro ERP" <${process.env.SMTP_USER || SENDER_EMAIL}>`,
         to: TARGET_OTP_EMAIL,
-        subject: `RF Electro ERP - Login OTP Verification Code: ${otp}`,
+        subject: 'RF Electro ERP - Login OTP Verification Code',
         text: `Your RF Electro ERP login OTP code is: ${otp}. Valid for 10 minutes.`,
         html: htmlContent,
       });
-      console.log(`✅ [2FA OTP SENT] Email delivered to ${TARGET_OTP_EMAIL} with code ${otp}`);
     } catch (mailErr: any) {
       console.error('SMTP Send Error:', mailErr.message);
+      return NextResponse.json(
+        { message: 'Failed to deliver OTP email. Please try again.' },
+        { status: 502 },
+      );
     }
 
     return NextResponse.json({

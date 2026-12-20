@@ -1,19 +1,45 @@
-import React from 'react';
+'use client';
+
+import React, { useEffect } from 'react';
 import Link from 'next/link';
-import { LayoutDashboard, Package, FileText, Activity, Truck, LogOut } from 'lucide-react';
+import { usePathname, useRouter } from 'next/navigation';
+import { LayoutDashboard, Package, FileText, Activity, Truck, LogOut, Search } from 'lucide-react';
 
 export default function PortalLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
+  const pathname = usePathname();
+  const router = useRouter();
+  const isLoginRoute = pathname === '/portal/login';
+
+  useEffect(() => {
+    if (isLoginRoute) return;
+    const token = localStorage.getItem('portal_token') || localStorage.getItem('token');
+    if (!token) {
+      router.replace('/portal/login');
+    }
+  }, [isLoginRoute, router]);
+
+  const handleLogout = () => {
+    localStorage.removeItem('portal_token');
+    localStorage.removeItem('token');
+    router.push('/portal/login');
+  };
+
   const navItems = [
     { name: 'Dashboard', href: '/portal/dashboard', icon: LayoutDashboard },
     { name: 'My Products', href: '/portal/products', icon: Package },
     { name: 'My Orders', href: '/portal/orders', icon: FileText },
     { name: 'Job Cards & Progress', href: '/portal/job-cards', icon: Activity },
     { name: 'Dispatches & Delivery', href: '/portal/dispatches', icon: Truck },
+    { name: 'Traceability', href: '/portal/traceability', icon: Search },
   ];
+
+  if (isLoginRoute) {
+    return <main className="min-h-screen bg-slate-950 p-6">{children}</main>;
+  }
 
   return (
     <div className="flex h-screen bg-slate-950 overflow-hidden">
@@ -51,9 +77,14 @@ export default function PortalLayout({
           <div className="text-[10px] text-blue-400 font-mono">SCOPED ORDER TRACKING</div>
           <div className="flex items-center gap-4">
             <span className="text-xs font-mono text-slate-300">Welcome, Valued Customer</span>
-            <Link href="/login" className="p-2 text-slate-400 hover:text-red-400 transition-colors">
+            <button
+              type="button"
+              onClick={handleLogout}
+              title="Logout"
+              className="p-2 text-slate-400 hover:text-red-400 transition-colors cursor-pointer"
+            >
               <LogOut className="w-4 h-4" />
-            </Link>
+            </button>
           </div>
         </header>
 

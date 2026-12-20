@@ -1,16 +1,51 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
-import { normalizeCategory, resolveEffectiveJobCategory } from '../../common/utils/job-category.util';
+import {
+  CATEGORY_FLOW_DEFINITIONS,
+  detectCategoryFromPartCode,
+  normalizeCategory,
+  resolveEffectiveJobCategory,
+} from '../../common/utils/job-category.util';
 
 @Injectable()
 export class ReportsService {
-  constructor(private prisma: PrismaService) {}
+  constructor(private prisma: PrismaService) { }
 
-  async getRejectionSummary() {
+  private normalizeStageSlug(name?: string | null): string {
+    return String(name || '')
+      .toLowerCase()
+      .replace(/^\d+[\.\s\-]+/, '')
+      .replace(/[^a-z0-9]/g, '')
+      .trim();
+  }
+
+  private filterAndOrderStagesForCategory<T extends { name: string }>(
+    stages: T[],
+    filterCategory: 'D' | 'S' | 'M' | null,
+  ): T[] {
+    if (!filterCategory) return stages;
+    const flowStages = CATEGORY_FLOW_DEFINITIONS[filterCategory]?.[0]?.stageNames || [];
+    if (flowStages.length === 0) return stages;
+    const orderMap = new Map<string, number>();
+    flowStages.forEach((s, idx) => {
+      orderMap.set(this.normalizeStageSlug(s), idx);
+    });
+    return stages
+      .filter((st) => orderMap.has(this.normalizeStageSlug(st.name)))
+      .sort(
+        (a, b) =>
+          (orderMap.get(this.normalizeStageSlug(a.name)) ?? 999) -
+          (orderMap.get(this.normalizeStageSlug(b.name)) ?? 999),
+      );
+  }
+
+  async getRejectionSummary(category?: string) {
+    const filterCategory =
+      category && category.toUpperCase() !== 'ALL' ? normalizeCategory(category) : null;
     // A query grouping by stage and qcReviewStatus (e.g. APPROVED_SCRAP vs APPROVED_REWORK)
     // Prisma grouping by stageId, but we might want more details, so we can fetch all and group in memory 
     // or use groupBy if suitable. Let's fetch the detailed movements with qtyRejected > 0
-    const rejections = await this.prisma.stageMovementLog.findMany({
+    const rawRejections = await this.prisma.stageMovementLog.findMany({
       where: {
         qtyRejected: { gt: 0 }
       },
@@ -20,7 +55,10 @@ export class ReportsService {
           select: {
             jobCard: {
               select: {
-                product: { select: { code: true, name: true } }
+                category: true,
+                rfePartCode: true,
+                processFlowMaster: { select: { name: true, category: true } },
+                product: { select: { code: true, name: true, specCardNo: true } }
               }
             }
           }
@@ -29,15 +67,27 @@ export class ReportsService {
       orderBy: { createdAt: 'desc' }
     });
 
+    const rejections = filterCategory
+      ? rawRejections.filter(
+        (r) => resolveEffectiveJobCategory(r.subJobCard?.jobCard || {}) === filterCategory,
+      )
+      : rawRejections;
+
     // We can group them by stage for the frontend
     const summaryByStage: Record<string, any> = {};
 
     for (const r of rejections) {
       const stageName = r.stage?.name || 'Unknown Stage';
+      const stageCode =
+        r.stage?.code ||
+        stageName.replace(/^\d+[\.\s\-]+/, '').slice(0, 6).toUpperCase() ||
+        'QC';
       if (!summaryByStage[stageName]) {
         summaryByStage[stageName] = {
+          stageCode,
           stageName,
           totalRejected: 0,
+          qtyRejected: 0,
           totalScrapped: 0,
           totalReworked: 0,
           pendingReview: 0,
@@ -47,6 +97,7 @@ export class ReportsService {
 
       const summary = summaryByStage[stageName];
       summary.totalRejected += r.qtyRejected;
+      summary.qtyRejected += r.qtyRejected;
 
       if (r.qcReviewStatus === 'APPROVED_SCRAP') summary.totalScrapped += r.qtyRejected;
       else if (r.qcReviewStatus === 'APPROVED_REWORK') summary.totalReworked += r.qtyRejected;
@@ -57,12 +108,24 @@ export class ReportsService {
       }
     }
 
-    return Object.values(summaryByStage);
+    return Object.values(summaryByStage).map((s: any) => {
+      const reasonEntries = Object.entries(s.reasons || {}) as Array<[string, number]>;
+      const topReasonText = reasonEntries
+        .sort((a, b) => b[1] - a[1])
+        .map(([k, v]) => `${k} (${v})`)
+        .join(', ');
+      return {
+        ...s,
+        reason: topReasonText || 'Standard Scrap',
+      };
+    });
   }
 
-  async getReworkStatus() {
+  async getReworkStatus(category?: string) {
+    const filterCategory =
+      category && category.toUpperCase() !== 'ALL' ? normalizeCategory(category) : null;
     // Rework sub job cards have isRework = true
-    return this.prisma.subJobCard.findMany({
+    const records = await this.prisma.subJobCard.findMany({
       where: {
         isRework: true
       },
@@ -70,7 +133,8 @@ export class ReportsService {
         currentStage: { select: { name: true, code: true } },
         jobCard: {
           include: {
-            product: { select: { code: true, name: true } },
+            processFlowMaster: { select: { name: true, category: true } },
+            product: { select: { code: true, name: true, specCardNo: true } },
             customerPO: { include: { customer: { select: { companyName: true } } } }
           }
         },
@@ -78,14 +142,37 @@ export class ReportsService {
       },
       orderBy: { createdAt: 'desc' }
     });
+    if (!filterCategory) return records;
+    return records.filter(
+      (r) => resolveEffectiveJobCategory(r.jobCard || {}) === filterCategory,
+    );
   }
-  async getDailyProduction() {
-    const movements = await this.prisma.stageMovementLog.findMany({
+  async getDailyProduction(category?: string) {
+    const filterCategory =
+      category && category.toUpperCase() !== 'ALL' ? normalizeCategory(category) : null;
+    const rawMovements = await this.prisma.stageMovementLog.findMany({
       include: {
-        stage: { select: { name: true, code: true } }
+        stage: { select: { name: true, code: true } },
+        subJobCard: {
+          select: {
+            jobCard: {
+              select: {
+                category: true,
+                rfePartCode: true,
+                processFlowMaster: { select: { name: true, category: true } },
+                product: { select: { specCardNo: true } },
+              },
+            },
+          },
+        },
       },
       orderBy: { createdAt: 'desc' }
     });
+    const movements = filterCategory
+      ? rawMovements.filter(
+        (m) => resolveEffectiveJobCategory(m.subJobCard?.jobCard || {}) === filterCategory,
+      )
+      : rawMovements;
 
     const dailyByStage: Record<string, any> = {};
 
@@ -114,162 +201,295 @@ export class ReportsService {
     return Object.values(dailyByStage).sort((a: any, b: any) => b.date.localeCompare(a.date));
   }
 
-  async getWip() {
+  async getWip(category?: string) {
+    const filterCategory =
+      category && category.toUpperCase() !== 'ALL' ? normalizeCategory(category) : null;
+
     const activeSubCards = await this.prisma.subJobCard.findMany({
       where: {
         status: { in: ['PENDING_LAUNCH', 'IN_STAGE', 'ON_HOLD'] }
       },
       include: {
-        currentStage: { select: { name: true, code: true } },
-        jobCard: { select: { jobCardNo: true, product: { select: { name: true } } } }
-      }
+        currentStage: { select: { name: true, code: true, defaultOrder: true } },
+        jobCard: {
+          select: {
+            jobCardNo: true,
+            category: true,
+            rfePartCode: true,
+            processFlowMaster: { select: { name: true, category: true } },
+            product: { select: { name: true, specCardNo: true } },
+          },
+        },
+      },
     });
 
     const wipByStage: Record<string, any> = {};
 
     for (const card of activeSubCards) {
+      const cardCat = resolveEffectiveJobCategory(card.jobCard || {});
+      if (filterCategory && cardCat !== filterCategory) continue;
+
       const stageName = card.currentStage?.name || 'Pending Launch';
+      const stageCode =
+        card.currentStage?.code ||
+        stageName.replace(/^\d+[\.\s\-]+/, '').slice(0, 6).toUpperCase() ||
+        'STG';
+      const qtyVal = Number(card.totalPcbQty || card.qty || 0);
+      const areaVal = Number(card.custPnlAreaSqm || card.prodPnlAreaSqm || 0);
+
       if (!wipByStage[stageName]) {
         wipByStage[stageName] = {
+          stageCode,
           stageName,
+          defaultOrder: card.currentStage?.defaultOrder ?? 999,
           totalLots: 0,
+          subJobCardsCount: 0,
           totalQty: 0,
-          lots: []
+          wipQty: 0,
+          areaSqm: 0,
+          categoryCounts: { D: 0, S: 0, M: 0 },
+          lots: [],
         };
       }
       wipByStage[stageName].totalLots += 1;
-      // Pending qty is what is available to forward + what is held
-      const pendingQty = Math.max(0, card.qtyProcessed - card.qtyHold) + card.qtyHold + (card.qty - card.qtyReceived);
-      // Wait, WIP is essentially the card's entire active quantity. Let's just use card.qty
-      wipByStage[stageName].totalQty += card.qty;
+      wipByStage[stageName].subJobCardsCount += 1;
+      wipByStage[stageName].totalQty += qtyVal;
+      wipByStage[stageName].wipQty += qtyVal;
+      wipByStage[stageName].areaSqm = Number((wipByStage[stageName].areaSqm + areaVal).toFixed(2));
+      wipByStage[stageName].categoryCounts[cardCat] =
+        (wipByStage[stageName].categoryCounts[cardCat] || 0) + 1;
       wipByStage[stageName].lots.push({
         subJobCardNo: card.subJobCardNo,
+        jobCardNo: card.jobCard?.jobCardNo || card.subJobCardNo,
+        category: cardCat,
         productName: card.jobCard?.product?.name,
-        qty: card.qty
+        qty: qtyVal,
+        areaSqm: Number(areaVal.toFixed(2)),
       });
     }
 
-    return Object.values(wipByStage);
+    return Object.values(wipByStage).sort(
+      (a: any, b: any) => (a.defaultOrder ?? 999) - (b.defaultOrder ?? 999),
+    );
   }
 
-  async getJobCards() {
-    return this.prisma.jobCard.findMany({
+  async getJobCards(category?: string) {
+    const filterCategory =
+      category && category.toUpperCase() !== 'ALL' ? normalizeCategory(category) : null;
+    const cards = await this.prisma.jobCard.findMany({
       include: {
-        product: { select: { code: true, name: true } },
-        customerPO: { select: { poNo: true, customer: { select: { companyName: true } } } }
+        product: { select: { code: true, name: true, specCardNo: true } },
+        processFlowMaster: { select: { name: true, category: true } },
+        customerPO: { select: { poNo: true, customer: { select: { companyName: true } } } },
+        subJobCards: { select: { id: true } },
       },
       orderBy: { createdAt: 'desc' }
     });
+    const enriched = cards.map((jc) => ({
+      ...jc,
+      category: resolveEffectiveJobCategory(jc),
+    }));
+    if (!filterCategory) return enriched;
+    return enriched.filter((jc) => jc.category === filterCategory);
   }
 
-  async getDispatch() {
-    return this.prisma.dispatch.findMany({
+  async getDispatch(category?: string) {
+    const filterCategory =
+      category && category.toUpperCase() !== 'ALL' ? normalizeCategory(category) : null;
+    const dispatches = await this.prisma.dispatch.findMany({
       include: {
         jobCard: {
-          select: { jobCardNo: true, product: { select: { name: true } }, customerPO: { select: { customer: { select: { companyName: true } } } } }
+          select: {
+            jobCardNo: true,
+            category: true,
+            rfePartCode: true,
+            processFlowMaster: { select: { name: true, category: true } },
+            product: { select: { name: true, specCardNo: true } },
+            customerPO: { select: { customer: { select: { companyName: true } } } },
+          }
         }
       },
       orderBy: { createdAt: 'desc' }
     });
+    const enriched = dispatches.map((d) => ({
+      ...d,
+      category: d.jobCard ? resolveEffectiveJobCategory(d.jobCard) : (normalizeCategory(d.category) || 'D'),
+    }));
+    if (!filterCategory) return enriched;
+    return enriched.filter((d) => d.category === filterCategory);
   }
 
-  async getOrders() {
-    return this.prisma.customerPO.findMany({
+  async getOrders(category?: string) {
+    const filterCategory =
+      category && category.toUpperCase() !== 'ALL' ? normalizeCategory(category) : null;
+    const orders = await this.prisma.customerPO.findMany({
       include: {
         customer: { select: { companyName: true } },
-        product: { select: { code: true, name: true } },
-        jobCards: { select: { totalQty: true, status: true } }
+        product: {
+          select: {
+            code: true,
+            name: true,
+            specCardNo: true,
+            processFlow: { select: { name: true, category: true } },
+          },
+        },
+        jobCards: { select: { totalQty: true, status: true, category: true, rfePartCode: true } }
       },
       orderBy: { poDate: 'desc' }
     });
+    if (!filterCategory) return orders;
+    return orders.filter((po) => {
+      if (po.jobCards && po.jobCards.length > 0) {
+        return po.jobCards.some(
+          (jc) =>
+            resolveEffectiveJobCategory({
+              category: jc.category,
+              rfePartCode: jc.rfePartCode,
+              product: po.product,
+              processFlowMaster: po.product?.processFlow,
+            }) === filterCategory,
+        );
+      }
+      const fromProduct =
+        detectCategoryFromPartCode(po.product?.specCardNo) ||
+        normalizeCategory(po.product?.processFlow?.category);
+      return fromProduct === filterCategory;
+    });
   }
 
-  async getTraceability(jobCardNo: string) {
-    // Determine if it's a sub-job card or a main job card
-    const isSubJobCard = jobCardNo.includes('-');
-    
-    if (isSubJobCard) {
-      const subCard = await this.prisma.subJobCard.findUnique({
-        where: { subJobCardNo: jobCardNo },
-        include: {
-          jobCard: { select: { jobCardNo: true, product: { select: { name: true } } } },
-          currentStage: { select: { name: true } },
-          movements: {
-            include: { stage: { select: { name: true } }, createdBy: { select: { name: true } } },
-            orderBy: { createdAt: 'asc' }
+  async getTraceability(jobCardNo: string, category?: string) {
+    const filterCategory =
+      category && category.toUpperCase() !== 'ALL' ? normalizeCategory(category) : null;
+
+    // Look up exact Job Card number first (real jobCardNos contain hyphens like 26-27-7151-80)
+    const jobCard = await this.prisma.jobCard.findUnique({
+      where: { jobCardNo },
+      include: {
+        processFlowMaster: { select: { name: true, category: true } },
+        product: { select: { name: true, specCardNo: true } },
+        subJobCards: {
+          include: {
+            currentStage: { select: { name: true } },
+            movements: {
+              include: { stage: { select: { name: true } }, createdBy: { select: { name: true } } },
+              orderBy: { createdAt: 'asc' }
+            }
           },
-          parentSubJobCard: { select: { subJobCardNo: true } },
-          childSubJobCards: { select: { subJobCardNo: true } }
+          orderBy: { createdAt: 'asc' }
         }
-      });
-      return { type: 'SUB_JOB_CARD', data: subCard };
-    } else {
-      const jobCard = await this.prisma.jobCard.findUnique({
-        where: { jobCardNo },
-        include: {
-          product: { select: { name: true } },
-          subJobCards: {
-            include: {
-              currentStage: { select: { name: true } },
-              movements: {
-                include: { stage: { select: { name: true } }, createdBy: { select: { name: true } } },
-                orderBy: { createdAt: 'asc' }
-              }
-            },
-            orderBy: { createdAt: 'asc' }
-          }
-        }
-      });
+      }
+    });
+
+    if (jobCard) {
+      if (filterCategory && resolveEffectiveJobCategory(jobCard) !== filterCategory) {
+        return { type: 'JOB_CARD', data: null };
+      }
       return { type: 'JOB_CARD', data: jobCard };
     }
+
+    // Fall back to exact Sub-Job Card lookup (e.g., split lots like 26-27-7151-80-A)
+    const subCard = await this.prisma.subJobCard.findUnique({
+      where: { subJobCardNo: jobCardNo },
+      include: {
+        jobCard: {
+          select: {
+            jobCardNo: true,
+            category: true,
+            rfePartCode: true,
+            processFlowMaster: { select: { name: true, category: true } },
+            product: { select: { name: true, specCardNo: true } },
+          },
+        },
+        currentStage: { select: { name: true } },
+        movements: {
+          include: { stage: { select: { name: true } }, createdBy: { select: { name: true } } },
+          orderBy: { createdAt: 'asc' }
+        },
+        parentSubJobCard: { select: { subJobCardNo: true } },
+        childSubJobCards: { select: { subJobCardNo: true } }
+      }
+    });
+
+    if (subCard && filterCategory && resolveEffectiveJobCategory(subCard.jobCard || {}) !== filterCategory) {
+      return { type: 'SUB_JOB_CARD', data: null };
+    }
+    return { type: 'SUB_JOB_CARD', data: subCard };
   }
 
-  async getAllTraceability(query?: { search?: string; type?: string; limit?: number }) {
-    const where: any = {};
+  async getAllTraceability(query?: { search?: string; type?: string; limit?: number; category?: string }) {
+    const filterCategory =
+      query?.category && query.category.toUpperCase() !== 'ALL' ? normalizeCategory(query.category) : null;
+    const andConditions: any[] = [];
     if (query?.search && query.search.trim()) {
       const s = query.search.trim();
-      where.OR = [
-        { subJobCard: { subJobCardNo: { contains: s, mode: 'insensitive' } } },
-        { subJobCard: { jobCard: { jobCardNo: { contains: s, mode: 'insensitive' } } } },
-        { stage: { name: { contains: s, mode: 'insensitive' } } },
-        { remarks: { contains: s, mode: 'insensitive' } },
-        { rejectionReason: { contains: s, mode: 'insensitive' } },
-      ];
+      andConditions.push({
+        OR: [
+          { subJobCard: { subJobCardNo: { contains: s, mode: 'insensitive' } } },
+          { subJobCard: { jobCard: { jobCardNo: { contains: s, mode: 'insensitive' } } } },
+          { stage: { name: { contains: s, mode: 'insensitive' } } },
+          { remarks: { contains: s, mode: 'insensitive' } },
+          { rejectionReason: { contains: s, mode: 'insensitive' } },
+        ],
+      });
     }
     if (query?.type === 'REJECTION') {
-      where.OR = [
-        { qtyRejected: { gt: 0 } },
-        { remarkType: { contains: 'REJECT' } },
-      ];
+      andConditions.push({
+        OR: [
+          { qtyRejected: { gt: 0 } },
+          { remarkType: { contains: 'REJECT' } },
+        ],
+      });
     } else if (query?.type === 'PARTIAL') {
-      where.OR = [
-        { remarkType: 'INCOMPLETE_MOVEMENT' },
-        { qtyHold: { gt: 0 } },
-      ];
+      andConditions.push({
+        OR: [
+          { remarkType: 'INCOMPLETE_MOVEMENT' },
+          { qtyHold: { gt: 0 } },
+        ],
+      });
     }
+    const where: any = andConditions.length > 0 ? { AND: andConditions } : {};
 
-    const logs = await this.prisma.stageMovementLog.findMany({
+    const parsedLimit = Number(query?.limit);
+    const limitNum = Number.isFinite(parsedLimit) && parsedLimit > 0 ? Math.min(Math.floor(parsedLimit), 1000) : 200;
+    const rawLogs = await this.prisma.stageMovementLog.findMany({
       where,
       include: {
         stage: true,
         createdBy: { select: { id: true, name: true, role: { select: { name: true } } } },
         subJobCard: {
           include: {
-            jobCard: { select: { id: true, jobCardNo: true, product: { select: { name: true, code: true } } } },
+            jobCard: {
+              select: {
+                id: true,
+                jobCardNo: true,
+                category: true,
+                rfePartCode: true,
+                processFlowMaster: { select: { name: true, category: true } },
+                product: { select: { name: true, code: true, specCardNo: true } },
+              },
+            },
           },
         },
       },
       orderBy: { createdAt: 'desc' },
-      take: query?.limit ? Number(query.limit) : 200,
+      // When filtering by category, fetch a larger batch before slicing so S/M logs aren't crowded out
+      take: filterCategory ? Math.max(limitNum * 5, 1000) : limitNum,
     });
 
-    return logs.map((l) => {
+    const filteredLogs = filterCategory
+      ? rawLogs.filter(
+        (l) => resolveEffectiveJobCategory(l.subJobCard?.jobCard || {}) === filterCategory,
+      )
+      : rawLogs;
+
+    return filteredLogs.slice(0, limitNum).map((l) => {
       const isRej = (l.qtyRejected || 0) > 0 || String(l.remarkType || '').includes('REJECT');
       const isPart = l.remarkType === 'INCOMPLETE_MOVEMENT' || ((l.qtyForwarded || 0) < (l.qtyReceived || 0) && (l.qtyReceived || 0) > 0);
       const remainingHold = Math.max(0, (l.qtyReceived || 0) - (l.qtyForwarded || 0) - (l.qtyRejected || 0));
 
       return {
         id: l.id,
+        category: resolveEffectiveJobCategory(l.subJobCard?.jobCard || {}),
         jobCardNo: l.subJobCard?.jobCard?.jobCardNo || l.subJobCard?.subJobCardNo || '—',
         subJobCardNo: l.subJobCard?.subJobCardNo || '—',
         stageName: l.stage?.name || 'Stage',
@@ -288,66 +508,146 @@ export class ReportsService {
     });
   }
 
-  async exportData(type: string) {
+  async exportData(type: string, category?: string) {
     let data: any[] = [];
     if (type === 'orders') {
-      data = await this.getOrders();
+      data = (await this.getOrders(category)).map((o: any) => ({
+        poNo: o.poNo,
+        customer: o.customer?.companyName || '',
+        product: o.product?.name || '',
+        orderQty: o.orderQty ?? 0,
+        poDate: o.poDate instanceof Date ? o.poDate.toISOString().split('T')[0] : o.poDate || '',
+        expectedDeliveryDate:
+          o.expectedDeliveryDate instanceof Date
+            ? o.expectedDeliveryDate.toISOString().split('T')[0]
+            : o.expectedDeliveryDate || '',
+        status: o.status || '',
+      }));
     } else if (type === 'job-cards') {
-      data = await this.getJobCards();
+      data = (await this.getJobCards(category)).map((j: any) => ({
+        jobCardNo: j.jobCardNo,
+        category: j.category || '',
+        poNo: j.customerPO?.poNo || '',
+        customer: j.customerPO?.customer?.companyName || '',
+        product: j.product?.name || '',
+        totalPcbQty: j.totalPcbQty ?? j.totalQty ?? 0,
+        status: j.status || '',
+        subLotsCount: Array.isArray(j.subJobCards) ? j.subJobCards.length : 0,
+      }));
     } else if (type === 'dispatch') {
-      data = await this.getDispatch();
+      data = (await this.getDispatch(category)).map((d: any) => ({
+        dispatchNo: d.dispatchNo || '',
+        category: d.category || '',
+        jobCardNo: d.jobCard?.jobCardNo || '',
+        customer: d.jobCard?.customerPO?.customer?.companyName || '',
+        product: d.jobCard?.product?.name || '',
+        dispatchedQty: d.dispatchedQty ?? 0,
+        deliveryStatus: d.deliveryStatus || '',
+        createdAt: d.createdAt instanceof Date ? d.createdAt.toISOString() : d.createdAt || '',
+      }));
     } else {
-      data = [{ error: 'Invalid export type' }];
+      throw new BadRequestException(`Invalid export type "${type}". Allowed: orders, job-cards, dispatch.`);
     }
 
     if (data.length === 0) return 'No Data';
 
-    // Basic CSV conversion
-    const headers = Object.keys(data[0] || {}).join(',');
-    const rows = data.map(obj => 
-      Object.values(obj).map(v => typeof v === 'object' ? JSON.stringify(v) : v).join(',')
-    ).join('\n');
+    const csvCell = (val: unknown) => {
+      if (val === null || val === undefined) return '""';
+      const str = val instanceof Date ? val.toISOString() : typeof val === 'object' ? JSON.stringify(val) : String(val);
+      return `"${str.replace(/"/g, '""')}"`;
+    };
+    const keys = Object.keys(data[0] || {});
+    const headers = keys.map(csvCell).join(',');
+    const rows = data.map((obj) => keys.map((k) => csvCell(obj[k])).join(',')).join('\n');
     return `${headers}\n${rows}`;
   }
 
-  async getDashboardSummary() {
+  async getDashboardSummary(category?: string) {
+    const filterCategory =
+      category && category.toUpperCase() !== 'ALL' ? normalizeCategory(category) : null;
     // 1. Total Active Sub-Job Cards & WIP Qty
-    const activeSubCards = await this.prisma.subJobCard.findMany({
+    const rawActiveSubCards = await this.prisma.subJobCard.findMany({
       where: { status: { in: ['PENDING_LAUNCH', 'IN_STAGE', 'ON_HOLD'] } },
-      include: { currentStage: { select: { name: true, code: true } } }
+      include: {
+        currentStage: { select: { name: true, code: true } },
+        jobCard: {
+          select: {
+            category: true,
+            rfePartCode: true,
+            processFlowMaster: { select: { name: true, category: true } },
+            product: { select: { specCardNo: true } },
+          },
+        },
+      }
     });
+    const activeSubCards = filterCategory
+      ? rawActiveSubCards.filter((c) => resolveEffectiveJobCategory(c.jobCard || {}) === filterCategory)
+      : rawActiveSubCards;
 
     const totalWipQty = activeSubCards.reduce((acc, card) => acc + card.qty, 0);
 
     // 2. Active Job Cards Count & Today's launched count
-    const activeJobCards = await this.prisma.jobCard.findMany({
+    const rawActiveJobCards = await this.prisma.jobCard.findMany({
       where: { status: { in: ['LAUNCHED', 'IN_PROGRESS', 'ON_HOLD'] } },
       include: {
-        product: { select: { code: true, name: true, layers: true } },
+        processFlowMaster: { select: { name: true, category: true } },
+        product: { select: { code: true, name: true, layers: true, specCardNo: true } },
         customerPO: { include: { customer: { select: { companyName: true } } } },
         subJobCards: { include: { currentStage: { select: { name: true } } } }
       },
       orderBy: { createdAt: 'desc' }
     });
+    const activeJobCards = filterCategory
+      ? rawActiveJobCards.filter((jc) => resolveEffectiveJobCategory(jc) === filterCategory)
+      : rawActiveJobCards;
 
     const startOfToday = new Date();
     startOfToday.setHours(0, 0, 0, 0);
 
-    const launchedToday = await this.prisma.jobCard.count({
-      where: { createdAt: { gte: startOfToday } }
-    });
+    let launchedToday = 0;
+    if (filterCategory) {
+      const todayCards = await this.prisma.jobCard.findMany({
+        where: { createdAt: { gte: startOfToday } },
+        select: {
+          category: true,
+          rfePartCode: true,
+          processFlowMaster: { select: { name: true, category: true } },
+          product: { select: { specCardNo: true } },
+        },
+      });
+      launchedToday = todayCards.filter(
+        (jc) => resolveEffectiveJobCategory(jc) === filterCategory,
+      ).length;
+    } else {
+      launchedToday = await this.prisma.jobCard.count({
+        where: { createdAt: { gte: startOfToday } }
+      });
+    }
 
     // 3. Movement logs for rejection & quality stats
-    const movementLogs = await this.prisma.stageMovementLog.findMany({
+    const rawMovementLogs = await this.prisma.stageMovementLog.findMany({
       include: {
         stage: { select: { name: true } },
         subJobCard: {
           include: {
-            jobCard: { select: { jobCardNo: true, product: { select: { name: true } } } },
+            jobCard: {
+              select: {
+                jobCardNo: true,
+                category: true,
+                rfePartCode: true,
+                processFlowMaster: { select: { name: true, category: true } },
+                product: { select: { name: true, specCardNo: true } },
+              },
+            },
           },
         },
       },
     });
+    const movementLogs = filterCategory
+      ? rawMovementLogs.filter(
+        (l) => resolveEffectiveJobCategory(l.subJobCard?.jobCard || {}) === filterCategory,
+      )
+      : rawMovementLogs;
 
     let totalProcessed = 0;
     let totalRejected = 0;
@@ -370,7 +670,7 @@ export class ReportsService {
       }
     });
 
-    const rejectionRate = totalProcessed > 0 ? ((totalRejected / totalProcessed) * 100).toFixed(2) : '0.82';
+    const rejectionRate = totalProcessed > 0 ? ((totalRejected / totalProcessed) * 100).toFixed(2) : '0.00';
 
     const qualityData = Object.keys(stageRejections).map(stageName => ({
       name: stageName,
@@ -387,15 +687,16 @@ export class ReportsService {
     const overdueCount = overdueCards.length;
     const overduePcbQty = overdueCards.reduce((acc, jc) => acc + (jc.totalQty || 0), 0);
 
-    // 4. Stage Load Summary
-    const stages = await this.prisma.processStage.findMany({
+    // 4. Stage Load Summary (scoped to active category flow stages when filtered)
+    const rawStages = await this.prisma.processStage.findMany({
       orderBy: { defaultOrder: 'asc' }
     });
+    const stages = this.filterAndOrderStagesForCategory(rawStages, filterCategory);
 
     const stageLoadSummary = stages.map(stage => {
       const stageCards = activeSubCards.filter(c => c.currentStageId === stage.id);
       const volume = stageCards.reduce((acc, c) => acc + c.qty, 0);
-      const capacityPercent = Math.min(100, Math.round((volume / 5000) * 100)) || 30;
+      const capacityPercent = Math.min(100, Math.round((volume / 5000) * 100));
       let status = 'Optimal';
       if (capacityPercent > 85) status = 'High Load';
       else if (capacityPercent < 35) status = 'Low Load';
@@ -429,15 +730,30 @@ export class ReportsService {
     });
 
     // 6. Upcoming Dispatches
-    const upcomingDispatches = await this.prisma.dispatch.findMany({
-      take: 5,
+    const rawUpcomingDispatches = await this.prisma.dispatch.findMany({
+      take: filterCategory ? 50 : 5,
       orderBy: { createdAt: 'desc' },
       include: {
         jobCard: {
-          select: { jobCardNo: true, product: { select: { name: true } }, customerPO: { select: { customer: { select: { companyName: true } } } } }
+          select: {
+            jobCardNo: true,
+            category: true,
+            rfePartCode: true,
+            processFlowMaster: { select: { name: true, category: true } },
+            product: { select: { name: true, specCardNo: true } },
+            customerPO: { select: { customer: { select: { companyName: true } } } },
+          }
         }
       }
     });
+    const upcomingDispatches = (filterCategory
+      ? rawUpcomingDispatches.filter(
+        (d) =>
+          (d.jobCard ? resolveEffectiveJobCategory(d.jobCard) : (normalizeCategory(d.category) || 'D')) ===
+          filterCategory,
+      )
+      : rawUpcomingDispatches
+    ).slice(0, 5);
 
     return {
       totalWipQty,
@@ -456,7 +772,9 @@ export class ReportsService {
     };
   }
 
-  async getDailyMovementWipReport(dateStr?: string, overdelayedDaysParam = 3) {
+  async getDailyMovementWipReport(dateStr?: string, overdelayedDaysParam = 3, category?: string) {
+    const filterCategory =
+      category && category.toUpperCase() !== 'ALL' ? normalizeCategory(category) : null;
     const targetDate = dateStr ? new Date(dateStr) : new Date();
     const startOfDay = new Date(targetDate);
     startOfDay.setHours(0, 0, 0, 0);
@@ -470,20 +788,32 @@ export class ReportsService {
     const overdelayDays = Number(overdelayedDaysParam) || 3;
     overdelayedThreshold.setDate(overdelayedThreshold.getDate() - overdelayDays);
 
-    // Section 1: Stage-Wise Job Status (Group active sub_job_cards by currentStage)
-    const stages = await this.prisma.processStage.findMany({
+    // Section 1: Stage-Wise Job Status (Group active sub_job_cards by currentStage, scoped by category flow)
+    const rawStages = await this.prisma.processStage.findMany({
       orderBy: { defaultOrder: 'asc' },
     });
+    const stages = this.filterAndOrderStagesForCategory(rawStages, filterCategory);
 
-    const activeLots = await this.prisma.subJobCard.findMany({
+    const rawActiveLots = await this.prisma.subJobCard.findMany({
       where: {
         status: { in: ['IN_STAGE', 'PENDING_LAUNCH', 'ON_HOLD'] },
       },
       include: {
         currentStage: true,
-        jobCard: { select: { jobCardNo: true } },
+        jobCard: {
+          select: {
+            jobCardNo: true,
+            category: true,
+            rfePartCode: true,
+            processFlowMaster: { select: { name: true, category: true } },
+            product: { select: { specCardNo: true } },
+          },
+        },
       },
     });
+    const activeLots = filterCategory
+      ? rawActiveLots.filter((l) => resolveEffectiveJobCategory(l.jobCard || {}) === filterCategory)
+      : rawActiveLots;
 
     const stageStatusTable = stages.map((stage) => {
       const lotsAtStage = activeLots.filter((l) => l.currentStageId === stage.id);
@@ -503,16 +833,20 @@ export class ReportsService {
     });
 
     // Section 2: Delay Monitoring
-    const activeJobCards = await this.prisma.jobCard.findMany({
+    const rawActiveJobCards = await this.prisma.jobCard.findMany({
       where: {
         status: { in: ['CREATED', 'NOT_LAUNCHED', 'IN_PROGRESS', 'LAUNCHED'] },
       },
       include: {
         subJobCards: { include: { currentStage: true } },
         product: true,
+        processFlowMaster: { select: { name: true, category: true } },
         customerPO: { include: { customer: true } },
       },
     });
+    const activeJobCards = filterCategory
+      ? rawActiveJobCards.filter((jc) => resolveEffectiveJobCategory(jc) === filterCategory)
+      : rawActiveJobCards;
 
     const overdueJobs = activeJobCards.filter((jc) => jc.targetDate && new Date(jc.targetDate) < today);
     const overdelayedJobs = activeJobCards.filter(
@@ -535,21 +869,40 @@ export class ReportsService {
         targetDate: jc.targetDate ? new Date(jc.targetDate).toISOString().split('T')[0] : 'N/A',
         daysOverdue,
         priority: jc.priority || 'NORMAL',
-        prodPnlQty: jc.prodPnlQty || jc.totalQty || 40,
-        prodPnlAreaSqm: jc.prodPnlAreaSqm || 50,
+        prodPnlQty: jc.prodPnlQty || jc.totalQty || 0,
+        prodPnlAreaSqm: jc.prodPnlAreaSqm || 0,
       };
     });
 
     // Section 3: Quality / Loss Monitoring for selected date
-    const dateMovements = await this.prisma.stageMovementLog.findMany({
+    const rawDateMovements = await this.prisma.stageMovementLog.findMany({
       where: {
         createdAt: {
           gte: startOfDay,
           lte: endOfDay,
         },
       },
-      include: { stage: true },
+      include: {
+        stage: true,
+        subJobCard: {
+          select: {
+            jobCard: {
+              select: {
+                category: true,
+                rfePartCode: true,
+                processFlowMaster: { select: { name: true, category: true } },
+                product: { select: { specCardNo: true } },
+              },
+            },
+          },
+        },
+      },
     });
+    const dateMovements = filterCategory
+      ? rawDateMovements.filter(
+        (m) => resolveEffectiveJobCategory(m.subJobCard?.jobCard || {}) === filterCategory,
+      )
+      : rawDateMovements;
 
     let totalReworkCount = 0;
     let totalReworkQty = 0;
@@ -566,7 +919,7 @@ export class ReportsService {
 
       if (isRejection) {
         totalRejectionCount += 1;
-        totalRejectionQty += m.qtyRejected || m.qtyForwarded || 1;
+        totalRejectionQty += m.qtyRejected || 0;
       } else if (isRework) {
         totalReworkCount += 1;
         totalReworkQty += m.qtyForwarded || m.qtyProcessed || 1;
@@ -598,7 +951,9 @@ export class ReportsService {
     };
   }
 
-  async getLiveProductionDashboard(shiftOverride?: string) {
+  async getLiveProductionDashboard(shiftOverride?: string, category?: string) {
+    const filterCategory =
+      category && category.toUpperCase() !== 'ALL' ? normalizeCategory(category) : null;
     // Use IST (UTC+05:30) day/month boundaries so "Today" & "This Month" match Indian shop floor time even on UTC servers
     const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
     const today = new Date();
@@ -648,9 +1003,10 @@ export class ReportsService {
     ];
 
     // 2. Fetch ALL Active JobCards and SubJobCards from DB
-    const allJobCards = await this.prisma.jobCard.findMany({
+    const rawAllJobCards = await this.prisma.jobCard.findMany({
       include: {
         product: true,
+        processFlowMaster: { select: { name: true, category: true } },
         customerPO: { include: { customer: true } },
         subJobCards: {
           include: {
@@ -666,13 +1022,17 @@ export class ReportsService {
       },
       orderBy: { createdAt: 'desc' },
     }).catch(() => []);
+    const allJobCards = filterCategory
+      ? rawAllJobCards.filter((jc: any) => resolveEffectiveJobCategory(jc) === filterCategory)
+      : rawAllJobCards;
 
-    const allSubCards = await this.prisma.subJobCard.findMany({
+    const rawAllSubCards = await this.prisma.subJobCard.findMany({
       include: {
         currentStage: true,
         jobCard: {
           include: {
             product: true,
+            processFlowMaster: { select: { name: true, category: true } },
             customerPO: { include: { customer: true } }
           }
         },
@@ -683,21 +1043,32 @@ export class ReportsService {
         }
       }
     }).catch(() => []);
+    const allSubCards = filterCategory
+      ? rawAllSubCards.filter((s: any) => resolveEffectiveJobCategory(s.jobCard || {}) === filterCategory)
+      : rawAllSubCards;
 
     // 3. Month & Today Movements
-    const monthMovements = await this.prisma.stageMovementLog.findMany({
+    const rawMonthMovements = await this.prisma.stageMovementLog.findMany({
       where: { createdAt: { gte: startOfMonth } },
       include: {
         stage: true,
         subJobCard: {
           include: {
-            jobCard: true
+            jobCard: {
+              include: {
+                product: { select: { specCardNo: true } },
+                processFlowMaster: { select: { name: true, category: true } },
+              }
+            }
           }
         }
       }
     }).catch(() => []);
+    const monthMovements = filterCategory
+      ? rawMonthMovements.filter((m: any) => resolveEffectiveJobCategory(m.subJobCard?.jobCard || {}) === filterCategory)
+      : rawMonthMovements;
 
-    const todayMovements = await this.prisma.stageMovementLog.findMany({
+    const rawTodayMovements = await this.prisma.stageMovementLog.findMany({
       where: { createdAt: { gte: startOfToday, lte: endOfToday } },
       include: {
         stage: true,
@@ -706,7 +1077,8 @@ export class ReportsService {
           include: {
             jobCard: {
               include: {
-                product: { select: { id: true, name: true, code: true } },
+                product: { select: { id: true, name: true, code: true, specCardNo: true } },
+                processFlowMaster: { select: { name: true, category: true } },
                 customerPO: { include: { customer: { select: { id: true, companyName: true, code: true } } } },
               }
             }
@@ -715,21 +1087,41 @@ export class ReportsService {
       },
       orderBy: { createdAt: 'desc' }
     }).catch(() => []);
+    const todayMovements = filterCategory
+      ? rawTodayMovements.filter((m: any) => resolveEffectiveJobCategory(m.subJobCard?.jobCard || {}) === filterCategory)
+      : rawTodayMovements;
 
     // 4. Dispatches
-    const monthDispatches = await this.prisma.dispatch.findMany({
+    const rawMonthDispatches = await this.prisma.dispatch.findMany({
       where: { createdAt: { gte: startOfMonth } },
       include: {
-        jobCard: true
-      }
+        jobCard: {
+          include: {
+            product: { select: { specCardNo: true } },
+            processFlowMaster: { select: { name: true, category: true } },
+          },
+        },
+      },
+      orderBy: { createdAt: 'asc' },
     }).catch(() => []);
+    const monthDispatches = filterCategory
+      ? rawMonthDispatches.filter((d: any) => resolveEffectiveJobCategory(d.jobCard || {}) === filterCategory)
+      : rawMonthDispatches;
 
-    const todayDispatches = await this.prisma.dispatch.findMany({
+    const rawTodayDispatches = await this.prisma.dispatch.findMany({
       where: { createdAt: { gte: startOfToday, lte: endOfToday } },
       include: {
-        jobCard: true
-      }
+        jobCard: {
+          include: {
+            product: { select: { specCardNo: true } },
+            processFlowMaster: { select: { name: true, category: true } },
+          },
+        },
+      },
     }).catch(() => []);
+    const todayDispatches = filterCategory
+      ? rawTodayDispatches.filter((d: any) => resolveEffectiveJobCategory(d.jobCard || {}) === filterCategory)
+      : rawTodayDispatches;
 
     // Helper: calculate canonical Area Sqm for a JobCard (prefer custPnlAreaSqm entered on Job Card over +10% prodPnlAreaSqm)
     const getJobCardAreaSqm = (jc: any): number => {
@@ -1008,11 +1400,11 @@ export class ReportsService {
     const avgJobDispatchDays =
       avgJobDispatchJobsCount > 0
         ? Number(
-            (
-              Array.from(dispatchDaysByJobId.values()).reduce((sum, v) => sum + v, 0) /
-              avgJobDispatchJobsCount
-            ).toFixed(1),
-          )
+          (
+            Array.from(dispatchDaysByJobId.values()).reduce((sum, v) => sum + v, 0) /
+            avgJobDispatchJobsCount
+          ).toFixed(1),
+        )
         : 0;
 
     let todayDispatchedSqmCalc = 0;
@@ -1043,6 +1435,8 @@ export class ReportsService {
       if (upper === 'PIT-QC') return 'PIT QC';
       if (upper === 'PLATING' || upper === 'PLT' || upper === 'EPL') return 'Plating';
       if (upper === 'ETCHING' || upper === 'ETC' || upper === 'SES') return 'Etching';
+      if (upper === 'IL AOI') return 'IL AOI';
+      if (upper === 'PREMASK-QC') return 'Premask QC';
       if (upper.includes('AOI') || upper.includes('PREMASK')) return 'AOI / Inspection';
       if (upper === 'PISM') return 'Solder Mask';
       if (upper === 'PISM-QC') return 'Mask QC';
@@ -1106,9 +1500,74 @@ export class ReportsService {
     };
 
     const deptColors = ['#3B82F6', '#10B981', '#6366F1', '#F59E0B', '#EC4899', '#8B5CF6', '#14B8A6', '#F97316', '#06B6D4', '#84CC16', '#E11D48'];
-    const activeStageList = stages.length > 0 ? stages : defaultStageTemplates.map((t, i) => ({ id: `STAGE_${i+1}`, name: t.name, code: t.code, defaultOrder: i+1 }));
+    const cleanStageSlug = (raw: string) =>
+      String(raw || '')
+        .toLowerCase()
+        .replace(/^\d+[\.\s\-]+/, '')
+        .replace(/[^a-z0-9]/g, '')
+        .trim();
 
-    const deptProductionTable = activeStageList.map((stage: any, idx: number) => {
+    const baseStageList =
+      stages.length > 0
+        ? stages
+        : defaultStageTemplates.map((t, i) => ({
+          id: `STAGE_${i + 1}`,
+          name: t.name,
+          code: t.code,
+          defaultOrder: i + 1,
+        }));
+
+    const hasStageActivity = (stage: any) => {
+      const sNameUpper = (stage.name || '').toUpperCase().trim();
+      const sCodeUpper = (stage.code || '').toUpperCase().trim();
+      const stats = stageWipMap[stage.id] || stageWipMap[sNameUpper] || stageWipMap[sCodeUpper];
+      if (!stats) return false;
+      return (stats.todaySqm || 0) > 0 || (stats.running || 0) > 0 || (stats.waiting || 0) > 0 || (stats.hold || 0) > 0;
+    };
+
+    // Scope and order dashboard stage list to match the selected D / S / M flow (in ALL mode, keep standard 20 stages + any active M1 extra stage)
+    let activeStageList = baseStageList;
+    if (filterCategory && CATEGORY_FLOW_DEFINITIONS[filterCategory]) {
+      const flowOrderMap = new Map<string, number>();
+      for (const flowDef of CATEGORY_FLOW_DEFINITIONS[filterCategory]) {
+        flowDef.stageNames.forEach((stName, idx) => {
+          const slug = cleanStageSlug(stName);
+          if (slug && !flowOrderMap.has(slug)) {
+            flowOrderMap.set(slug, idx + 1);
+          }
+        });
+      }
+      const matched = baseStageList.filter(
+        (s: any) =>
+          flowOrderMap.has(cleanStageSlug(s.name)) ||
+          flowOrderMap.has(cleanStageSlug(s.code)) ||
+          hasStageActivity(s),
+      );
+      if (matched.length > 0) {
+        activeStageList = [...matched].sort((a: any, b: any) => {
+          const ordA =
+            flowOrderMap.get(cleanStageSlug(a.name)) ??
+            flowOrderMap.get(cleanStageSlug(a.code)) ??
+            1000 + (a.defaultOrder || 0);
+          const ordB =
+            flowOrderMap.get(cleanStageSlug(b.name)) ??
+            flowOrderMap.get(cleanStageSlug(b.code)) ??
+            1000 + (b.defaultOrder || 0);
+          return ordA - ordB;
+        });
+      }
+    } else {
+      const standardOnly = baseStageList.filter(
+        (s: any) => (s.defaultOrder ?? 0) <= 20 || hasStageActivity(s),
+      );
+      if (standardOnly.length > 0) {
+        activeStageList = [...standardOnly].sort(
+          (a: any, b: any) => (a.defaultOrder ?? 999) - (b.defaultOrder ?? 999),
+        );
+      }
+    }
+
+    const orderedDeptProductionRows = activeStageList.map((stage: any, idx: number) => {
       const cleanName = formatStageDisplayName(stage.name);
       const stageCodeUpper = (stage.code || '').toUpperCase().trim();
       const stageNameUpper = (stage.name || '').toUpperCase().trim();
@@ -1135,7 +1594,11 @@ export class ReportsService {
         outJobsCount: outJobs.length,
         outJobs: outJobs,
       };
-    }).sort((a, b) => b.todayProductionSqm - a.todayProductionSqm || b.runningJobs - a.runningJobs || b.waitingJobs - a.waitingJobs);
+    });
+
+    const deptProductionTable = [...orderedDeptProductionRows].sort(
+      (a, b) => b.todayProductionSqm - a.todayProductionSqm || b.runningJobs - a.runningJobs || b.waitingJobs - a.waitingJobs,
+    );
 
     deptProductionTable.forEach((d, i) => {
       d.rank = i + 1;
@@ -1178,8 +1641,8 @@ export class ReportsService {
       isDispatch: true,
     });
 
-    // 10. Machine Breakdowns (Live check)
-    const breakdownMovements = await this.prisma.stageMovementLog.findMany({
+    // 10. Machine Breakdowns (Live check, category-scoped)
+    const rawBreakdownMovements = await this.prisma.stageMovementLog.findMany({
       where: {
         createdAt: { gte: startOfToday },
         OR: [
@@ -1187,8 +1650,27 @@ export class ReportsService {
           { remarks: { contains: 'breakdown', mode: 'insensitive' } },
         ]
       },
-      include: { stage: true }
+      include: {
+        stage: true,
+        subJobCard: {
+          select: {
+            jobCard: {
+              select: {
+                category: true,
+                rfePartCode: true,
+                processFlowMaster: { select: { name: true, category: true } },
+                product: { select: { specCardNo: true } },
+              },
+            },
+          },
+        },
+      }
     }).catch(() => []);
+    const breakdownMovements = filterCategory
+      ? rawBreakdownMovements.filter(
+        (bm: any) => resolveEffectiveJobCategory(bm.subJobCard?.jobCard || {}) === filterCategory,
+      )
+      : rawBreakdownMovements;
 
     const machineBreakdowns = breakdownMovements.map((bm: any, i: number) => {
       const durationHours = Math.max(1, Math.floor((new Date().getTime() - new Date(bm.createdAt).getTime()) / (1000 * 60 * 60)));
@@ -1204,11 +1686,35 @@ export class ReportsService {
       };
     });
 
-    // 11. Real Management Alerts
+    // 11. Real Management Alerts (PENDING_QC matches rejections.service & sub-job-cards.service)
     const belowTargetDepts = deptProductionTable.filter(d => d.todayProductionSqm < d.targetSqm && d.targetSqm > 0).length;
-    const pendingQcReviews = await this.prisma.stageMovementLog.count({
-      where: { qcReviewStatus: 'PENDING_REVIEW' }
-    }).catch(() => 0);
+    let pendingQcReviews = 0;
+    if (filterCategory) {
+      const pendingLogs = await this.prisma.stageMovementLog.findMany({
+        where: { qcReviewStatus: 'PENDING_QC' },
+        select: {
+          subJobCard: {
+            select: {
+              jobCard: {
+                select: {
+                  category: true,
+                  rfePartCode: true,
+                  processFlowMaster: { select: { name: true, category: true } },
+                  product: { select: { specCardNo: true } },
+                },
+              },
+            },
+          },
+        },
+      }).catch(() => []);
+      pendingQcReviews = pendingLogs.filter(
+        (l: any) => resolveEffectiveJobCategory(l.subJobCard?.jobCard || {}) === filterCategory,
+      ).length;
+    } else {
+      pendingQcReviews = await this.prisma.stageMovementLog.count({
+        where: { qcReviewStatus: 'PENDING_QC' }
+      }).catch(() => 0);
+    }
 
     const managementAlerts = [
       { type: 'BREAKDOWN', count: machineBreakdowns.length, label: 'Machine Breakdowns', severity: machineBreakdowns.length > 0 ? ('red' as const) : ('blue' as const), icon: 'AlertTriangle' },
@@ -1249,7 +1755,7 @@ export class ReportsService {
         requiredToAchieve: Math.max(0, Number((todayTargetMin - totalTodayProductionSqm).toFixed(1))),
         estimatedEodProduction: Number((totalTodayProductionSqm * 1.35).toFixed(1)),
       },
-      deptProductionBarChart: deptProductionTable.map(d => ({
+      deptProductionBarChart: orderedDeptProductionRows.map(d => ({
         name: d.shortCode,
         fullName: d.department,
         sqm: d.todayProductionSqm,
@@ -1302,8 +1808,10 @@ export class ReportsService {
     const daysInMonth = new Date(Date.UTC(selYear, selMonthNum, 0)).getUTCDate();
     const currentMonthKey = todayKey.slice(0, 7);
     const currentDayOfMonth = parseInt(todayKey.slice(8, 10), 10) || daysInMonth;
-    const elapsedDaysInMonth =
-      selectedMonth === currentMonthKey
+    const isFutureMonth = selectedMonth > currentMonthKey;
+    const elapsedDaysInMonth = isFutureMonth
+      ? 0
+      : selectedMonth === currentMonthKey
         ? Math.max(1, Math.min(currentDayOfMonth, daysInMonth))
         : daysInMonth;
 
@@ -1428,12 +1936,39 @@ export class ReportsService {
         ? query.parentDepartment.trim().toLowerCase()
         : null;
 
+    const cleanStageSlug = (name: string) =>
+      String(name || '')
+        .toLowerCase()
+        .replace(/^\d+[\.\s\-]+/, '')
+        .replace(/[^a-z0-9]/g, '')
+        .trim();
+
+    // Build set of canonical stage slugs belonging to the selected flow category (D / S / M)
+    const categoryStageSlugs = new Set<string>();
+    const categoryStageOrderMap = new Map<string, number>();
+    if (filterCategory && CATEGORY_FLOW_DEFINITIONS[filterCategory]) {
+      for (const flowDef of CATEGORY_FLOW_DEFINITIONS[filterCategory]) {
+        flowDef.stageNames.forEach((stName, idx) => {
+          const slug = cleanStageSlug(stName);
+          if (slug) {
+            categoryStageSlugs.add(slug);
+            if (!categoryStageOrderMap.has(slug)) {
+              categoryStageOrderMap.set(slug, idx + 1);
+            }
+          }
+        });
+      }
+    }
+
+    // Track stages that actually recorded movement activity under the current category filter
+    const activeStageIdsForCategory = new Set<string>();
+
     const getCardAreaAndPcb = (jc: any, sub: any) => {
       const jcArea = Number(jc?.custPnlAreaSqm || jc?.prodPnlAreaSqm || 0);
       const jcPcb = Number(
         jc?.totalPcbQty ||
-          (jc?.custPnlQty && jc.custPnlQty > 50 ? jc.custPnlQty : (jc?.prodPnlQty || 0) * 4) ||
-          0,
+        (jc?.custPnlQty && jc.custPnlQty > 50 ? jc.custPnlQty : (jc?.prodPnlQty || 0) * 4) ||
+        0,
       );
       const subArea = Number(sub?.custPnlAreaSqm || sub?.prodPnlAreaSqm || 0);
       const subPcb = Number(sub?.totalPcbQty || sub?.qty || sub?.custPnlQty || 0);
@@ -1516,8 +2051,19 @@ export class ReportsService {
     const monthDaysList: string[] = [];
     const monthlyDateMap = new Map<
       string,
-      { date: string; day: number; totalSqm: number; totalPcb: number; departments: Record<string, number> }
+      {
+        date: string;
+        day: number;
+        totalSqm: number;
+        peakStageSqm: number;
+        uniqueJobSqm: number;
+        totalPcb: number;
+        departments: Record<string, number>;
+        departmentsByStageId: Record<string, number>;
+      }
     >();
+    const uniqueJobSqmByDay = new Map<string, Map<string, number>>();
+    const monthlyUniqueJobSqmMap = new Map<string, number>();
     for (let day = 1; day <= daysInMonth; day++) {
       const dateKey = `${selectedMonth}-${String(day).padStart(2, '0')}`;
       monthDaysList.push(dateKey);
@@ -1525,9 +2071,13 @@ export class ReportsService {
         date: dateKey,
         day,
         totalSqm: 0,
+        peakStageSqm: 0,
+        uniqueJobSqm: 0,
         totalPcb: 0,
         departments: {},
+        departmentsByStageId: {},
       });
+      uniqueJobSqmByDay.set(dateKey, new Map<string, number>());
     }
 
     // Processing Time buckets (monthly IN -> OUT)
@@ -1544,6 +2094,7 @@ export class ReportsService {
       durationMinutes: number;
       qtyPcb: number;
       areaSqm: number;
+      isEstimatedInTime?: boolean;
     };
 
     const timeSamplesByStageId = new Map<string, TimeSample[]>();
@@ -1563,6 +2114,7 @@ export class ReportsService {
           String(l.remarks || '').startsWith('Job Card released to shop floor'),
       );
 
+      let hasReliableLaunchAnchor = Boolean(launchLog?.createdAt || jc?.launchedAt);
       let prevStageEndTime: Date =
         (launchLog?.createdAt ? new Date(launchLog.createdAt) : null) ||
         (jc?.launchedAt ? new Date(jc.launchedAt) : null) ||
@@ -1583,9 +2135,16 @@ export class ReportsService {
             .find((pl) => new Date(pl.createdAt).getTime() <= new Date(firstRealSubLog.createdAt).getTime());
           if (priorParentLog?.createdAt) {
             prevStageEndTime = new Date(priorParentLog.createdAt);
+            hasReliableLaunchAnchor = true;
           }
         }
       }
+
+      // Track last stage ID and per-stage entry timestamp so merged sibling logs at the same stage
+      // share the true upstream exit time instead of producing fake 0m/1m interleaved durations.
+      let lastStageId: string | null = null;
+      const stageEntryTimeMap = new Map<string, { inTime: Date; isEstimated: boolean }>();
+      let isFirstRealMove = true;
 
       for (const m of subLogs) {
         const isLaunchEvent =
@@ -1593,15 +2152,45 @@ export class ReportsService {
           String(m.remarks || '').startsWith('Job Card released to shop floor');
         if (isLaunchEvent) {
           prevStageEndTime = new Date(m.createdAt);
+          hasReliableLaunchAnchor = true;
+          lastStageId = null;
           continue;
         }
 
         const outTime = new Date(m.createdAt);
-        const inTime = prevStageEndTime;
-        prevStageEndTime = outTime;
+        const isReworkMovement = Boolean(m.isRework || m.remarkType === 'REWORK');
+        const isSameStageSibling =
+          !isReworkMovement && lastStageId !== null && lastStageId === m.stageId;
 
+        let inTime: Date;
+        let isEstimatedInTime = false;
+
+        if (isSameStageSibling && stageEntryTimeMap.has(m.stageId)) {
+          const cached = stageEntryTimeMap.get(m.stageId)!;
+          inTime = cached.inTime;
+          isEstimatedInTime = cached.isEstimated;
+        } else {
+          inTime = prevStageEndTime;
+          isEstimatedInTime = isFirstRealMove && !hasReliableLaunchAnchor;
+          stageEntryTimeMap.set(m.stageId, { inTime, isEstimated: isEstimatedInTime });
+        }
+
+        isFirstRealMove = false;
         const rawQtyOut = Number(m.qtyForwarded ?? 0);
-        if (rawQtyOut <= 0) continue;
+        if (rawQtyOut <= 0) {
+          if (!isSameStageSibling) {
+            prevStageEndTime = outTime;
+            lastStageId = m.stageId;
+          } else if (outTime.getTime() > prevStageEndTime.getTime()) {
+            prevStageEndTime = outTime;
+          }
+          continue;
+        }
+
+        if (!isSameStageSibling || outTime.getTime() > prevStageEndTime.getTime()) {
+          prevStageEndTime = outTime;
+        }
+        lastStageId = m.stageId;
 
         let meta = stageMetaMap.get(m.stageId);
         if (!meta && m.stage) {
@@ -1618,11 +2207,11 @@ export class ReportsService {
           prodByStageId.set(m.stageId, createEmptyProdBucket());
         }
         if (!meta) continue;
+        activeStageIdsForCategory.add(meta.stageId);
         if (!matchesStageFilter(meta)) continue;
 
         const dateKey = toIstDateKey(outTime);
         const { refArea, refPcb } = getCardAreaAndPcb(jc, sub);
-        const isReworkMovement = Boolean(m.isRework || m.remarkType === 'REWORK');
         let qtyOut = rawQtyOut;
 
         if (!isReworkMovement && refPcb > 0) {
@@ -1664,6 +2253,10 @@ export class ReportsService {
           bucket.monthlyLots.add(lotKey);
           bucket.activeDays.add(dateKey);
 
+          const prevMonthJobSqm = monthlyUniqueJobSqmMap.get(lotKey) || 0;
+          const jobRefSqm = refArea > 0 ? refArea : sqm;
+          monthlyUniqueJobSqmMap.set(lotKey, Math.max(prevMonthJobSqm, jobRefSqm));
+
           const dayBucket = monthlyDateMap.get(dateKey);
           if (dayBucket) {
             dayBucket.totalSqm = Number((dayBucket.totalSqm + sqm).toFixed(2));
@@ -1671,6 +2264,14 @@ export class ReportsService {
             dayBucket.departments[meta.departmentName] = Number(
               ((dayBucket.departments[meta.departmentName] || 0) + sqm).toFixed(2),
             );
+            dayBucket.departmentsByStageId[meta.stageId] = Number(
+              ((dayBucket.departmentsByStageId[meta.stageId] || 0) + sqm).toFixed(2),
+            );
+            const dayJobMap = uniqueJobSqmByDay.get(dateKey);
+            if (dayJobMap) {
+              const prevDayJob = dayJobMap.get(lotKey) || 0;
+              dayJobMap.set(lotKey, Math.max(prevDayJob, sqm));
+            }
           }
 
           // Monthly IN -> OUT Processing Time Sample
@@ -1691,6 +2292,7 @@ export class ReportsService {
             durationMinutes,
             qtyPcb: qtyOut,
             areaSqm: Number(sqm.toFixed(2)),
+            isEstimatedInTime,
           };
           const stageSamples = timeSamplesByStageId.get(meta.stageId) || [];
           stageSamples.push(sample);
@@ -1700,9 +2302,52 @@ export class ReportsService {
       }
     }
 
+    // Finalize peakStageSqm and uniqueJobSqm for each day in the month
+    for (const dateKey of monthDaysList) {
+      const dayBucket = monthlyDateMap.get(dateKey);
+      if (!dayBucket) continue;
+      const stageVals = Object.values(dayBucket.departmentsByStageId);
+      dayBucket.peakStageSqm = stageVals.length > 0 ? Number(Math.max(...stageVals).toFixed(2)) : 0;
+      const dayJobMap = uniqueJobSqmByDay.get(dateKey);
+      dayBucket.uniqueJobSqm = dayJobMap
+        ? Number(Array.from(dayJobMap.values()).reduce((a, b) => a + b, 0).toFixed(2))
+        : 0;
+    }
+
+    const matchesCategoryStageList = (meta: {
+      stageId: string;
+      stageName: string;
+      departmentName: string;
+    }) => {
+      if (!filterCategory || categoryStageSlugs.size === 0) return true;
+      if (activeStageIdsForCategory.has(meta.stageId)) return true;
+      return (
+        categoryStageSlugs.has(cleanStageSlug(meta.stageName)) ||
+        categoryStageSlugs.has(cleanStageSlug(meta.departmentName))
+      );
+    };
+
+    const sortStageMetas = (
+      a: { stageName: string; departmentName: string; defaultOrder: number },
+      b: { stageName: string; departmentName: string; defaultOrder: number },
+    ) => {
+      if (filterCategory && categoryStageOrderMap.size > 0) {
+        const ordA =
+          categoryStageOrderMap.get(cleanStageSlug(a.stageName)) ??
+          categoryStageOrderMap.get(cleanStageSlug(a.departmentName)) ??
+          1000 + a.defaultOrder;
+        const ordB =
+          categoryStageOrderMap.get(cleanStageSlug(b.stageName)) ??
+          categoryStageOrderMap.get(cleanStageSlug(b.departmentName)) ??
+          1000 + b.defaultOrder;
+        return ordA - ordB;
+      }
+      return a.defaultOrder - b.defaultOrder;
+    };
+
     const filteredMetas = Array.from(stageMetaMap.values())
-      .filter(matchesStageFilter)
-      .sort((a, b) => a.defaultOrder - b.defaultOrder);
+      .filter((meta) => matchesCategoryStageList(meta) && matchesStageFilter(meta))
+      .sort(sortStageMetas);
 
     const dailyDepartments = filteredMetas.map((meta) => {
       const b = prodByStageId.get(meta.stageId) || createEmptyProdBucket();
@@ -1732,7 +2377,10 @@ export class ReportsService {
       const b = prodByStageId.get(meta.stageId) || createEmptyProdBucket();
       const monthlyTotalSqm = Number(b.monthlyTotalSqm.toFixed(2));
       const activeDaysCount = b.activeDays.size;
-      const avgDailySqm = Number((monthlyTotalSqm / elapsedDaysInMonth).toFixed(2));
+      const avgDailySqm =
+        elapsedDaysInMonth > 0
+          ? Number((monthlyTotalSqm / elapsedDaysInMonth).toFixed(2))
+          : 0;
       const avgActiveDaySqm =
         activeDaysCount > 0 ? Number((monthlyTotalSqm / activeDaysCount).toFixed(2)) : 0;
 
@@ -1769,26 +2417,47 @@ export class ReportsService {
     const todayTotalSqm = Number(
       dailyDepartments.reduce((acc, d) => acc + d.todaySqm, 0).toFixed(2),
     );
+    const todayPeakStageSqm = Number(
+      Math.max(0, ...dailyDepartments.map((d) => d.todaySqm)).toFixed(2),
+    );
     const yesterdayTotalSqm = Number(
       dailyDepartments.reduce((acc, d) => acc + d.yesterdaySqm, 0).toFixed(2),
+    );
+    const yesterdayPeakStageSqm = Number(
+      Math.max(0, ...dailyDepartments.map((d) => d.yesterdaySqm)).toFixed(2),
     );
     const selectedDateTotalSqm = Number(
       dailyDepartments.reduce((acc, d) => acc + d.selectedDateSqm, 0).toFixed(2),
     );
+    const selectedDatePeakStageSqm = Number(
+      Math.max(0, ...dailyDepartments.map((d) => d.selectedDateSqm)).toFixed(2),
+    );
     const monthlyTotalSqm = Number(
       monthlyDepartments.reduce((acc, d) => acc + d.monthlyTotalSqm, 0).toFixed(2),
     );
-    const monthlyAvgDailySqm = Number((monthlyTotalSqm / elapsedDaysInMonth).toFixed(2));
+    const monthlyUniqueJobSqm = Number(
+      Array.from(monthlyUniqueJobSqmMap.values())
+        .reduce((acc, v) => acc + v, 0)
+        .toFixed(2),
+    );
+    const monthlyAvgDailySqm =
+      elapsedDaysInMonth > 0
+        ? Number((monthlyTotalSqm / elapsedDaysInMonth).toFixed(2))
+        : 0;
+    const monthlyUniqueAvgDailySqm =
+      elapsedDaysInMonth > 0
+        ? Number((monthlyUniqueJobSqm / elapsedDaysInMonth).toFixed(2))
+        : 0;
 
     const deptsWithTime = monthlyDepartments.filter((d) => d.jobsProcessedCount > 0);
     const overallAvgMinutes =
       allMonthTimeLogs.length > 0
         ? Number(
-            (
-              allMonthTimeLogs.reduce((acc, s) => acc + s.durationMinutes, 0) /
-              allMonthTimeLogs.length
-            ).toFixed(2),
-          )
+          (
+            allMonthTimeLogs.reduce((acc, s) => acc + s.durationMinutes, 0) /
+            allMonthTimeLogs.length
+          ).toFixed(2),
+        )
         : 0;
     const fastestDept =
       deptsWithTime.length > 0
@@ -1799,11 +2468,16 @@ export class ReportsService {
         ? [...deptsWithTime].sort((a, b) => b.avgMinutes - a.avgMinutes)[0]
         : null;
 
-    const allFilterStages = Array.from(stageMetaMap.values()).sort(
-      (a, b) => a.defaultOrder - b.defaultOrder,
-    );
+    const allFilterStages = Array.from(stageMetaMap.values())
+      .filter(matchesCategoryStageList)
+      .sort(sortStageMetas);
     const parentDepartments = Array.from(
       new Set(allFilterStages.map((s) => s.parentDepartment)),
+    );
+
+    const MAX_RETURNED_TIME_LOGS = 2000;
+    const sortedTimeLogs = [...allMonthTimeLogs].sort(
+      (a, b) => new Date(b.outTime).getTime() - new Date(a.outTime).getTime(),
     );
 
     return {
@@ -1814,16 +2488,22 @@ export class ReportsService {
         selectedMonth,
         daysInMonth,
         elapsedDaysInMonth,
+        isFutureMonth,
         department: query?.department || 'ALL',
         parentDepartment: query?.parentDepartment || 'ALL',
         category: filterCategory || 'ALL',
       },
       summaryKpis: {
         todayTotalSqm,
+        todayPeakStageSqm,
         yesterdayTotalSqm,
+        yesterdayPeakStageSqm,
         selectedDateTotalSqm,
+        selectedDatePeakStageSqm,
         monthlyTotalSqm,
+        monthlyUniqueJobSqm,
         monthlyAvgDailySqm,
+        monthlyUniqueAvgDailySqm,
         overallAvgMinutes,
         totalTimeSamples: allMonthTimeLogs.length,
         fastestDepartment: fastestDept
@@ -1837,9 +2517,9 @@ export class ReportsService {
       monthlyDepartments,
       monthlyDateWise,
       processingTimeByDepartment: monthlyDepartments,
-      jobCardTimeLogs: [...allMonthTimeLogs]
-        .sort((a, b) => new Date(b.outTime).getTime() - new Date(a.outTime).getTime())
-        .slice(0, 200),
+      jobCardTimeLogs: sortedTimeLogs.slice(0, MAX_RETURNED_TIME_LOGS),
+      totalTimeLogsCount: sortedTimeLogs.length,
+      timeLogsTruncated: sortedTimeLogs.length > MAX_RETURNED_TIME_LOGS,
       filterOptions: {
         departments: allFilterStages.map((s) => ({
           stageId: s.stageId,

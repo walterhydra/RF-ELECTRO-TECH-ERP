@@ -3,14 +3,22 @@
 import React, { useState, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { QrCode, Camera, ArrowRight, Search, AlertTriangle, Loader2, Package, ScanLine } from 'lucide-react';
-import { getApiBaseUrl } from '@/lib/utils';
+import { getApiBaseUrl, getAuthHeaders } from '@/lib/utils';
 import { JOB_CATEGORY_META, JobCategory } from '@/lib/job-category';
+import { getActiveCategoryOrNull } from '@/lib/active-module';
 
 const API = getApiBaseUrl();
 
 export default function MobileScanPage() {
   const router = useRouter();
+  const [lockedCategory, setLockedCategory] = useState<JobCategory | null>(null);
   const [activeCategory, setActiveCategory] = useState<JobCategory>('D');
+
+  React.useEffect(() => {
+    const active = getActiveCategoryOrNull();
+    setLockedCategory(active);
+    if (active) setActiveCategory(active);
+  }, []);
   const [manualInput, setManualInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -24,9 +32,7 @@ export default function MobileScanPage() {
     setLastResult(null);
 
     try {
-      const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null;
-      const headers: any = { 'Content-Type': 'application/json' };
-      if (token) headers['Authorization'] = `Bearer ${token}`;
+      const headers = getAuthHeaders();
 
       let cleanVal = value.trim();
       const urlMatch = cleanVal.match(/\/(?:job-cards|job-cards-pdf|stage-update)\/([A-Za-z0-9\-_]+)/i);
@@ -34,7 +40,8 @@ export default function MobileScanPage() {
         cleanVal = urlMatch[1].trim();
       }
 
-      const res = await fetch(`${API}/sub-job-cards/qr-lookup/${encodeURIComponent(cleanVal)}?category=${activeCategory}`, { headers });
+      const effectiveCat = lockedCategory || activeCategory;
+      const res = await fetch(`${API}/sub-job-cards/qr-lookup/${encodeURIComponent(cleanVal)}?category=${effectiveCat}`, { headers });
 
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));
@@ -57,7 +64,7 @@ export default function MobileScanPage() {
 
       if (targetId) {
         setTimeout(() => {
-          router.push(`/stage-update/${targetId}?category=${activeCategory}`);
+          router.push(`/stage-update/${targetId}?category=${lockedCategory || activeCategory}`);
         }, 600);
       }
     } catch (err: any) {
@@ -77,14 +84,16 @@ export default function MobileScanPage() {
       {/* Category Flow Selector */}
       <div className="bg-slate-900/60 border border-slate-800 rounded-2xl p-3 space-y-2">
         <p className="text-[10px] font-mono font-bold uppercase tracking-wider text-slate-400">
-          Select Process Flow Category (Zero-Mixing)
+          {lockedCategory ? `Locked Process Flow: ${JOB_CATEGORY_META[lockedCategory].shortLabel}` : 'Select Process Flow Category (Zero-Mixing)'}
         </p>
-        <div className="grid grid-cols-3 gap-2">
-          {(['D', 'S', 'M'] as JobCategory[]).map((cat) => (
+        <div className={`grid gap-2 ${lockedCategory ? 'grid-cols-1' : 'grid-cols-3'}`}>
+          {(lockedCategory ? [lockedCategory] : (['D', 'S', 'M'] as JobCategory[])).map((cat) => (
             <button
               key={cat}
               type="button"
+              disabled={Boolean(lockedCategory)}
               onClick={() => {
+                if (lockedCategory) return;
                 setActiveCategory(cat);
                 setError('');
                 setLastResult(null);

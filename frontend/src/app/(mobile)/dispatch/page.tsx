@@ -6,20 +6,24 @@ import { useRouter } from 'next/navigation';
 import { PackageCheck, Truck, ArrowLeft, RefreshCw, FileText, CheckCircle2, ChevronRight, Loader2 } from 'lucide-react';
 import { fetchApi } from '@/lib/utils';
 import { getCardCategory, JOB_CATEGORY_META, JobCategory } from '@/lib/job-category';
+import { getActiveCategoryOrNull } from '@/lib/active-module';
 
 export default function MobileDispatchPage() {
   const router = useRouter();
   const [dispatches, setDispatches] = useState<any[]>([]);
   const [readyJobCards, setReadyJobCards] = useState<any[]>([]);
+  const [lockedCategory, setLockedCategory] = useState<JobCategory | null>(null);
   const [activeCategory, setActiveCategory] = useState<JobCategory>('D');
   const [isLoading, setIsLoading] = useState(true);
 
   const loadData = async () => {
     setIsLoading(true);
     try {
+      const cat = getActiveCategoryOrNull();
+      const qs = cat ? `?category=${cat}` : '';
       const [dispRes, jcRes] = await Promise.all([
-        fetchApi('/dispatches'),
-        fetchApi('/job-cards'),
+        fetchApi(`/dispatches${qs}`),
+        fetchApi(`/job-cards${qs}`),
       ]);
       const dispData = dispRes.ok ? await dispRes.json() : [];
       const jcData = jcRes.ok ? await jcRes.json() : [];
@@ -48,6 +52,10 @@ export default function MobileDispatchPage() {
       router.replace('/job-cards');
       return;
     }
+
+    const active = getActiveCategoryOrNull();
+    setLockedCategory(active);
+    if (active) setActiveCategory(active);
 
     loadData();
   }, [router]);
@@ -79,16 +87,20 @@ export default function MobileDispatchPage() {
         </button>
       </div>
 
-      {/* 3 Separate Dispatch Options */}
-      <div className="grid grid-cols-3 gap-2">
-        {(['D', 'S', 'M'] as JobCategory[]).map((cat) => {
+      {/* Separate Dispatch Options (locked when inside S/D/M module) */}
+      <div className={`grid gap-2 ${lockedCategory ? 'grid-cols-1' : 'grid-cols-3'}`}>
+        {(lockedCategory ? [lockedCategory] : (['D', 'S', 'M'] as JobCategory[])).map((cat) => {
           const meta = JOB_CATEGORY_META[cat];
           const isSelected = activeCategory === cat;
           return (
             <button
               key={cat}
               type="button"
-              onClick={() => setActiveCategory(cat)}
+              disabled={Boolean(lockedCategory)}
+              onClick={() => {
+                if (lockedCategory) return;
+                setActiveCategory(cat);
+              }}
               className={`py-2 px-2 rounded-xl text-[11px] font-bold border transition-all ${
                 isSelected
                   ? 'bg-emerald-500 text-slate-950 border-emerald-400'

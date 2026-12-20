@@ -208,3 +208,16 @@ export function assertCategoryMatches(
   }
   return actual;
 }
+
+export function resolveRequestCategory(
+  queryCategory?: string | null,
+  req?: { headers?: Record<string, string | string[] | undefined> } | null,
+): JobCategory | null {
+  const fromQuery = normalizeCategory(queryCategory);
+  if (fromQuery) return fromQuery;
+
+  const rawHeader =
+    req?.headers?.['x-active-category'] ?? req?.headers?.['X-Active-Category'];
+  const headerValue = Array.isArray(rawHeader) ? rawHeader[0] : rawHeader;
+  return normalizeCategory(headerValue);
+}

@@ -12,7 +12,8 @@ export default function CustomerJobCards() {
     async function fetchJobCards() {
       try {
         setIsLoading(true);
-        const token = localStorage.getItem('token');
+        const token = localStorage.getItem('portal_token') || localStorage.getItem('token');
+        if (!token) return;
         const res = await fetch(`${getApiBaseUrl()}/portal/job-cards`, {
           headers: {
             'Authorization': `Bearer ${token}`
@@ -20,7 +21,7 @@ export default function CustomerJobCards() {
         });
         if (res.ok) {
           const data = await res.json();
-          setJobCards(data);
+          setJobCards(Array.isArray(data) ? data : []);
         }
       } catch (error) {
         console.error('Failed to fetch job cards:', error);

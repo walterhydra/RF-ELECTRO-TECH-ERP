@@ -37,24 +37,17 @@ export class AuthService {
       throw new BadRequestException('OTP delivery to this email address is strictly disabled.');
     }
     console.log(`\n======================================================`);
-    console.log(`🔐 [2FA LOGIN OTP GENERATED]`);
-    console.log(`User: ${userEmail} (${userName})`);
-    console.log(`Target Email: ${TARGET_OTP_EMAIL}`);
-    console.log(`OTP Code: ${otp}`);
-    console.log(`Valid for: 10 minutes`);
-    console.log(`======================================================\n`);
-
     try {
+      if (!process.env.SMTP_PASS) {
+        throw new Error('SMTP_PASS environment variable is not configured');
+      }
       const transporter = nodemailer.createTransport({
         host: process.env.SMTP_HOST || 'smtp.gmail.com',
         port: Number(process.env.SMTP_PORT || 465),
         secure: Number(process.env.SMTP_PORT || 465) === 465,
         auth: {
           user: process.env.SMTP_USER || 'ocbpl.qms@gmail.com',
-          pass: process.env.SMTP_PASS || 'dehnhzzfsjvttbow',
-        },
-        tls: {
-          rejectUnauthorized: false,
+          pass: process.env.SMTP_PASS,
         },
       });
 

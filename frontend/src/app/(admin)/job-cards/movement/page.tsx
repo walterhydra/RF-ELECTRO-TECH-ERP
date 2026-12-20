@@ -43,6 +43,7 @@ import {
   JobCategory,
   resolveStageIndexInFlow,
 } from '@/lib/job-category';
+import { getActiveCategoryOrNull } from '@/lib/active-module';
 
 // Process Flow PF-01 19 Predefined Stages (Matching Database ProcessStage Master)
 const PF01_STAGES = [
@@ -174,8 +175,20 @@ export default function JobMovementUpdatePage() {
   const [selectedJob, setSelectedJob] = useState<JobCard | null>(null);
   const [userRole, setUserRole] = useState<'MASTER' | 'SUPER_USER' | 'NORMAL'>('MASTER');
   const [assignedStage, setAssignedStage] = useState<string>('ALL');
+  const [lockedCategory, setLockedCategory] = useState<JobCategory | null>(null);
   const [activeCategory, setActiveCategory] = useState<JobCategory>('D');
   const [toast, setToast] = useState<string | null>(null);
+
+  useEffect(() => {
+    const syncModuleLock = () => {
+      const cat = getActiveCategoryOrNull();
+      setLockedCategory(cat);
+      if (cat) setActiveCategory(cat);
+    };
+    syncModuleLock();
+    window.addEventListener('erp-module-changed', syncModuleLock);
+    return () => window.removeEventListener('erp-module-changed', syncModuleLock);
+  }, []);
 
   // Load stored job cards and user role/stage from localStorage
   useEffect(() => {
@@ -221,14 +234,18 @@ export default function JobMovementUpdatePage() {
   const [remarksText, setRemarksText] = useState<string>('');
   const [rejectedPcbQtyInput, setRejectedPcbQtyInput] = useState<number | string>(0);
   const [rejectionReasonInput, setRejectionReasonInput] = useState<string>('');
-  const [partialQty, setPartialQty] = useState<number | string>(35);
+  const [partialQty, setPartialQty] = useState<number | string>(0);
   const [photoLightbox, setPhotoLightbox] = useState<string | null>(null);
 
   const inFlightMovements = React.useRef<Map<string, { stageIdx: number; stageName: string; timestamp: number }>>(new Map());
 
   const fetchMovementJobs = React.useCallback(() => {
     const storedStage = typeof window !== 'undefined' ? localStorage.getItem('assignedStage') || assignedStage : assignedStage;
-    const stageQuery = (storedStage && storedStage.toUpperCase() !== 'ALL') ? `?stage=${encodeURIComponent(storedStage)}` : '';
+    const activeCat = getActiveCategoryOrNull();
+    const qsParams = new URLSearchParams();
+    if (storedStage && storedStage.toUpperCase() !== 'ALL') qsParams.set('stage', storedStage);
+    if (activeCat) qsParams.set('category', activeCat);
+    const stageQuery = qsParams.toString() ? `?${qsParams.toString()}` : '';
     fetchApi(`/job-cards${stageQuery}`)
       .then((res) => (res.ok ? res.json() : []))
       .then((data) => {
@@ -426,9 +443,15 @@ export default function JobMovementUpdatePage() {
     return () => clearInterval(interval);
   }, [fetchMovementJobs]);
 
+  const toastTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const showToastMsg = (msg: string) => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     setToast(msg);
-    setTimeout(() => setToast(null), 3500);
+    const isError = /error|fail|reject|mismatch|denied|cannot|invalid|not found|required|must|no job found/i.test(msg);
+    toastTimerRef.current = setTimeout(() => {
+      setToast(null);
+      toastTimerRef.current = null;
+    }, isError ? 6000 : 4000);
   };
 
   const isOverdue = (targetDateStr: string) => {
@@ -594,13 +617,15 @@ export default function JobMovementUpdatePage() {
         } else {
           inFlightMovements.current.delete(jobId);
           inFlightMovements.current.delete(jobCardNo);
-          const errText = await res.text().catch(() => '');
-          console.warn(`Backend Stage Move Alert (${res.status}): ${errText.slice(0, 80) || res.statusText}`);
+          const errData = await res.json().catch(() => ({}));
+          showToastMsg(`Error: ${errData?.message || `Stage move failed (${res.status})`}`);
+          await fetchMovementJobs();
         }
       } catch (e: any) {
         inFlightMovements.current.delete(jobId);
         inFlightMovements.current.delete(jobCardNo);
-        console.warn(`Backend API unavailable: ${e?.message || 'Network error'}`);
+        showToastMsg(`Error: ${e?.message || 'Network error while moving stage'}`);
+        await fetchMovementJobs();
       }
     })();
   };
@@ -631,7 +656,7 @@ export default function JobMovementUpdatePage() {
         const controller = new AbortController();
         const timeoutId = setTimeout(() => controller.abort(), 3500);
 
-        await fetchApi(`/job-cards/${jobId}/move-stage`, {
+        const res = await fetchApi(`/job-cards/${jobId}/move-stage`, {
           method: 'POST',
           body: JSON.stringify({
             expectedCategory: activeCategory,
@@ -645,8 +670,14 @@ export default function JobMovementUpdatePage() {
           signal: controller.signal,
         });
         clearTimeout(timeoutId);
-      } catch (e) {
-        console.warn('Backend API unavailable');
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          showToastMsg(`Error: ${errData?.message || `Dispatch failed (${res.status})`}`);
+        }
+        await fetchMovementJobs();
+      } catch (e: any) {
+        showToastMsg(`Error: ${e?.message || 'Network error while dispatching'}`);
+        await fetchMovementJobs();
       }
     })();
   };
@@ -755,7 +786,7 @@ export default function JobMovementUpdatePage() {
         const controller = new AbortController();
         const timeoutId = setTimeout(() => controller.abort(), 10000);
 
-        await fetchApi(`/job-cards/${targetEndpoint}/move-partial`, {
+        const res = await fetchApi(`/job-cards/${targetEndpoint}/move-partial`, {
           method: 'POST',
           body: JSON.stringify({
             expectedCategory: activeCategory,
@@ -775,9 +806,18 @@ export default function JobMovementUpdatePage() {
           signal: controller.signal,
         });
         clearTimeout(timeoutId);
+        inFlightMovements.current.delete(movedTempId);
+        inFlightMovements.current.delete(movedSubNo);
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          showToastMsg(`Error: ${errData?.message || `Partial movement failed (${res.status})`}`);
+        }
         await fetchMovementJobs();
-      } catch (e) {
-        console.warn('Backend move-partial sync background skipped', e);
+      } catch (e: any) {
+        inFlightMovements.current.delete(movedTempId);
+        inFlightMovements.current.delete(movedSubNo);
+        showToastMsg(`Error: ${e?.message || 'Network error during partial movement'}`);
+        await fetchMovementJobs();
       }
     })();
   };
@@ -813,7 +853,16 @@ export default function JobMovementUpdatePage() {
 
       // CRITICAL: Unlaunched cards must NEVER show up in any stage other than Shearing!
       if (isUnlaunched && !isShearingAssigned) return false;
-      if (isCompleted && assignedSlug !== 'packing' && assignedSlug !== '20packing') return false;
+      if (
+        isCompleted &&
+        assignedSlug !== 'packing' &&
+        assignedSlug !== '20packing' &&
+        assignedSlug !== '27packing' &&
+        assignedSlug !== 'dispatch' &&
+        assignedSlug !== '28dispatch'
+      ) {
+        return false;
+      }
 
       const jobSlug = normalizeStageSlug(j.currentStageName);
       if (assignedSlug && jobSlug && assignedSlug !== jobSlug) {
@@ -839,13 +888,15 @@ export default function JobMovementUpdatePage() {
 
     const lower = clean.toLowerCase();
     // Search across ALL jobs first so we can explicitly detect and report D/S/M category mismatches!
-    const allMatches = jobs.filter(
-      (j) =>
-        j.jobCardNo.toLowerCase() === lower ||
-        j.id.toLowerCase() === lower ||
-        lower.includes(j.jobCardNo.toLowerCase()) ||
-        j.jobCardNo.toLowerCase().includes(lower)
+    // Prefer exact jobCardNo / id match first to prevent short prefixes hitting wrong cards
+    let allMatches = jobs.filter(
+      (j) => j.jobCardNo.toLowerCase() === lower || j.id.toLowerCase() === lower,
     );
+    if (allMatches.length === 0) {
+      allMatches = jobs.filter(
+        (j) => j.jobCardNo.toLowerCase().startsWith(`${lower}-`),
+      );
+    }
 
     if (allMatches.length > 0) {
       const sameCategoryMatches = allMatches.filter((j) => getCardCategory(j) === activeCategory);
@@ -951,7 +1002,7 @@ export default function JobMovementUpdatePage() {
                   className="bg-transparent font-bold text-slate-900 outline-none cursor-pointer text-xs font-mono w-full sm:w-auto truncate"
                 >
                   <option value="ALL" className="bg-white text-slate-900 font-sans font-bold">All Stages (Floor Overview)</option>
-                  {PF01_STAGES.map((stg) => (
+                  {(JOB_CATEGORY_META[activeCategory]?.flows[0]?.stages || PF01_STAGES).map((stg) => (
                     <option key={stg} value={stg} className="bg-white text-slate-900 font-sans">
                       {stg}
                     </option>
@@ -982,7 +1033,7 @@ export default function JobMovementUpdatePage() {
           <span className="hidden md:inline text-[11px] text-slate-500">• Independent Movement &amp; Strict Validation</span>
         </div>
         <div className="grid grid-cols-3 sm:flex sm:items-center gap-1.5 sm:gap-2">
-          {(['D', 'S', 'M'] as JobCategory[]).map((cat) => {
+          {(lockedCategory ? [lockedCategory] : (['D', 'S', 'M'] as JobCategory[])).map((cat) => {
             const meta = JOB_CATEGORY_META[cat];
             const isSelected = activeCategory === cat;
             const catCount = jobs.filter((j) => getCardCategory(j) === cat).length;
@@ -1699,7 +1750,7 @@ export default function JobMovementUpdatePage() {
                                   const sIdx = resolveStageIndexInFlow(sStages, selectedJob.currentStageName, selectedJob.currentStageIndex);
                                   return sStages[sIdx + 1] || sStages[sStages.length - 1] || '20. PACKING';
                                 }
-                                return PF01_STAGES[selectedJob.currentStageIndex + 1];
+                                return PF01_STAGES[selectedJob.currentStageIndex + 1] || PF01_STAGES[PF01_STAGES.length - 1];
                               })()}
                             </div>
                             <div className="text-xs font-extrabold text-emerald-700 mt-1">{movedPcb} PCBs Moved</div>
@@ -1738,13 +1789,39 @@ export default function JobMovementUpdatePage() {
         </Portal>
       )}
 
-      {/* Toast Notification */}
-      {toast && (
-        <div className="fixed bottom-6 right-6 z-50 bg-slate-950 text-emerald-400 border border-emerald-500/40 px-5 py-3 rounded-2xl shadow-2xl text-xs font-black flex items-center gap-2">
-          <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-          <span>{toast}</span>
-        </div>
-      )}
+      {/* Toast Notification — Rendered in Portal at z-[100000] so it always appears ABOVE modals & drawers */}
+      {toast && (() => {
+        const isError = /error|fail|reject|mismatch|denied|cannot|invalid|not found|required|must|no job found/i.test(toast);
+        return (
+          <Portal>
+            <div className="fixed top-5 left-1/2 -translate-x-1/2 z-[100000] max-w-[92vw] w-fit pointer-events-auto animate-in fade-in slide-in-from-top-4 duration-200">
+              <div
+                role={isError ? 'alert' : 'status'}
+                className={`bg-slate-950 border px-5 py-3 rounded-2xl shadow-2xl text-xs sm:text-sm font-extrabold flex items-center gap-3 ${
+                  isError
+                    ? 'text-rose-400 border-rose-500/70 shadow-rose-950/40'
+                    : 'text-emerald-400 border-emerald-500/60 shadow-emerald-950/30'
+                }`}
+              >
+                {isError ? (
+                  <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+                ) : (
+                  <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                )}
+                <span className="text-slate-100 leading-snug">{toast}</span>
+                <button
+                  type="button"
+                  aria-label="Close notification"
+                  onClick={() => setToast(null)}
+                  className="text-slate-400 hover:text-white text-xs ml-2 font-bold p-1 rounded hover:bg-slate-800 cursor-pointer shrink-0"
+                >
+                  ✕
+                </button>
+              </div>
+            </div>
+          </Portal>
+        );
+      })()}
 
       {/* Photo Lightbox Modal */}
       {photoLightbox && (

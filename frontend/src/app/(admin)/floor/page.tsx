@@ -25,6 +25,8 @@ import {
   Box
 } from "lucide-react";
 import { getApiBaseUrl, fetchApi } from "@/lib/utils";
+import { getActiveCategoryOrNull } from "@/lib/active-module";
+import { JOB_CATEGORY_META } from "@/lib/job-category";
 
 interface ProcessStage {
   id: string;
@@ -69,8 +71,9 @@ export default function FloorMonitorPage() {
       const stagesData = stagesRes.ok ? await stagesRes.json() : [];
       const stages: ProcessStage[] = Array.isArray(stagesData) ? stagesData : [];
 
-      // Fetch all job cards
-      const jobCardsRes = await fetchApi('/job-cards');
+      // Fetch all job cards (category-scoped if session module is S/D/M)
+      const activeCat = getActiveCategoryOrNull();
+      const jobCardsRes = await fetchApi(`/job-cards${activeCat ? `?category=${activeCat}` : ''}`);
       const jobCardsData = jobCardsRes.ok ? await jobCardsRes.json() : [];
       let allSubJobCards: SubJobCardWip[] = [];
 
@@ -87,9 +90,22 @@ export default function FloorMonitorPage() {
       });
 
       if (stages.length > 0) {
-        const activeStages = stages
+        let activeStages = stages
           .filter((s) => s.isActive)
           .sort((a, b) => (a.defaultOrder || 0) - (b.defaultOrder || 0));
+
+        if (activeCat) {
+          const norm = (s: string) =>
+            String(s || '').toLowerCase().replace(/^\d+[\.\s\-]+/, '').replace(/[^a-z0-9]/g, '').trim();
+          const flowStages = JOB_CATEGORY_META[activeCat]?.flows?.[0]?.stages || [];
+          const orderMap = new Map<string, number>();
+          flowStages.forEach((st, idx) => orderMap.set(norm(st), idx));
+          if (orderMap.size > 0) {
+            activeStages = activeStages
+              .filter((s) => orderMap.has(norm(s.name)))
+              .sort((a, b) => (orderMap.get(norm(a.name)) ?? 999) - (orderMap.get(norm(b.name)) ?? 999));
+          }
+        }
 
         const metrics: StageMetrics[] = activeStages.map((stage) => {
           const sjcsAtStage = allSubJobCards.filter(
@@ -118,11 +134,12 @@ export default function FloorMonitorPage() {
         });
 
         setStageMetrics(metrics);
-        // Expand the first stage with active WIP if none selected
-        if (!expandedStage) {
+        // Expand the first stage with active WIP only on initial load
+        setExpandedStage((prev) => {
+          if (prev) return prev;
           const busyStage = metrics.find(m => m.wipTotal > 0);
-          if (busyStage) setExpandedStage(busyStage.stage.id);
-        }
+          return busyStage ? busyStage.stage.id : prev;
+        });
       }
       setLastRefresh(new Date().toLocaleTimeString());
     } catch (err) {
@@ -130,12 +147,17 @@ export default function FloorMonitorPage() {
     } finally {
       setLoading(false);
     }
-  }, [expandedStage]);
+  }, []);
 
   useEffect(() => {
     loadFloorData();
     const interval = setInterval(loadFloorData, 30000);
-    return () => clearInterval(interval);
+    const onModuleChange = () => loadFloorData();
+    window.addEventListener('erp-module-changed', onModuleChange);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('erp-module-changed', onModuleChange);
+    };
   }, [loadFloorData]);
 
   const getStatusBadge = (status: StageMetrics["status"]) => {

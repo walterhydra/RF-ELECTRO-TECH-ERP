@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { Suspense, useState, useEffect, useCallback } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { 
   Search, 
@@ -17,48 +17,64 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import { fetchApi } from '@/lib/utils';
+import { getActiveCategoryOrNull } from '@/lib/active-module';
 
-export default function SearchResultsPage() {
+function SearchResultsContent() {
   const searchParams = useSearchParams();
   const query = (searchParams.get('q') || '').trim();
   
   const [activeTab, setActiveTab] = useState<'ALL' | 'JOB_CARDS' | 'POS' | 'PRODUCTS' | 'CUSTOMERS'>('ALL');
   const [isLoading, setIsLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const [jobCards, setJobCards] = useState<any[]>([]);
   const [pos, setPos] = useState<any[]>([]);
   const [products, setProducts] = useState<any[]>([]);
   const [customers, setCustomers] = useState<any[]>([]);
 
-  useEffect(() => {
-    let isCancelled = false;
+  const loadSearchData = useCallback(() => {
     setIsLoading(true);
+    setErrorMsg(null);
+    const activeCat = getActiveCategoryOrNull();
+    const catQs = activeCat ? `?category=${activeCat}` : '';
 
     Promise.all([
-      fetchApi('/job-cards').then((r) => (r.ok ? r.json() : [])).catch(() => []),
-      fetchApi('/customer-pos').then((r) => (r.ok ? r.json() : [])).catch(() => []),
-      fetchApi('/products').then((r) => (r.ok ? r.json() : [])).catch(() => []),
-      fetchApi('/customers').then((r) => (r.ok ? r.json() : [])).catch(() => []),
+      fetchApi(`/job-cards${catQs}`).then((r) => {
+        if (!r.ok) throw new Error(`Job Cards HTTP ${r.status}`);
+        return r.json();
+      }),
+      fetchApi(`/customer-pos${catQs}`).then((r) => {
+        if (!r.ok) throw new Error(`POs HTTP ${r.status}`);
+        return r.json();
+      }),
+      fetchApi(`/products${catQs}`).then((r) => {
+        if (!r.ok) throw new Error(`Products HTTP ${r.status}`);
+        return r.json();
+      }),
+      fetchApi('/customers').then((r) => {
+        if (!r.ok) throw new Error(`Customers HTTP ${r.status}`);
+        return r.json();
+      }),
     ])
       .then(([jcList, poList, prodList, custList]) => {
-        if (isCancelled) return;
         setJobCards(Array.isArray(jcList) ? jcList : []);
         setPos(Array.isArray(poList) ? poList : []);
         setProducts(Array.isArray(prodList) ? prodList : []);
         setCustomers(Array.isArray(custList) ? custList : []);
-        setIsLoading(false);
       })
       .catch((err) => {
-        if (!isCancelled) {
-          console.error('Failed to load search data:', err);
-          setIsLoading(false);
-        }
-      });
-
-    return () => {
-      isCancelled = true;
-    };
+        console.error('Failed to load search data:', err);
+        setErrorMsg(err?.message || 'Failed to load search results.');
+      })
+      .finally(() => setIsLoading(false));
   }, []);
+
+  useEffect(() => {
+    loadSearchData();
+    const onModuleChange = () => loadSearchData();
+    window.addEventListener('erp-module-changed', onModuleChange);
+    return () => window.removeEventListener('erp-module-changed', onModuleChange);
+  }, [loadSearchData]);
 
   const lowerQ = query.toLowerCase();
 
@@ -195,6 +211,13 @@ export default function SearchResultsPage() {
           Customers ({matchingCustomers.length})
         </button>
       </div>
+
+      {errorMsg && (
+        <div className="mb-4 bg-rose-50 border border-rose-200 text-rose-800 px-4 py-3 rounded-xl text-xs font-semibold flex items-center justify-between">
+          <span>{errorMsg}</span>
+          <button onClick={loadSearchData} className="underline cursor-pointer">Retry</button>
+        </div>
+      )}
 
       {isLoading ? (
         <div className="flex flex-col items-center justify-center min-h-[40vh] bg-white rounded-2xl border border-slate-200 p-8 shadow-sm">
@@ -416,5 +439,17 @@ export default function SearchResultsPage() {
         </div>
       )}
     </div>
+  );
+}
+
+export default function SearchResultsPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="p-8 text-center text-sm text-slate-500">Loading search results...</div>
+      }
+    >
+      <SearchResultsContent />
+    </Suspense>
   );
 }

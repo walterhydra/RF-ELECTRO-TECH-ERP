@@ -2,6 +2,8 @@
 
 import React, { useState, useEffect } from "react";
 import { getApiBaseUrl, fetchApi } from "@/lib/utils";
+import { getActiveCategoryOrNull } from "@/lib/active-module";
+import { JOB_CATEGORY_META } from "@/lib/job-category";
 import {
   Activity,
   Search,
@@ -73,7 +75,9 @@ export default function RejectionsPage() {
 
   const fetchRejections = async () => {
     try {
-      const res = await fetchApi('/rejections/pending');
+      const activeCat = getActiveCategoryOrNull();
+      const qs = activeCat ? `?category=${activeCat}` : '';
+      const res = await fetchApi(`/rejections/pending${qs}`);
       if (res.ok) {
         const data = await res.json();
         if (Array.isArray(data)) setRejections(data);
@@ -88,7 +92,20 @@ export default function RejectionsPage() {
       const res = await fetchApi('/process-stages');
       if (res.ok) {
         const data = await res.json();
-        if (Array.isArray(data)) setStages(data);
+        if (Array.isArray(data)) {
+          const activeCat = getActiveCategoryOrNull();
+          if (activeCat) {
+            const norm = (s: string) =>
+              String(s || '').toLowerCase().replace(/^\d+[\.\s\-]+/, '').replace(/[^a-z0-9]/g, '').trim();
+            const allowedSlugs = new Set<string>();
+            (JOB_CATEGORY_META[activeCat]?.flows || []).forEach((fl) =>
+              fl.stages.forEach((st) => allowedSlugs.add(norm(st))),
+            );
+            setStages(data.filter((st: Stage) => allowedSlugs.has(norm(st.name))));
+          } else {
+            setStages(data);
+          }
+        }
       }
     } catch (e) {
       console.error("Failed to fetch process stages:", e);
@@ -114,14 +131,20 @@ export default function RejectionsPage() {
     if (!selectedMovement) return;
 
     try {
-      await fetchApi(`/rejections/${selectedMovement.id}/disposition`, {
+      const activeCat = getActiveCategoryOrNull();
+      const res = await fetchApi(`/rejections/${selectedMovement.id}/disposition`, {
         method: "POST",
         body: JSON.stringify({
           action: disposition,
           reworkStageId: disposition === "REWORK" ? reworkStageId : undefined,
           qcRemarks,
+          ...(activeCat ? { expectedCategory: activeCat } : {}),
         }),
       });
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData?.message || `Request failed (${res.status})`);
+      }
 
       setRejections(rejections.filter((r) => r.id !== selectedMovement.id));
       setIsModalOpen(false);
@@ -208,8 +231,8 @@ export default function RejectionsPage() {
             <RotateCcw className="w-5 h-5" />
           </div>
           <div>
-            <p className="text-xs font-medium text-slate-500">Routed to Rework</p>
-            <p className="text-lg font-bold text-indigo-700 mt-0.5">450 PCS Recovered</p>
+            <p className="text-xs font-medium text-slate-500">Pending Lots</p>
+            <p className="text-lg font-bold text-indigo-700 mt-0.5">{rejections.length} Active</p>
           </div>
         </div>
 
@@ -218,8 +241,10 @@ export default function RejectionsPage() {
             <CheckCircle2 className="w-5 h-5" />
           </div>
           <div>
-            <p className="text-xs font-medium text-slate-500">Rework Recovery Rate</p>
-            <p className="text-lg font-bold text-emerald-700 mt-0.5">94.2% Success</p>
+            <p className="text-xs font-medium text-slate-500">Avg Defect / Lot</p>
+            <p className="text-lg font-bold text-emerald-700 mt-0.5">
+              {rejections.length > 0 ? Math.round(totalPendingQty / rejections.length) : 0} PCS
+            </p>
           </div>
         </div>
       </div>

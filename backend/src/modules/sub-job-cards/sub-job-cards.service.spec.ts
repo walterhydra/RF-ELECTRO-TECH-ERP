@@ -12,6 +12,7 @@ describe('SubJobCardsService', () => {
     subJobCard: {
       findUnique: jest.fn(),
       findFirst: jest.fn(),
+      findMany: jest.fn(),
       update: jest.fn(),
     },
     jobCard: {
@@ -42,16 +43,16 @@ describe('SubJobCardsService', () => {
   describe('findByQrValue', () => {
     it('should find sub job card by QR code value', async () => {
       const mockSubCard = { id: 'sub-1', qrCodeValue: 'RFE-SJC-JC001-1', subJobCardNo: 'JC001-1' };
-      mockPrismaService.subJobCard.findFirst.mockResolvedValue(mockSubCard);
+      mockPrismaService.subJobCard.findMany.mockResolvedValue([mockSubCard]);
 
       const result = await service.findByQrValue('RFE-SJC-JC001-1');
 
-      expect(result.type).toBe('SUB_JOB_CARD');
+      expect(result.type).toBe('SUB_JOB_CARD_LIST');
       expect(result.data).toEqual(mockSubCard);
     });
 
     it('should fallback to parent Job Card if sub card not found', async () => {
-      mockPrismaService.subJobCard.findFirst.mockResolvedValue(null);
+      mockPrismaService.subJobCard.findMany.mockResolvedValue([]);
       const mockJobCard = { id: 'jc-1', qrCodeValue: 'RFE-JC-JC001', jobCardNo: 'JC001' };
       mockPrismaService.jobCard.findFirst.mockResolvedValue(mockJobCard);
 
@@ -62,7 +63,7 @@ describe('SubJobCardsService', () => {
     });
 
     it('should throw NotFoundException if neither sub card nor parent job card matched', async () => {
-      mockPrismaService.subJobCard.findFirst.mockResolvedValue(null);
+      mockPrismaService.subJobCard.findMany.mockResolvedValue([]);
       mockPrismaService.jobCard.findFirst.mockResolvedValue(null);
 
       await expect(service.findByQrValue('INVALID-QR')).rejects.toThrow(NotFoundException);

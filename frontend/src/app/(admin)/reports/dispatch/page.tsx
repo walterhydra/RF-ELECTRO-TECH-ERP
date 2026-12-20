@@ -7,9 +7,11 @@ import { getApiBaseUrl, fetchApi } from '@/lib/utils';
 export default function DispatchReportPage() {
   const [data, setData] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   const fetchReport = async () => {
     setLoading(true);
+    setError(null);
     try {
       const res = await fetchApi('/reports/dispatch');
       if (res.ok) {
@@ -18,10 +20,12 @@ export default function DispatchReportPage() {
         else if (json && Array.isArray(json.data)) setData(json.data);
         else setData([]);
       } else {
+        setError(res.status === 401 ? 'Session expired (401). Please sign in again.' : `Failed to load report (HTTP ${res.status}).`);
         setData([]);
       }
-    } catch (error) {
-      console.error(error);
+    } catch (err) {
+      console.error(err);
+      setError('Unable to reach server. Please check connection and retry.');
       setData([]);
     } finally {
       setLoading(false);
@@ -32,19 +36,46 @@ export default function DispatchReportPage() {
     fetchReport();
   }, []);
 
+  const getCustomerName = (r: any) =>
+    r?.customerName ||
+    r?.jobCard?.customerPO?.customer?.companyName ||
+    '—';
+
+  const getQtyDispatched = (r: any) =>
+    Number(r?.qtyDispatched ?? r?.dispatchedQty ?? 0);
+
+  const getDispatchStatus = (r: any) =>
+    r?.status || r?.deliveryStatus || 'DISPATCHED';
+
+  const getDispatchDate = (r: any) =>
+    r?.dispatchDate || r?.createdAt || null;
+
   const exportCsv = () => {
     if (!Array.isArray(data) || data.length === 0) return;
-    const headers = ['Dispatch No', 'Customer', 'Vehicle No', 'Qty Dispatched', 'Status', 'Date'];
+    const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const headers = ['Dispatch No', 'Job Card No', 'Customer', 'Vehicle / LR No', 'Qty Dispatched', 'Status', 'Date'];
     const csvContent = [
       headers.join(','),
-      ...data.map(r => `${r.dispatchNo || ''},${r.customerName || ''},${r.vehicleNo || ''},${r.qtyDispatched || 0},${r.status || ''},${r.dispatchDate ? new Date(r.dispatchDate).toLocaleDateString() : ''}`)
+      ...data.map((r) => [
+        esc(r.dispatchNo || ''),
+        esc(r.jobCard?.jobCardNo || ''),
+        esc(getCustomerName(r)),
+        esc(r.vehicleNo || r.trackingLrNo || ''),
+        getQtyDispatched(r),
+        esc(getDispatchStatus(r)),
+        esc(getDispatchDate(r) ? new Date(getDispatchDate(r)).toLocaleDateString('en-GB') : ''),
+      ].join(','))
     ].join('\n');
-    
+
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
-    link.href = URL.createObjectURL(blob);
+    link.href = url;
     link.download = `dispatch_report_${new Date().toISOString().split('T')[0]}.csv`;
+    document.body.appendChild(link);
     link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
   };
 
   const safeData = Array.isArray(data) ? data : [];
@@ -79,6 +110,13 @@ export default function DispatchReportPage() {
         </div>
       </div>
 
+      {error && (
+        <div className="bg-rose-50 border border-rose-200 text-rose-800 rounded-2xl p-4 text-xs font-bold flex items-center justify-between gap-3">
+          <span>{error}</span>
+          <button onClick={fetchReport} className="px-3 py-1.5 bg-rose-600 text-white rounded-lg cursor-pointer">Retry</button>
+        </div>
+      )}
+
       <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-sm">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
@@ -108,14 +146,14 @@ export default function DispatchReportPage() {
                 </tr>
               ) : (
                 safeData.map((row: any, i: number) => (
-                  <tr key={i} className="hover:bg-slate-50/80 transition-colors">
+                  <tr key={row.id || i} className="hover:bg-slate-50/80 transition-colors">
                     <td className="py-3.5 px-4 font-mono font-bold text-slate-900 whitespace-nowrap">{row.dispatchNo}</td>
-                    <td className="py-3.5 px-4 font-semibold text-slate-900">{row.customerName}</td>
-                    <td className="py-3.5 px-4 font-mono text-slate-600">{row.vehicleNo || '—'}</td>
-                    <td className="py-3.5 px-4 text-right font-mono font-bold text-amber-800">{row.qtyDispatched?.toLocaleString()} pcs</td>
+                    <td className="py-3.5 px-4 font-semibold text-slate-900">{getCustomerName(row)}</td>
+                    <td className="py-3.5 px-4 font-mono text-slate-600">{row.vehicleNo || row.trackingLrNo || '—'}</td>
+                    <td className="py-3.5 px-4 text-right font-mono font-bold text-amber-800">{getQtyDispatched(row).toLocaleString()} pcs</td>
                     <td className="py-3.5 px-4 whitespace-nowrap">
                       <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                        {row.status || 'DISPATCHED'}
+                        {getDispatchStatus(row)}
                       </span>
                     </td>
                   </tr>

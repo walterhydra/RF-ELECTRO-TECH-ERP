@@ -129,13 +129,20 @@ export default function CustomersPage() {
 
   const toggleStatus = async (id: string) => {
     try {
-      await fetchApi(`/customers/${id}/status`, {
+      const res = await fetchApi(`/customers/${id}/status`, {
         method: 'PATCH',
       });
-    } catch {}
-    setCustomers(
-      customers.map((c) => (c.id === id ? { ...c, isActive: !c.isActive } : c))
-    );
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        setError(errData?.message || `Failed to update customer status (${res.status})`);
+        return;
+      }
+      setCustomers(
+        customers.map((c) => (c.id === id ? { ...c, isActive: !c.isActive } : c))
+      );
+    } catch {
+      setError('Server communication error. Could not update customer status.');
+    }
   };
 
   const filtered = customers.filter(

@@ -12,7 +12,8 @@ export default function CustomerProducts() {
     async function fetchProducts() {
       try {
         setIsLoading(true);
-        const token = localStorage.getItem('token');
+        const token = localStorage.getItem('portal_token') || localStorage.getItem('token');
+        if (!token) return;
         const res = await fetch(`${getApiBaseUrl()}/portal/products`, {
           headers: {
             'Authorization': `Bearer ${token}`
@@ -20,7 +21,7 @@ export default function CustomerProducts() {
         });
         if (res.ok) {
           const data = await res.json();
-          setProducts(data);
+          setProducts(Array.isArray(data) ? data : []);
         }
       } catch (error) {
         console.error('Failed to fetch products:', error);
