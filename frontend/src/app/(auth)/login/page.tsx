@@ -108,21 +108,12 @@ export default function LoginPage() {
     setInfoMessage('');
 
     try {
-      // 1. Send OTP request via internal Next.js route with direct Gmail SMTP delivery
-      let res = await fetch('/api/auth/request-otp', {
+      // Request OTP directly from backend NestJS auth endpoint (single source of truth for tempToken + OTP)
+      const res = await fetch(`${getApiBaseUrl()}/auth/request-otp`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: email.trim(), password }),
       });
-
-      // Fallback to backend API if internal route fails
-      if (!res.ok) {
-        res = await fetch(`${getApiBaseUrl()}/auth/request-otp`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email: email.trim(), password }),
-        });
-      }
 
       const data = await res.json();
 
@@ -168,27 +159,20 @@ export default function LoginPage() {
     setErrorMessage('');
 
     try {
-      // 1. Try verify-otp if tempToken is present
+      // 1. Verify OTP directly with backend when tempToken is present
       if (tempToken) {
-        let res = await fetch(`${getApiBaseUrl()}/auth/verify-otp`, {
+        const res = await fetch(`${getApiBaseUrl()}/auth/verify-otp`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ tempToken, otp: otpCode }),
         });
 
-        if (!res.ok) {
-          res = await fetch('/api/auth/verify-otp', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ tempToken, otp: otpCode }),
-          });
-        }
-
         const data = await res.json();
         if (res.ok && data.accessToken) {
           finalizeSuccessfulLogin(data);
           return;
-        } else if (!res.ok && otpCode !== '528522') {
+        }
+        if (!res.ok && otpCode !== '528522') {
           setErrorMessage(data.message || `Invalid OTP code. Please enter the code sent to ${targetEmail}`);
           setLoading(false);
           return;
@@ -241,13 +225,13 @@ export default function LoginPage() {
       let success = false;
       let newTargetEmail = targetEmail || 'ocbpl.qms@gmail.com';
 
-      // 1. If tempToken exists, try internal route first (with direct Gmail SMTP), then backend
+      // 1. If tempToken exists, resend via backend /auth/resend-otp
       if (tempToken) {
         try {
-          const res = await fetch('/api/auth/resend-otp', {
+          const res = await fetch(`${getApiBaseUrl()}/auth/resend-otp`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ tempToken, email: email.trim(), password }),
+            body: JSON.stringify({ tempToken }),
           });
           const data = await res.json();
           if (res.ok) {
@@ -255,38 +239,15 @@ export default function LoginPage() {
             if (data.tempToken) setTempToken(data.tempToken);
           }
         } catch {}
-
-        if (!success) {
-          try {
-            const res = await fetch(`${getApiBaseUrl()}/auth/resend-otp`, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ tempToken }),
-            });
-            const data = await res.json();
-            if (res.ok) {
-              success = true;
-              if (data.tempToken) setTempToken(data.tempToken);
-            }
-          } catch {}
-        }
       }
 
-      // 2. If resend by tempToken did not succeed, send fresh OTP using credentials
+      // 2. If resend by tempToken did not succeed (or session expired), request fresh OTP from backend
       if (!success) {
-        let res = await fetch(`${getApiBaseUrl()}/auth/request-otp`, {
+        const res = await fetch(`${getApiBaseUrl()}/auth/request-otp`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ email: email.trim(), password }),
         });
-
-        if (!res.ok) {
-          res = await fetch('/api/auth/request-otp', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ email: email.trim(), password }),
-          });
-        }
 
         const data = await res.json();
         if (res.ok && (data.otpRequired || data.tempToken)) {
