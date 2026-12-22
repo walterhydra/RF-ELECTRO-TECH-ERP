@@ -16,9 +16,15 @@ import { DeptBarChartItem } from '@/services/dashboardService';
 
 interface DeptProductionBarChartProps {
   data: DeptBarChartItem[];
+  scopeBadge?: string;
+  subtitle?: string;
 }
 
-export const DeptProductionBarChart: React.FC<DeptProductionBarChartProps> = ({ data }) => {
+export const DeptProductionBarChart: React.FC<DeptProductionBarChartProps> = ({
+  data,
+  scopeBadge,
+  subtitle,
+}) => {
   const sortedData = [...data].sort((a, b) => b.sqm - a.sqm);
 
   const CustomTooltip = ({ active, payload }: any) => {
@@ -60,10 +66,15 @@ export const DeptProductionBarChart: React.FC<DeptProductionBarChartProps> = ({ 
             <BarChart3 className="w-5 h-5" />
           </div>
           <div>
-            <h2 className="text-sm lg:text-base font-bold text-slate-900 flex items-center gap-2">
-              Dept-wise Production Output
+            <h2 className="text-sm lg:text-base font-bold text-slate-900 flex flex-wrap items-center gap-2">
+              <span>Dept-wise Production Output</span>
+              {scopeBadge && (
+                <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 uppercase tracking-wide">
+                  {scopeBadge}
+                </span>
+              )}
             </h2>
-            <p className="text-xs text-slate-500">Live floor sqm output by manufacturing stage</p>
+            <p className="text-xs text-slate-500">{subtitle || 'Live floor sqm output by manufacturing stage'}</p>
           </div>
         </div>
         <div className="flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-slate-100 text-slate-600 border border-slate-200">

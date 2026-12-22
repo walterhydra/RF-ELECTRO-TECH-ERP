@@ -111,7 +111,7 @@ export const KpiMetricsGrid: React.FC<KpiMetricsGridProps> = ({
       id: 'jobs_hold',
       title: 'Jobs on Hold',
       value: `${kpis.jobsOnHoldCount}`,
-      subtitle: 'Click to Inspect',
+      subtitle: 'Inspect',
       actionText: 'View Details',
       onClick: onSelectHoldDetails,
       badge: kpis.jobsOnHoldCount > 0 ? 'Action Req.' : 'Clear',
@@ -127,7 +127,7 @@ export const KpiMetricsGrid: React.FC<KpiMetricsGridProps> = ({
       id: 'breakdowns',
       title: 'Machine Breakdowns',
       value: `${kpis.machinesBreakdownCount}`,
-      subtitle: 'Click to Inspect',
+      subtitle: 'Inspect',
       actionText: 'View Details',
       onClick: onSelectBreakdownDetails,
       badge: kpis.machinesBreakdownCount > 0 ? 'Under Repair' : 'Optimal',
@@ -142,30 +142,30 @@ export const KpiMetricsGrid: React.FC<KpiMetricsGridProps> = ({
   ];
 
   return (
-    <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-4 lg:grid-cols-4 xl:grid-cols-8 gap-2.5 sm:gap-3">
+    <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-4 2xl:grid-cols-8 gap-2.5 sm:gap-3">
       {cards.map((card) => {
         const Icon = card.icon;
         return (
           <div
             key={card.id}
             onClick={card.onClick}
-            className={`bg-white border border-slate-200 rounded-xl p-3 sm:p-3.5 shadow-2xs flex flex-col justify-between transition-all duration-150 ${
+            className={`bg-white border border-slate-200 rounded-xl p-3 sm:p-3.5 shadow-2xs flex flex-col justify-between transition-all duration-150 min-w-0 ${
               card.onClick ? 'cursor-pointer hover:shadow-md' : ''
             } ${card.borderAccent}`}
           >
             {/* Top row: Icon & Status Badge */}
             <div className="flex items-center justify-between gap-1.5 mb-1.5 sm:mb-2">
-              <div className={`p-1.5 sm:p-2 rounded-lg ${card.iconBg}`}>
+              <div className={`p-1.5 sm:p-2 rounded-lg shrink-0 ${card.iconBg}`}>
                 <Icon className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
               </div>
-              <span className={`px-1.5 sm:px-2 py-0.5 rounded-full text-[9px] sm:text-[10px] font-bold border tracking-wide uppercase truncate max-w-[100px] ${card.badgeColor}`}>
+              <span className={`px-1.5 sm:px-2 py-0.5 rounded-full text-[9px] sm:text-[10px] font-bold border tracking-wide uppercase whitespace-nowrap shrink-0 ${card.badgeColor}`}>
                 {card.badge}
               </span>
             </div>
 
             {/* Main Value & Label */}
-            <div>
-              <div className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
+            <div className="min-w-0">
+              <div className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight truncate">
                 {card.value}
               </div>
               <div className="text-[11px] sm:text-xs font-semibold text-slate-600 line-clamp-1 mt-0.5">
@@ -174,10 +174,10 @@ export const KpiMetricsGrid: React.FC<KpiMetricsGridProps> = ({
             </div>
 
             {/* Footer / Subtitle */}
-            <div className="mt-2 pt-1.5 sm:mt-2.5 sm:pt-2 border-t border-slate-100 flex items-center justify-between text-[10px] sm:text-[11px] text-slate-500 font-medium">
+            <div className="mt-2 pt-1.5 sm:mt-2.5 sm:pt-2 border-t border-slate-100 flex items-center justify-between gap-1 text-[10px] sm:text-[11px] text-slate-500 font-medium">
               <span className="truncate">{card.subtitle}</span>
               {card.actionText && (
-                <span className="font-bold text-blue-600 hover:text-blue-800 flex items-center gap-0.5 shrink-0 ml-1">
+                <span className="font-bold text-blue-600 hover:text-blue-800 flex items-center gap-0.5 shrink-0 whitespace-nowrap">
                   {card.actionText} <ChevronRight className="w-3 h-3" />
                 </span>
               )}

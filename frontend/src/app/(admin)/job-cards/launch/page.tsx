@@ -28,6 +28,7 @@ import {
   CATEGORY_MISMATCH_ERROR,
   detectCategoryFromFlowName,
   detectCategoryFromPartCode,
+  getFlowDisplayLabel,
   JOB_CATEGORY_META,
   JobCategory,
 } from '@/lib/job-category';
@@ -549,13 +550,15 @@ export default function JobCardLaunchPage() {
                     className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 font-bold text-white"
                   >
                     {(() => {
-                      const catFlows = availableFlows.filter(
-                        (f) => (f.category || detectCategoryFromFlowName(f.name) || 'D') === launchForm.category,
-                      );
+                      const catFlows = availableFlows
+                        .filter(
+                          (f) => (f.category || detectCategoryFromFlowName(f.name) || 'D') === launchForm.category,
+                        )
+                        .sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
                       if (catFlows.length > 0) {
                         return catFlows.map((f) => (
                           <option key={f.id || f.name} value={f.name}>
-                            {f.name} ({f.totalSteps || f.steps?.length || 0} Stages)
+                            {getFlowDisplayLabel(f.name, f.totalSteps || f.steps?.length || 0)}
                           </option>
                         ));
                       }

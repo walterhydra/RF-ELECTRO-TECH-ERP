@@ -19,6 +19,7 @@ interface DashboardHeaderProps {
   lastUpdated: string;
   isAutoRefreshEnabled: boolean;
   onToggleAutoRefresh: () => void;
+  scopeBadge?: string;
 }
 
 export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
@@ -29,6 +30,7 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
   lastUpdated,
   isAutoRefreshEnabled,
   onToggleAutoRefresh,
+  scopeBadge,
 }) => {
   const [currentDateTime, setCurrentDateTime] = useState<string>('');
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -84,11 +86,16 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
             />
           </div>
           <div className="min-w-0">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] sm:text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 uppercase tracking-wide">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
                 Live Shop Floor Operations
               </span>
+              {scopeBadge && (
+                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] sm:text-[11px] font-bold bg-slate-900 text-white uppercase tracking-wide">
+                  {scopeBadge}
+                </span>
+              )}
             </div>
             <h1 className="text-base sm:text-xl lg:text-2xl font-bold text-slate-900 tracking-tight mt-0.5">
               R.F. ELECTROTECH <span className="text-slate-300 font-normal">|</span> Live Production Dashboard

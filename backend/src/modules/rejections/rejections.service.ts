@@ -1,7 +1,13 @@
 import { Injectable, NotFoundException, BadRequestException, ForbiddenException } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { DispositionDto, DispositionAction } from './rejections.dto';
-import { assertCategoryMatches, CATEGORY_FLOW_DEFINITIONS, normalizeCategory, resolveEffectiveJobCategory } from '../../common/utils/job-category.util';
+import {
+  assertCategoryMatches,
+  CATEGORY_FLOW_DEFINITIONS,
+  getSFlowDefinition,
+  normalizeCategory,
+  resolveEffectiveJobCategory,
+} from '../../common/utils/job-category.util';
 
 @Injectable()
 export class RejectionsService {
@@ -94,9 +100,14 @@ export class RejectionsService {
       const norm = (s: string) =>
         String(s || '').toLowerCase().replace(/^\d+[\.\s\-]+/, '').replace(/[^a-z0-9]/g, '').trim();
       const allowedSlugs = new Set<string>();
-      (CATEGORY_FLOW_DEFINITIONS[jcCat] || []).forEach((fl) =>
-        fl.stageNames.forEach((st) => allowedSlugs.add(norm(st))),
-      );
+      if (jcCat === 'S') {
+        const sFlowDef = getSFlowDefinition(movement.subJobCard?.jobCard?.processFlowMaster?.name);
+        sFlowDef.stageNames.forEach((st) => allowedSlugs.add(norm(st)));
+      } else {
+        (CATEGORY_FLOW_DEFINITIONS[jcCat] || []).forEach((fl) =>
+          fl.stageNames.forEach((st) => allowedSlugs.add(norm(st))),
+        );
+      }
       if (allowedSlugs.size > 0 && !allowedSlugs.has(norm(targetStage.name))) {
         throw new BadRequestException(
           `Selected rework stage "${targetStage.name}" does not belong to the ${jcCat}-Number process flow.`,

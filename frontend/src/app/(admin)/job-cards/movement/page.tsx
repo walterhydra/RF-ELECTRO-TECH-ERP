@@ -2,18 +2,18 @@
 
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
-import { 
-  Scan, 
-  Search, 
-  ArrowRight, 
-  ArrowLeft, 
-  Clock, 
-  AlertCircle, 
-  CheckCircle2, 
-  Printer, 
-  RefreshCw, 
-  Layers, 
-  Eye, 
+import {
+  Scan,
+  Search,
+  ArrowRight,
+  ArrowLeft,
+  Clock,
+  AlertCircle,
+  CheckCircle2,
+  Printer,
+  RefreshCw,
+  Layers,
+  Eye,
   Sparkles,
   ChevronRight,
   Filter,
@@ -163,7 +163,7 @@ const getActiveAuthContext = (): { token: string | null; userId: string | null; 
         if (payload.email) userEmail = payload.email;
         if (payload.name) userName = payload.name;
       }
-    } catch (_) {}
+    } catch (_) { }
   }
   return { token, userId, userEmail, userName };
 };
@@ -265,10 +265,10 @@ export default function JobMovementUpdatePage() {
                 let stageIdx = (cardCat === 'S' || cardCat === 'M')
                   ? resolveStageIndexInFlow(flowStages, rawStage)
                   : flowMatchIdx >= 0
-                  ? flowMatchIdx
-                  : sub.currentStage?.defaultOrder
-                  ? Math.min(Math.max(0, sub.currentStage.defaultOrder - 1), Math.max(0, flowStages.length - 1))
-                  : PF01_STAGES.findIndex((s) => s.toLowerCase() === rawStage.toLowerCase());
+                    ? flowMatchIdx
+                    : sub.currentStage?.defaultOrder
+                      ? Math.min(Math.max(0, sub.currentStage.defaultOrder - 1), Math.max(0, flowStages.length - 1))
+                      : PF01_STAGES.findIndex((s) => s.toLowerCase() === rawStage.toLowerCase());
                 if (stageIdx < 0) stageIdx = 0;
 
                 return {
@@ -377,7 +377,7 @@ export default function JobMovementUpdatePage() {
             const merged = mapped.map((serverCard) => {
               const hasInFlight = inFlightMovements.current.size > 0 &&
                 Array.from(inFlightMovements.current.keys()).some(
-                  (k) => k.startsWith(serverCard.jobCardNo) || k === serverCard.id
+                  (k) => k === serverCard.id
                 );
 
               let localCard = prev.find((p) => p.id === serverCard.id && !p.id.startsWith('jc-part-'));
@@ -434,7 +434,7 @@ export default function JobMovementUpdatePage() {
           });
         }
       })
-      .catch(() => {});
+      .catch(() => { });
   }, []);
 
   useEffect(() => {
@@ -463,8 +463,8 @@ export default function JobMovementUpdatePage() {
 
   const canUserMoveStage = (jobStageName: string) => {
     const storedAssignedStage = typeof window !== 'undefined' ? localStorage.getItem('assignedStage') : null;
-  const isActualOperator = Boolean(storedAssignedStage && storedAssignedStage.toUpperCase() !== 'ALL') || userRole === 'NORMAL';
-  const isStageLocked = isActualOperator && Boolean(assignedStage && assignedStage.toUpperCase() !== 'ALL');
+    const isActualOperator = Boolean(storedAssignedStage && storedAssignedStage.toUpperCase() !== 'ALL') || userRole === 'NORMAL';
+    const isStageLocked = isActualOperator && Boolean(assignedStage && assignedStage.toUpperCase() !== 'ALL');
     if (!isStageLocked) return true;
     const assignedSlug = normalizeStageSlug(assignedStage);
     const jobSlug = normalizeStageSlug(jobStageName);
@@ -523,9 +523,8 @@ export default function JobMovementUpdatePage() {
     const nextIndex = currentIndex + 1;
     const nextStageName = jobFlowStages[nextIndex] || jobFlowStages[jobFlowStages.length - 1] || '20. PACKING';
 
-    // 1. INSTANT OPTIMISTIC UI & IN-FLIGHT TRACKING (0ms)
+    // 1. INSTANT OPTIMISTIC UI & IN-FLIGHT TRACKING (0ms) — key strictly by exact lot ID (never parent jobCardNo on split lots)
     inFlightMovements.current.set(jobId, { stageIdx: nextIndex, stageName: nextStageName, timestamp: Date.now() });
-    if (jobCardNo) inFlightMovements.current.set(jobCardNo, { stageIdx: nextIndex, stageName: nextStageName, timestamp: Date.now() });
 
     let updatedList: JobCard[] = [];
     setJobs((prev) => {
@@ -553,17 +552,17 @@ export default function JobMovementUpdatePage() {
         updatedList = prev.map((j) =>
           j.id === selectedJob.id
             ? {
-                ...j,
-                currentStageIndex: nextIndex,
-                currentStageName: nextStageName,
-                totalPcbQty: forwardedPcbQty,
-                custPnlQty: forwardedPcbQty,
-                prodPnlQty: Math.ceil(forwardedPcbQty / 4),
-                prodPnlAreaSqm: nextStageSqm,
-                custPnlAreaSqm: nextStageSqm,
-                rejectedPcbQty: (j.rejectedPcbQty || 0) + actualRejected,
-                status: nextIndex >= jobFlowStages.length ? 'COMPLETED' : 'IN_PROGRESS',
-              }
+              ...j,
+              currentStageIndex: nextIndex,
+              currentStageName: nextStageName,
+              totalPcbQty: forwardedPcbQty,
+              custPnlQty: forwardedPcbQty,
+              prodPnlQty: Math.ceil(forwardedPcbQty / 4),
+              prodPnlAreaSqm: nextStageSqm,
+              custPnlAreaSqm: nextStageSqm,
+              rejectedPcbQty: (j.rejectedPcbQty || 0) + actualRejected,
+              status: nextIndex >= jobFlowStages.length ? 'COMPLETED' : 'IN_PROGRESS',
+            }
             : j
         );
       }
@@ -855,11 +854,8 @@ export default function JobMovementUpdatePage() {
       if (isUnlaunched && !isShearingAssigned) return false;
       if (
         isCompleted &&
-        assignedSlug !== 'packing' &&
-        assignedSlug !== '20packing' &&
-        assignedSlug !== '27packing' &&
-        assignedSlug !== 'dispatch' &&
-        assignedSlug !== '28dispatch'
+        !assignedSlug.includes('packing') &&
+        !assignedSlug.includes('dispatch')
       ) {
         return false;
       }
@@ -935,7 +931,7 @@ export default function JobMovementUpdatePage() {
 
   return (
     <div className="min-h-screen bg-slate-50/60 text-slate-900 p-3 sm:p-6 pb-24 sm:pb-28 space-y-4 sm:space-y-6 font-sans max-w-[1600px] mx-auto">
-      
+
       {/* Top Header Card */}
       <div className="bg-white border border-slate-200/90 rounded-2xl p-4 sm:p-5 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div className="flex items-center gap-3.5 min-w-0">
@@ -1002,7 +998,23 @@ export default function JobMovementUpdatePage() {
                   className="bg-transparent font-bold text-slate-900 outline-none cursor-pointer text-xs font-mono w-full sm:w-auto truncate"
                 >
                   <option value="ALL" className="bg-white text-slate-900 font-sans font-bold">All Stages (Floor Overview)</option>
-                  {(JOB_CATEGORY_META[activeCategory]?.flows[0]?.stages || PF01_STAGES).map((stg) => (
+                  {(JOB_CATEGORY_META[activeCategory]?.flows?.length
+                    ? (() => {
+                      const seen = new Set<string>();
+                      const merged: string[] = [];
+                      for (const fl of JOB_CATEGORY_META[activeCategory].flows) {
+                        for (const st of fl.stages) {
+                          const key = st.toLowerCase().replace(/^\d+[\.\s\-]+/, '').replace(/[^a-z0-9]/g, '').trim();
+                          if (key && !seen.has(key)) {
+                            seen.add(key);
+                            merged.push(st);
+                          }
+                        }
+                      }
+                      return merged;
+                    })()
+                    : PF01_STAGES
+                  ).map((stg) => (
                     <option key={stg} value={stg} className="bg-white text-slate-900 font-sans">
                       {stg}
                     </option>
@@ -1045,9 +1057,8 @@ export default function JobMovementUpdatePage() {
                   setActiveCategory(cat);
                   setMultiLotCandidates([]);
                 }}
-                className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 border transition-all cursor-pointer ${
-                  isSelected ? meta.activeTabClass : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-                }`}
+                className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 border transition-all cursor-pointer ${isSelected ? meta.activeTabClass : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                  }`}
               >
                 <span className="font-mono font-black">{cat}</span>
                 <span className="hidden sm:inline">{meta.shortLabel}</span>
@@ -1239,13 +1250,12 @@ export default function JobMovementUpdatePage() {
                     )}
 
                     <span
-                      className={`px-2 py-0.5 sm:px-2.5 sm:py-1 text-[10px] font-black rounded-lg uppercase tracking-wider font-mono border ${
-                        j.priority === 'MOST URGENT'
+                      className={`px-2 py-0.5 sm:px-2.5 sm:py-1 text-[10px] font-black rounded-lg uppercase tracking-wider font-mono border ${j.priority === 'MOST URGENT'
                           ? 'bg-rose-100 text-rose-800 border-rose-300'
                           : j.priority === 'HIGH'
-                          ? 'bg-amber-100 text-amber-800 border-amber-300'
-                          : 'bg-slate-100 text-slate-700 border-slate-200'
-                      }`}
+                            ? 'bg-amber-100 text-amber-800 border-amber-300'
+                            : 'bg-slate-100 text-slate-700 border-slate-200'
+                        }`}
                     >
                       {j.priority}
                     </span>
@@ -1355,7 +1365,7 @@ export default function JobMovementUpdatePage() {
         <Portal>
           <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[9999] flex items-center justify-center p-2 sm:p-4 overflow-hidden">
             <div className="bg-white border border-slate-200 rounded-2xl sm:rounded-3xl max-w-xl w-full max-h-[94vh] sm:max-h-[90vh] flex flex-col shadow-2xl text-slate-900 relative my-auto overflow-hidden">
-              
+
               {/* Sticky Header */}
               <div className="flex items-center justify-between gap-3 shrink-0 p-3.5 sm:p-4 border-b border-slate-200 bg-slate-50/90">
                 <div className="min-w-0">
@@ -1385,9 +1395,8 @@ export default function JobMovementUpdatePage() {
                 <div className="grid grid-cols-3 bg-slate-100 p-1 rounded-xl border border-slate-200 text-xs gap-1">
                   <button
                     onClick={() => setMovementTab('VIEW')}
-                    className={`py-2 px-1 rounded-lg font-extrabold transition-all text-center text-xs flex items-center justify-center gap-1 ${
-                      movementTab === 'VIEW' ? 'bg-white text-slate-950 shadow-xs border border-slate-200 font-black' : 'text-slate-600 hover:text-slate-900'
-                    }`}
+                    className={`py-2 px-1 rounded-lg font-extrabold transition-all text-center text-xs flex items-center justify-center gap-1 ${movementTab === 'VIEW' ? 'bg-white text-slate-950 shadow-xs border border-slate-200 font-black' : 'text-slate-600 hover:text-slate-900'
+                      }`}
                   >
                     <Eye className="w-3.5 h-3.5 shrink-0" />
                     <span className="sm:hidden">Overview</span>
@@ -1395,9 +1404,8 @@ export default function JobMovementUpdatePage() {
                   </button>
                   <button
                     onClick={() => setMovementTab('FULL')}
-                    className={`py-2 px-1 rounded-lg font-extrabold transition-all text-center text-xs flex items-center justify-center gap-1 ${
-                      movementTab === 'FULL' ? 'bg-emerald-600 text-white shadow-xs font-black' : 'text-slate-600 hover:text-slate-900'
-                    }`}
+                    className={`py-2 px-1 rounded-lg font-extrabold transition-all text-center text-xs flex items-center justify-center gap-1 ${movementTab === 'FULL' ? 'bg-emerald-600 text-white shadow-xs font-black' : 'text-slate-600 hover:text-slate-900'
+                      }`}
                   >
                     <ArrowRight className="w-3.5 h-3.5 shrink-0" />
                     <span className="sm:hidden">Full Move</span>
@@ -1405,9 +1413,8 @@ export default function JobMovementUpdatePage() {
                   </button>
                   <button
                     onClick={() => setMovementTab('PARTIAL')}
-                    className={`py-2 px-1 rounded-lg font-extrabold transition-all text-center text-xs flex items-center justify-center gap-1 ${
-                      movementTab === 'PARTIAL' ? 'bg-amber-500 text-slate-950 shadow-xs font-black' : 'text-slate-600 hover:text-slate-900'
-                    }`}
+                    className={`py-2 px-1 rounded-lg font-extrabold transition-all text-center text-xs flex items-center justify-center gap-1 ${movementTab === 'PARTIAL' ? 'bg-amber-500 text-slate-950 shadow-xs font-black' : 'text-slate-600 hover:text-slate-900'
+                      }`}
                   >
                     <Split className="w-3.5 h-3.5 shrink-0" />
                     <span className="sm:hidden">Split Lot</span>
@@ -1527,7 +1534,7 @@ export default function JobMovementUpdatePage() {
                   const selStageIdx = isFlowCatSel
                     ? resolveStageIndexInFlow(selStages, selectedJob.currentStageName, selectedJob.currentStageIndex)
                     : (selectedJob.currentStageIndex >= 0 ? selectedJob.currentStageIndex : selStages.indexOf(selectedJob.currentStageName));
-                  const isPackingStage = selCatModal === 'M'
+                  const isPackingStage = (selCatModal === 'M' || selCatModal === 'S')
                     ? selStageIdx >= selStages.length - 1
                     : (selectedJob.currentStageName.includes('PACKING') || selStageIdx >= selStages.length - 1);
 
@@ -1589,9 +1596,8 @@ export default function JobMovementUpdatePage() {
                             value={rejectionReasonInput}
                             onChange={(e) => setRejectionReasonInput(e.target.value)}
                             placeholder={actualRejected > 0 ? 'Specify rejection defect, cause, or operator notes...' : 'Enter optional stage movement remarks...'}
-                            className={`w-full bg-white border rounded-xl p-2.5 text-xs text-slate-900 focus:outline-none ${
-                              actualRejected > 0 ? 'border-rose-400 focus:border-rose-500' : 'border-slate-300 focus:border-amber-500'
-                            }`}
+                            className={`w-full bg-white border rounded-xl p-2.5 text-xs text-slate-900 focus:outline-none ${actualRejected > 0 ? 'border-rose-400 focus:border-rose-500' : 'border-slate-300 focus:border-amber-500'
+                              }`}
                           />
                         </div>
 
@@ -1797,11 +1803,10 @@ export default function JobMovementUpdatePage() {
             <div className="fixed top-5 left-1/2 -translate-x-1/2 z-[100000] max-w-[92vw] w-fit pointer-events-auto animate-in fade-in slide-in-from-top-4 duration-200">
               <div
                 role={isError ? 'alert' : 'status'}
-                className={`bg-slate-950 border px-5 py-3 rounded-2xl shadow-2xl text-xs sm:text-sm font-extrabold flex items-center gap-3 ${
-                  isError
+                className={`bg-slate-950 border px-5 py-3 rounded-2xl shadow-2xl text-xs sm:text-sm font-extrabold flex items-center gap-3 ${isError
                     ? 'text-rose-400 border-rose-500/70 shadow-rose-950/40'
                     : 'text-emerald-400 border-emerald-500/60 shadow-emerald-950/30'
-                }`}
+                  }`}
               >
                 {isError ? (
                   <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />

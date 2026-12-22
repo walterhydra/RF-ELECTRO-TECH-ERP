@@ -34,6 +34,7 @@ import {
   fallbackDashboardData, 
   LiveDashboardData 
 } from '@/services/dashboardService';
+import { getActiveModule, ErpModuleMode } from '@/lib/active-module';
 
 export default function LiveProductionDashboardPage() {
   const router = useRouter();
@@ -51,6 +52,8 @@ export default function LiveProductionDashboardPage() {
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [dashboardError, setDashboardError] = useState<string | null>(null);
   const [selectedShift, setSelectedShift] = useState<string>('A Shift');
+  const [activeModule, setActiveModuleState] = useState<ErpModuleMode>('ALL');
+  const [selectedSFlow, setSelectedSFlow] = useState<'ALL' | 'S1' | 'S2'>('ALL');
   const [isAutoRefreshEnabled, setIsAutoRefreshEnabled] = useState<boolean>(true);
   const [lastUpdated, setLastUpdated] = useState<string>('');
 
@@ -58,11 +61,14 @@ export default function LiveProductionDashboardPage() {
   const breakdownDetailsRef = useRef<HTMLDivElement>(null);
 
   // Load live data from API
-  const loadDashboardData = async (shiftToUse?: string) => {
+  const loadDashboardData = async (shiftToUse?: string, flowToUse?: 'ALL' | 'S1' | 'S2') => {
     setIsLoading(true);
     try {
+      const currentMod = getActiveModule();
+      setActiveModuleState(currentMod);
       const activeShift = shiftToUse || selectedShift;
-      const result = await fetchLiveProductionDashboard(activeShift);
+      const activeFlow = currentMod === 'S' ? (flowToUse ?? selectedSFlow) : 'ALL';
+      const result = await fetchLiveProductionDashboard(activeShift, activeFlow);
       if (result) {
         setData(result);
         setSelectedShift(result.shift);
@@ -79,8 +85,15 @@ export default function LiveProductionDashboardPage() {
   };
 
   useEffect(() => {
-    loadDashboardData();
-    const onModuleChange = () => loadDashboardData();
+    const initialMod = getActiveModule();
+    setActiveModuleState(initialMod);
+    loadDashboardData(undefined, 'ALL');
+    const onModuleChange = () => {
+      const nextMod = getActiveModule();
+      setActiveModuleState(nextMod);
+      setSelectedSFlow('ALL');
+      loadDashboardData(undefined, 'ALL');
+    };
     window.addEventListener('erp-module-changed', onModuleChange);
     return () => window.removeEventListener('erp-module-changed', onModuleChange);
   }, []);
@@ -89,14 +102,19 @@ export default function LiveProductionDashboardPage() {
   useEffect(() => {
     if (!isAutoRefreshEnabled) return;
     const interval = setInterval(() => {
-      loadDashboardData();
+      loadDashboardData(selectedShift, selectedSFlow);
     }, 25000);
     return () => clearInterval(interval);
-  }, [isAutoRefreshEnabled, selectedShift]);
+  }, [isAutoRefreshEnabled, selectedShift, selectedSFlow, activeModule]);
 
   const handleShiftChange = (newShift: string) => {
     setSelectedShift(newShift);
-    loadDashboardData(newShift);
+    loadDashboardData(newShift, selectedSFlow);
+  };
+
+  const handleSFlowChange = (newFlow: 'ALL' | 'S1' | 'S2') => {
+    setSelectedSFlow(newFlow);
+    loadDashboardData(selectedShift, newFlow);
   };
 
   const scrollToHoldDetails = () => {
@@ -111,6 +129,35 @@ export default function LiveProductionDashboardPage() {
     }
   };
 
+  const scopeBadge =
+    activeModule === 'S'
+      ? selectedSFlow === 'S1'
+        ? 'S1 • MCPCB'
+        : selectedSFlow === 'S2'
+          ? 'S2 • FR-4 & CEM-I'
+          : 'S Job Card'
+      : activeModule === 'D'
+        ? 'D Job Card'
+        : activeModule === 'M'
+          ? 'M Job Card'
+          : undefined;
+  const gaugeSubtitle =
+    activeModule === 'S'
+      ? selectedSFlow === 'S1'
+        ? 'Single Side (MCPCB) • 13-stage live throughput'
+        : selectedSFlow === 'S2'
+          ? 'Single Side (FR-4 & CEM-I) • 14-stage live throughput'
+          : 'S1 (MCPCB) + S2 (FR-4 & CEM-I) live throughput'
+      : undefined;
+  const chartSubtitle =
+    activeModule === 'S'
+      ? selectedSFlow === 'S1'
+        ? 'Live sqm output across S1 (MCPCB) 13 stages'
+        : selectedSFlow === 'S2'
+          ? 'Live sqm output across S2 (FR-4 & CEM-I) 14 stages'
+          : 'Live sqm output across S1 & S2 stages'
+      : undefined;
+
   return (
     <div className="p-4 lg:p-6 space-y-4 max-w-[1720px] mx-auto">
       {/* 1. TOP HEADER */}
@@ -122,7 +169,42 @@ export default function LiveProductionDashboardPage() {
         lastUpdated={lastUpdated}
         isAutoRefreshEnabled={isAutoRefreshEnabled}
         onToggleAutoRefresh={() => setIsAutoRefreshEnabled(prev => !prev)}
+        scopeBadge={scopeBadge}
       />
+
+      {/* S-Job Flow Filter Bar (S1 MCPCB vs S2 FR-4 & CEM-I) */}
+      {activeModule === 'S' && (
+        <div className="bg-white border border-emerald-200 rounded-xl p-2.5 sm:p-3 shadow-xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+          <div className="flex items-center gap-2 px-1">
+            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0" />
+            <span className="text-xs font-bold text-slate-800 uppercase tracking-wide">
+              S Number Process Flow View
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {([
+              { id: 'ALL' as const, label: 'All S Flows (S1 + S2)' },
+              { id: 'S1' as const, label: 'S1 Flow — MCPCB (13 Stages)' },
+              { id: 'S2' as const, label: 'S2 Flow — FR-4 & CEM-I (14 Stages)' },
+            ]).map((tab) => {
+              const isActive = selectedSFlow === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  onClick={() => handleSFlowChange(tab.id)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer border ${
+                    isActive
+                      ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                      : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-emerald-50 hover:text-emerald-800 hover:border-emerald-200'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {dashboardError && (
         <div className="bg-rose-50 border border-rose-200 text-rose-800 px-4 py-2.5 rounded-xl text-xs font-semibold flex items-center justify-between">
@@ -142,12 +224,20 @@ export default function LiveProductionDashboardPage() {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         {/* Left: Today's Production vs Target Card */}
         <div className="lg:col-span-5">
-          <ProductionTargetCard data={data.productionGauge} />
+          <ProductionTargetCard
+            data={data.productionGauge}
+            scopeBadge={scopeBadge}
+            subtitle={gaugeSubtitle}
+          />
         </div>
 
         {/* Right: Department-wise Production Bar Chart */}
         <div className="lg:col-span-7">
-          <DeptProductionBarChart data={data.deptProductionBarChart} />
+          <DeptProductionBarChart
+            data={data.deptProductionBarChart}
+            scopeBadge={scopeBadge}
+            subtitle={chartSubtitle}
+          />
         </div>
       </div>
 
@@ -155,22 +245,34 @@ export default function LiveProductionDashboardPage() {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
         {/* Left: Department-wise Live Production Table (5 Columns) */}
         <div className="lg:col-span-5">
-          <DeptProductionTable data={data.deptProductionTable} />
+          <DeptProductionTable data={data.deptProductionTable} scopeBadge={scopeBadge} />
         </div>
 
         {/* Center: Live Machine Breakdown Table & Job Hold Details Table (4 Columns) */}
         <div className="lg:col-span-4 space-y-4 flex flex-col">
           <div ref={breakdownDetailsRef} className="flex-1">
-            <MachineBreakdownTable data={data.machineBreakdowns} />
+            <MachineBreakdownTable data={data.machineBreakdowns} scopeBadge={scopeBadge} />
           </div>
           <div ref={holdDetailsRef} className="flex-1">
-            <JobHoldTable data={data.jobHoldDetails} />
+            <JobHoldTable data={data.jobHoldDetails} scopeBadge={scopeBadge} />
           </div>
         </div>
 
         {/* Right: Management Alerts Card (3 Columns) */}
         <div className="lg:col-span-3">
-          <ManagementAlertsCard alerts={data.managementAlerts} />
+          <ManagementAlertsCard
+            alerts={data.managementAlerts}
+            scopeBadge={scopeBadge}
+            subtitle={
+              activeModule === 'S'
+                ? selectedSFlow === 'S1'
+                  ? 'S1 (MCPCB) 13-stage notifications'
+                  : selectedSFlow === 'S2'
+                    ? 'S2 (FR-4 & CEM-I) 14-stage notifications'
+                    : 'S1 & S2 floor notifications'
+                : undefined
+            }
+          />
         </div>
       </div>
 
@@ -178,6 +280,16 @@ export default function LiveProductionDashboardPage() {
       <JobMovementPipeline
         stages={data.pipelineStages}
         todayDispatchedSqm={data.todayDispatchedSqm}
+        scopeBadge={scopeBadge}
+        subtitle={
+          activeModule === 'S'
+            ? selectedSFlow === 'S1'
+              ? 'Single Side (MCPCB) — 13-stage live movement flow'
+              : selectedSFlow === 'S2'
+                ? 'Single Side (FR-4 & CEM-I) — 14-stage live movement flow'
+                : 'Combined S1 (MCPCB) & S2 (FR-4 & CEM-I) live movement flow'
+            : undefined
+        }
       />
     </div>
   );

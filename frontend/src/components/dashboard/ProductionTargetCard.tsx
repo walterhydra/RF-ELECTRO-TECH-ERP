@@ -13,9 +13,15 @@ import { ProductionGaugeData } from '@/services/dashboardService';
 
 interface ProductionTargetCardProps {
   data: ProductionGaugeData;
+  scopeBadge?: string;
+  subtitle?: string;
 }
 
-export const ProductionTargetCard: React.FC<ProductionTargetCardProps> = ({ data }) => {
+export const ProductionTargetCard: React.FC<ProductionTargetCardProps> = ({
+  data,
+  scopeBadge,
+  subtitle,
+}) => {
   const percent = Math.min(100, Math.max(0, data.progressPercent || 0));
   const isOnTrack = percent >= 80;
   
@@ -33,10 +39,15 @@ export const ProductionTargetCard: React.FC<ProductionTargetCardProps> = ({ data
             <Target className="w-5 h-5" />
           </div>
           <div>
-            <h2 className="text-sm lg:text-base font-bold text-slate-900 flex items-center gap-2">
-              Today's Production vs Target
+            <h2 className="text-sm lg:text-base font-bold text-slate-900 flex flex-wrap items-center gap-2">
+              <span>Today&apos;s Production vs Target</span>
+              {scopeBadge && (
+                <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 uppercase tracking-wide">
+                  {scopeBadge}
+                </span>
+              )}
             </h2>
-            <p className="text-xs text-slate-500">Live floor throughput tracking</p>
+            <p className="text-xs text-slate-500">{subtitle || 'Live floor throughput tracking'}</p>
           </div>
         </div>
         <div className={`px-2.5 py-1 rounded-full text-xs font-bold flex items-center gap-1.5 border ${

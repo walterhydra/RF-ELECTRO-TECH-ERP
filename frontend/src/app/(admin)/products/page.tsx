@@ -2,6 +2,8 @@
 
 import React, { useState, useEffect } from "react";
 import { getApiBaseUrl, fetchApi } from "@/lib/utils";
+import { getActiveCategoryOrNull } from "@/lib/active-module";
+import { JobCategory } from "@/lib/job-category";
 import {
   Cpu,
   Plus,
@@ -108,6 +110,14 @@ export default function ProductsPage() {
     isActive: true,
   });
   const [error, setError] = useState("");
+  const [lockedCategory, setLockedCategory] = useState<JobCategory | null>(null);
+
+  useEffect(() => {
+    const syncModule = () => setLockedCategory(getActiveCategoryOrNull());
+    syncModule();
+    window.addEventListener("erp-module-changed", syncModule);
+    return () => window.removeEventListener("erp-module-changed", syncModule);
+  }, []);
 
   useEffect(() => {
     setLoading(true);
@@ -148,7 +158,7 @@ export default function ProductsPage() {
       code: "",
       customerName: customers[0]?.companyName || "",
       pcbSize: "100x100 mm",
-      layers: 4,
+      layers: lockedCategory === "S" ? 1 : lockedCategory === "M" ? 4 : 2,
       thicknessMm: 1.6,
       copperWeight: "1oz",
       solderMask: "Green",
@@ -660,7 +670,7 @@ export default function ProductsPage() {
                   <p className="text-xs text-slate-500 font-mono">
                     {editingProduct
                       ? `SPEC CARD: ${editingProduct.specCardNo} (${editingProduct.revisionNo || "Rev-00"})`
-                      : "AUTO-ASSIGNING SEQUENTIAL SPEC CARD NUMBER (D00X)"}
+                      : `AUTO-ASSIGNING SEQUENTIAL SPEC CARD NUMBER (${lockedCategory || "D"}00X)`}
                   </p>
                 </div>
               </div>

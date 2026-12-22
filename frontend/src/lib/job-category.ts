@@ -41,40 +41,35 @@ export const PF01_DEFAULT_STAGES = [
 
 export const SF01_DEFAULT_STAGES = [
   '1. SHEARING',
-  '2. DRILLING',
-  '3. DRL-QC',
-  '5. PIT',
-  '6. PIT-QC',
-  '8. ETCHING',
-  '9. PREMASK-QC/AOI',
-  '10. PISM',
-  '11. PISM-QC',
-  '12. LEGEND PRINT',
-  '13. HASL',
-  '14. HASL-QC',
-  '15. ROUTING',
-  '16. VG',
-  '17. BBT',
-  '18. FQC (AI)',
-  '19. PDI-AQL',
-  '20. PACKING',
+  '2. CIRCUIT PRINT',
+  '3. CCD',
+  '4. AVI / QC',
+  '5. MASKING PRINT',
+  '6. LEGEND PRINT',
+  '7. TOOL / ROUTING',
+  '8. V-CUT',
+  '9. OSP / LACQUER',
+  '10. FQC (AI)',
+  '11. PDI-AQL',
+  '12. PACKING',
+  '13. DISPATCH',
 ];
 
 export const SF02_DEFAULT_STAGES = [
   '1. SHEARING',
-  '5. PIT',
-  '8. ETCHING',
-  '9. PREMASK-QC/AOI',
-  '10. PISM',
-  '11. PISM-QC',
-  '12. LEGEND PRINT',
-  '13. HASL',
-  '14. HASL-QC',
-  '15. ROUTING',
-  '16. VG',
-  '18. FQC (AI)',
-  '19. PDI-AQL',
-  '20. PACKING',
+  '2. CIRCUIT PRINT',
+  '3. CIRCUIT PRINT & ETCH',
+  '4. QC',
+  '5. MASKING PRINT',
+  '6. LEGEND PRINT',
+  '7. TOOL / ROUTING',
+  '8. V-CUT',
+  '9. BBT',
+  '10. OSP / LACQUER',
+  '11. FQC (AI)',
+  '12. PDI-AQL',
+  '13. PACKING',
+  '14. DISPATCH',
 ];
 
 export const MF01_DEFAULT_STAGES = [
@@ -138,12 +133,12 @@ export const JOB_CATEGORY_META: Record<JobCategory, CategoryMeta> = {
     flows: [
       {
         id: 'SF-01',
-        label: 'SF-01 (S Number Flow 1 - Standard SS, 18 Stages)',
+        label: 'S1 - MCPCB (13 Stages)',
         stages: SF01_DEFAULT_STAGES,
       },
       {
         id: 'SF-02',
-        label: 'SF-02 (S Number Flow 2 - Express SS, 14 Stages)',
+        label: 'S2 - FR-4 & CEM-I (14 Stages)',
         stages: SF02_DEFAULT_STAGES,
       },
     ],
@@ -190,10 +185,30 @@ export function detectCategoryFromPartCode(rfePartCode?: string | null): JobCate
 export function detectCategoryFromFlowName(flowName?: string | null): JobCategory | null {
   const upper = String(flowName || '').trim().toUpperCase();
   if (!upper) return null;
-  if (upper.startsWith('SF-') || upper.startsWith('S-') || upper.startsWith('S ')) return 'S';
+  if (
+    upper.startsWith('SF-') ||
+    upper.startsWith('S1') ||
+    upper.startsWith('S2') ||
+    upper.startsWith('S-') ||
+    upper.startsWith('S ')
+  ) {
+    return 'S';
+  }
   if (upper.startsWith('MF-') || upper.startsWith('M-') || upper.startsWith('M ')) return 'M';
   if (upper.startsWith('PF-') || upper.startsWith('DF-') || upper.startsWith('D-') || upper.startsWith('D ')) return 'D';
   return null;
+}
+
+export function getFlowDisplayLabel(flowName?: string | null, stageCount?: number): string {
+  const raw = String(flowName || '').trim();
+  const upper = raw.toUpperCase();
+  if (upper === 'SF-01' || upper.startsWith('SF-01') || upper === 'S1' || upper.startsWith('S1 ')) {
+    return `S1 - MCPCB (${SF01_DEFAULT_STAGES.length} Stages)`;
+  }
+  if (upper === 'SF-02' || upper.startsWith('SF-02') || upper === 'S2' || upper.startsWith('S2 ')) {
+    return `S2 - FR-4 & CEM-I (${SF02_DEFAULT_STAGES.length} Stages)`;
+  }
+  return stageCount ? `${raw} (${stageCount} Stages)` : raw;
 }
 
 export function getCardCategory(card?: {
@@ -291,25 +306,28 @@ export function getFlowStagesForJob(card?: {
   const cat = getCardCategory(card);
   const flowName = (card?.processFlowMaster?.name || card?.jobFlowSelection || '').trim().toUpperCase();
 
-  // For S Number cards, never fall back to PF-01 (20-stage D flow) even if legacy record points to PF-01
+  // For S Number cards, strictly enforce S1 (SF-01, 13-stage MCPCB) or S2 (SF-02, 14-stage FR-4 & CEM-I)
   if (cat === 'S') {
-    if (flowName.startsWith('SF-02')) {
-      if (card?.flowStages && card.flowStages.length > 0 && card.flowStages.length < PF01_DEFAULT_STAGES.length) {
-        return card.flowStages;
-      }
+    if (flowName.startsWith('SF-02') || flowName.startsWith('S2')) {
       return SF02_DEFAULT_STAGES;
     }
-    if (!flowName.startsWith('PF-')) {
-      if (card?.flowStages && card.flowStages.length > 0 && (!flowName || flowName.startsWith('SF-') || card.flowStages.length < PF01_DEFAULT_STAGES.length)) {
-        return card.flowStages;
-      }
-      if (card?.processFlowMaster?.steps && card.processFlowMaster.steps.length > 0) {
-        const mapped = [...card.processFlowMaster.steps]
-          .sort((a, b) => (a.stepOrder || 0) - (b.stepOrder || 0))
-          .map((s) => s.stage?.name || '')
-          .filter(Boolean);
-        if (mapped.length > 0) return mapped;
-      }
+    if (
+      !flowName ||
+      flowName.startsWith('SF-01') ||
+      flowName.startsWith('S1') ||
+      flowName.startsWith('PF-')
+    ) {
+      return SF01_DEFAULT_STAGES;
+    }
+    if (card?.flowStages && card.flowStages.length > 0 && card.flowStages.length < PF01_DEFAULT_STAGES.length) {
+      return card.flowStages;
+    }
+    if (card?.processFlowMaster?.steps && card.processFlowMaster.steps.length > 0) {
+      const mapped = [...card.processFlowMaster.steps]
+        .sort((a, b) => (a.stepOrder || 0) - (b.stepOrder || 0))
+        .map((s) => s.stage?.name || '')
+        .filter(Boolean);
+      if (mapped.length > 0) return mapped;
     }
     return SF01_DEFAULT_STAGES;
   }

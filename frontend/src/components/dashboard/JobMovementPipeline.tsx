@@ -12,11 +12,28 @@ import { PipelineStageItem } from '@/services/dashboardService';
 interface JobMovementPipelineProps {
   stages: PipelineStageItem[];
   todayDispatchedSqm: number;
+  scopeBadge?: string;
+  subtitle?: string;
 }
 
 // Fixed standard stage color map matching user's design
 const stageColorPalette: Record<string, string> = {
   'SHEARING': '#2563EB', // Blue
+  'CIRCUIT PRINT': '#0891B2', // Cyan
+  'CCD': '#7C3AED', // Violet
+  'AVI / QC': '#0D9488', // Teal
+  'CIRCUIT PRINT & ETCH': '#C026D3', // Fuchsia
+  'QC': '#0F766E', // Deep Teal
+  'MASKING PRINT': '#D97706', // Amber
+  'LEGEND PRINT': '#0284C7', // Sky Blue
+  'TOOL / ROUTING': '#475569', // Slate
+  'V-CUT': '#9333EA', // Purple
+  'OSP / LACQUER': '#E11D48', // Rose
+  'FQC (AI)': '#0EA5E9', // Sky
+  'FINAL QC': '#0EA5E9', // Sky
+  'PDI-AQL': '#4F46E5', // Indigo
+  'PDI INSPECTION': '#4F46E5', // Indigo
+  'PACKING': '#059669', // Emerald
   'DRILLING': '#16A34A', // Forest Green
   'DML': '#EA580C',      // Orange
   'PIT': '#6366F1',      // Indigo/Purple
@@ -33,39 +50,64 @@ const stageColorPalette: Record<string, string> = {
 export const JobMovementPipeline: React.FC<JobMovementPipelineProps> = ({
   stages,
   todayDispatchedSqm,
+  scopeBadge,
+  subtitle,
 }) => {
   // Filter out the dispatch node from stages array if backend included it
   const processStages = stages.filter(s => !s.isDispatch);
+  const dispatchStage = stages.find(s => s.isDispatch);
 
   return (
     <div className="bg-white border border-slate-200 rounded-xl p-4 lg:p-5 shadow-sm">
       {/* Header */}
-      <div className="flex items-center gap-2.5 pb-3 border-b border-slate-100 mb-4">
-        <div className="p-1.5 rounded-lg bg-emerald-50 text-emerald-600 border border-emerald-200">
-          <Layers className="w-4 h-4" />
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100 mb-4">
+        <div className="flex items-center gap-2.5">
+          <div className="p-1.5 rounded-lg bg-emerald-50 text-emerald-600 border border-emerald-200">
+            <Layers className="w-4 h-4" />
+          </div>
+          <div>
+            <h2 className="text-sm lg:text-base font-bold text-slate-900 flex flex-wrap items-center gap-2">
+              <span>Job Movement – Live Status</span>
+              {scopeBadge && (
+                <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 uppercase tracking-wide">
+                  {scopeBadge}
+                </span>
+              )}
+            </h2>
+            {subtitle && (
+              <p className="text-xs text-slate-500 mt-0.5">{subtitle}</p>
+            )}
+          </div>
         </div>
-        <h2 className="text-sm lg:text-base font-bold text-slate-900">
-          Job Movement – Live Status
-        </h2>
+        <span className="text-[11px] font-semibold text-slate-500 bg-slate-50 border border-slate-200 px-2.5 py-0.5 rounded-md">
+          {processStages.length + 1} Stages
+        </span>
       </div>
 
       {/* Horizontal Flow Container */}
       <div className="overflow-x-auto pb-2 scrollbar-thin scrollbar-thumb-slate-300">
         <div className="flex items-center gap-2 min-w-max">
           {processStages.map((stage, index) => {
+            const displayLabel = (stage.name || stage.shortCode || '').toUpperCase().replace(/^\d+\.\s*/, '');
             const shortCode = (stage.shortCode || stage.name || '').toUpperCase().replace(/^\d+\.\s*/, '');
-            const bannerColor = stageColorPalette[shortCode] || stage.color || '#3B82F6';
+            const bannerColor = stageColorPalette[displayLabel] || stageColorPalette[shortCode] || stage.color || '#3B82F6';
 
             return (
               <React.Fragment key={stage.name || index}>
                 {/* Stage Card */}
-                <div className="w-28 lg:w-32 rounded-xl overflow-hidden shadow-xs border border-slate-200/90 bg-white flex flex-col shrink-0">
+                <div className="w-32 lg:w-36 rounded-xl overflow-hidden shadow-xs border border-slate-200/90 bg-white flex flex-col shrink-0">
                   {/* Top Colored Header Banner */}
                   <div
-                    className="py-1.5 px-2 text-center text-white text-xs font-black tracking-wider uppercase truncate"
+                    className="py-1.5 px-2 text-center text-white text-[10.5px] font-black tracking-wide uppercase truncate flex items-center justify-center gap-1"
                     style={{ backgroundColor: bannerColor }}
+                    title={stage.isLegacyStage ? `${displayLabel} (Old Flow)` : displayLabel}
                   >
-                    {shortCode}
+                    <span className="truncate">{displayLabel}</span>
+                    {stage.isLegacyStage && (
+                      <span className="px-1 py-0 rounded bg-white/25 text-[8px] font-bold shrink-0">
+                        OLD
+                      </span>
+                    )}
                   </div>
 
                   {/* Card Body */}
@@ -116,6 +158,14 @@ export const JobMovementPipeline: React.FC<JobMovementPipelineProps> = ({
               <div className="text-sm lg:text-base font-black text-slate-900 font-mono mt-0.5">
                 {todayDispatchedSqm || 0} <span className="text-[11px] font-bold text-slate-600">Sqm</span>
               </div>
+              {dispatchStage && (dispatchStage.running > 0 || dispatchStage.waiting > 0 || dispatchStage.hold > 0) && (
+                <div className="mt-1 space-y-0.5 text-[10.5px] font-medium text-slate-600">
+                  <div>At Stage: <span className="font-semibold text-slate-800">{(dispatchStage.running || 0) + (dispatchStage.waiting || 0)}</span></div>
+                  {dispatchStage.hold > 0 && (
+                    <div className="text-rose-600 font-bold">Hold: <span>{dispatchStage.hold}</span></div>
+                  )}
+                </div>
+              )}
             </div>
           </div>
         </div>

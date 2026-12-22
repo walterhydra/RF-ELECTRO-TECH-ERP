@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from "react";
 import { getApiBaseUrl, fetchApi } from "@/lib/utils";
 import { getActiveCategoryOrNull } from "@/lib/active-module";
-import { JOB_CATEGORY_META } from "@/lib/job-category";
+import { getFlowStagesForJob, JOB_CATEGORY_META } from "@/lib/job-category";
 import {
   Activity,
   Search,
@@ -36,9 +36,13 @@ interface PendingRejection {
     subJobCardNo: string;
     jobCard: {
       jobCardNo: string;
+      category?: string | null;
+      rfePartCode?: string | null;
+      processFlowMaster?: { name?: string | null; category?: string | null } | null;
       product: {
         code: string;
         name: string;
+        specCardNo?: string | null;
       };
     };
   };
@@ -112,10 +116,25 @@ export default function RejectionsPage() {
     }
   };
 
+  const getScopedReworkStages = (movement: PendingRejection | null): Stage[] => {
+    if (!movement?.subJobCard?.jobCard) return stages;
+    const norm = (s: string) =>
+      String(s || '').toLowerCase().replace(/^\d+[\.\s\-]+/, '').replace(/[^a-z0-9]/g, '').trim();
+    const cardStages = getFlowStagesForJob(movement.subJobCard.jobCard);
+    if (!cardStages.length) return stages;
+    const orderMap = new Map<string, number>();
+    cardStages.forEach((st, idx) => orderMap.set(norm(st), idx));
+    const filtered = stages
+      .filter((st) => orderMap.has(norm(st.name)))
+      .sort((a, b) => (orderMap.get(norm(a.name)) ?? 999) - (orderMap.get(norm(b.name)) ?? 999));
+    return filtered.length > 0 ? filtered : stages;
+  };
+
   const handleOpenDisposition = (movement: PendingRejection) => {
     setSelectedMovement(movement);
     setDisposition("SCRAP");
-    setReworkStageId(stages[0]?.id || "");
+    const allowedStages = getScopedReworkStages(movement);
+    setReworkStageId(allowedStages[0]?.id || "");
     setQcRemarks("");
     setError("");
     setIsModalOpen(true);
@@ -452,7 +471,7 @@ export default function RejectionsPage() {
                     required={disposition === "REWORK"}
                   >
                     <option value="">-- Select Stage --</option>
-                    {stages.map((s) => (
+                    {getScopedReworkStages(selectedMovement).map((s) => (
                       <option key={s.id} value={s.id}>
                         {s.name} ({s.code})
                       </option>

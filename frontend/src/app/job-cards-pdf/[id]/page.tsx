@@ -18,7 +18,7 @@ import {
 } from 'lucide-react';
 import { getApiBaseUrl, fetchApi } from '@/lib/utils';
 import { generateCode128Svg } from '@/lib/barcode';
-import { getFlowStagesForJob } from '@/lib/job-category';
+import { getCardCategory, getFlowDisplayLabel, getFlowStagesForJob } from '@/lib/job-category';
 
 interface SubLotItem {
   id: string;
@@ -168,9 +168,18 @@ export default function JobCardPdfPage() {
         const displayQtyPerPanel = product.qtyPerPanel ? Number(product.qtyPerPanel) : '—';
         const displayProdPnlQty = j.prodPnlQty ? Number(j.prodPnlQty) : '—';
 
-        // Process stages from the specific Process Flow Master attached to this Job Card (sorted by stepOrder)
+        // Process stages: strictly enforce canonical S1 (13) / S2 (14) stages for S cards; otherwise follow Process Flow Master
+        const pdfCardCat = getCardCategory(j);
         let stagesList: ProcessStageItem[] = [];
-        if (j.processFlowMaster?.steps && Array.isArray(j.processFlowMaster.steps) && j.processFlowMaster.steps.length > 0) {
+        if (pdfCardCat === 'S') {
+          const sFlowNames = getFlowStagesForJob(j);
+          stagesList = sFlowNames.map((name, idx) => ({
+            id: idx + 1,
+            code: name.replace(/^\d+[\.\s\-]+/, '').slice(0, 6).toUpperCase(),
+            name,
+            department: 'Production',
+          }));
+        } else if (j.processFlowMaster?.steps && Array.isArray(j.processFlowMaster.steps) && j.processFlowMaster.steps.length > 0) {
           stagesList = [...j.processFlowMaster.steps]
             .sort((a: any, b: any) => (a.stepOrder || 0) - (b.stepOrder || 0))
             .map((st: any, idx: number) => ({
@@ -214,7 +223,7 @@ export default function JobCardPdfPage() {
           createdDate: j.createdAt ? new Date(j.createdAt).toISOString().split('T')[0] : new Date().toISOString().split('T')[0],
           currentStage: topSub?.currentStage?.name || j.currentStageName || stagesList[0]?.name || DEFAULT_PF01_STAGES[0].name,
           status: j.status || 'IN_PROGRESS',
-          jobFlow: j.processFlowMaster?.name || 'PF-01 (Standard Rigid PCB)',
+          jobFlow: getFlowDisplayLabel(j.processFlowMaster?.name || 'PF-01 (Standard Rigid PCB)'),
           stages: stagesList,
           subJobCards: j.subJobCards || [],
           stageMovements: movements,

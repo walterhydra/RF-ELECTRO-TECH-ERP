@@ -6,9 +6,10 @@ import { JobHoldItem } from '@/services/dashboardService';
 
 interface JobHoldTableProps {
   data: JobHoldItem[];
+  scopeBadge?: string;
 }
 
-export const JobHoldTable: React.FC<JobHoldTableProps> = ({ data }) => {
+export const JobHoldTable: React.FC<JobHoldTableProps> = ({ data, scopeBadge }) => {
   return (
     <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm flex flex-col">
       {/* Header */}
@@ -18,13 +19,22 @@ export const JobHoldTable: React.FC<JobHoldTableProps> = ({ data }) => {
             <PauseCircle className="w-4 h-4" />
           </div>
           <div>
-            <h2 className="text-xs lg:text-sm font-bold text-slate-900 flex items-center gap-2">
-              Job Hold Details
+            <h2 className="text-xs lg:text-sm font-bold text-slate-900 flex flex-wrap items-center gap-1.5">
+              <span>Job Hold Details</span>
+              {scopeBadge && (
+                <span className="px-1.5 py-0.5 rounded text-[9.5px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 uppercase tracking-wide">
+                  {scopeBadge}
+                </span>
+              )}
             </h2>
             <p className="text-[11px] text-slate-500">Process bottlenecks & customer approvals</p>
           </div>
         </div>
-        <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-rose-50 text-rose-700 border border-rose-200">
+        <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold border whitespace-nowrap shrink-0 ${
+          data.length > 0
+            ? 'bg-rose-50 text-rose-700 border-rose-200'
+            : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+        }`}>
           {data.length} Held Lots
         </span>
       </div>
@@ -34,13 +44,13 @@ export const JobHoldTable: React.FC<JobHoldTableProps> = ({ data }) => {
         <table className="w-full text-left border-collapse">
           <thead>
             <tr className="border-b border-slate-200 text-[10px] font-bold text-slate-500 uppercase tracking-wider bg-slate-50">
-              <th className="py-2 px-2.5">Job Card No.</th>
-              <th className="py-2 px-2.5">Customer & Job</th>
-              <th className="py-2 px-2.5 text-right">Qty</th>
-              <th className="py-2 px-2.5">Dept</th>
-              <th className="py-2 px-2.5">Hold Reason</th>
-              <th className="py-2 px-2.5">Since</th>
-              <th className="py-2 px-2.5">Responsible</th>
+              <th className="py-2 px-1.5">Job Card</th>
+              <th className="py-2 px-1.5">Customer</th>
+              <th className="py-2 px-1.5 text-right">Qty</th>
+              <th className="py-2 px-1.5">Dept</th>
+              <th className="py-2 px-1.5">Reason</th>
+              <th className="py-2 px-1.5">Since</th>
+              <th className="py-2 px-1.5">Owner</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100 text-xs">

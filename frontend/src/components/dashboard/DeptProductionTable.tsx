@@ -20,9 +20,10 @@ import { DeptProductionRow, DeptOutJobItem } from '@/services/dashboardService';
 
 interface DeptProductionTableProps {
   data: DeptProductionRow[];
+  scopeBadge?: string;
 }
 
-export const DeptProductionTable: React.FC<DeptProductionTableProps> = ({ data }) => {
+export const DeptProductionTable: React.FC<DeptProductionTableProps> = ({ data, scopeBadge }) => {
   const [expandedDept, setExpandedDept] = useState<string | null>(null);
   const [filterActiveOnly, setFilterActiveOnly] = useState<boolean>(false);
   const [showAllOutModal, setShowAllOutModal] = useState<boolean>(false);
@@ -106,6 +107,8 @@ export const DeptProductionTable: React.FC<DeptProductionTableProps> = ({ data }
 
   const totalOutJobsCount = allTodayOutJobs.length;
   const activeStagesCount = data.filter(d => d.todayProductionSqm > 0 || (d.outJobsCount && d.outJobsCount > 0)).length;
+  const legacyStagesCount = data.filter(d => d.isLegacyStage).length;
+  const canonicalStagesCount = data.length - legacyStagesCount;
 
   return (
     <div className="bg-white border border-slate-200 rounded-xl p-3.5 sm:p-4 lg:p-5 shadow-sm flex flex-col h-full relative">
@@ -116,11 +119,18 @@ export const DeptProductionTable: React.FC<DeptProductionTableProps> = ({ data }
             <Layers className="w-4 h-4 sm:w-5 sm:h-5" />
           </div>
           <div>
-            <h2 className="text-sm lg:text-base font-bold text-slate-900 flex items-center gap-2">
-              Dept Live Production
+            <h2 className="text-sm lg:text-base font-bold text-slate-900 flex flex-wrap items-center gap-2">
+              <span>Dept Live Production</span>
+              {scopeBadge && (
+                <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 uppercase tracking-wide">
+                  {scopeBadge}
+                </span>
+              )}
             </h2>
             <p className="text-[11px] sm:text-xs text-slate-500">
-              {data.length} Stages • {activeStagesCount} active today • Click row to view out jobs
+              {legacyStagesCount > 0
+                ? `${canonicalStagesCount} Flow Stages + ${legacyStagesCount} Old Flow`
+                : `${data.length} Stages`} • {activeStagesCount} active today • Click row to view out jobs
             </p>
           </div>
         </div>
@@ -165,7 +175,8 @@ export const DeptProductionTable: React.FC<DeptProductionTableProps> = ({ data }
           const achPillClass = getAchPillClass(dept.achievementPercent);
           const progressPercent = Math.min(100, Math.max(0, dept.achievementPercent));
           const isExpanded = expandedDept === dept.department;
-          const hasOutJobs = (dept.outJobs && dept.outJobs.length > 0) || (dept.outJobsCount && dept.outJobsCount > 0);
+          const outCount = Number(dept.outJobs?.length || dept.outJobsCount || 0);
+          const hasOutJobs = outCount > 0;
 
           return (
             <div 
@@ -189,6 +200,11 @@ export const DeptProductionTable: React.FC<DeptProductionTableProps> = ({ data }
                     <span className="font-bold text-slate-900 text-xs truncate">
                       {dept.department}
                     </span>
+                    {dept.isLegacyStage && (
+                      <span className="px-1.5 py-0.2 rounded text-[8.5px] font-bold bg-amber-50 text-amber-700 border border-amber-200 uppercase shrink-0">
+                        Old Flow
+                      </span>
+                    )}
                   </div>
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">
@@ -294,14 +310,14 @@ export const DeptProductionTable: React.FC<DeptProductionTableProps> = ({ data }
       <div className="hidden md:block overflow-x-auto flex-1 max-h-[440px] scrollbar-thin scrollbar-thumb-slate-300">
         <table className="w-full text-left border-collapse">
           <thead>
-            <tr className="border-b border-slate-200 text-[11px] font-bold text-slate-500 uppercase tracking-wider sticky top-0 bg-slate-50 z-10">
-              <th className="py-2.5 px-3">Rank</th>
-              <th className="py-2.5 px-3">Department</th>
-              <th className="py-2.5 px-3 text-right">Today Output</th>
-              <th className="py-2.5 px-3 text-right">Target</th>
-              <th className="py-2.5 px-3 text-center">Ach %</th>
-              <th className="py-2.5 px-3 text-center">Active Jobs (R / W / H)</th>
-              <th className="py-2.5 px-2 text-center w-8"></th>
+            <tr className="border-b border-slate-200 text-[10.5px] font-bold text-slate-500 uppercase tracking-wider sticky top-0 bg-slate-50 z-10">
+              <th className="py-2.5 px-2 w-10">#</th>
+              <th className="py-2.5 px-2">Stage</th>
+              <th className="py-2.5 px-2 text-right">Output</th>
+              <th className="py-2.5 px-2 text-right">Target</th>
+              <th className="py-2.5 px-2 text-center">Ach %</th>
+              <th className="py-2.5 px-2 text-center">R / W / H</th>
+              <th className="py-2.5 px-1 text-center w-6"></th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100 text-xs">
@@ -309,7 +325,8 @@ export const DeptProductionTable: React.FC<DeptProductionTableProps> = ({ data }
               const rankBadge = getRankBadge(index);
               const achPillClass = getAchPillClass(dept.achievementPercent);
               const isExpanded = expandedDept === dept.department;
-              const hasOutJobs = (dept.outJobs && dept.outJobs.length > 0) || (dept.outJobsCount && dept.outJobsCount > 0);
+              const outCount = Number(dept.outJobs?.length || dept.outJobsCount || 0);
+              const hasOutJobs = outCount > 0;
 
               return (
                 <React.Fragment key={dept.department}>
@@ -320,48 +337,53 @@ export const DeptProductionTable: React.FC<DeptProductionTableProps> = ({ data }
                     } ${isExpanded ? 'bg-indigo-50/60 font-semibold' : ''}`}
                   >
                     {/* Rank */}
-                    <td className="py-2.5 px-3 whitespace-nowrap">{rankBadge}</td>
+                    <td className="py-2 px-2 whitespace-nowrap">{rankBadge}</td>
 
                     {/* Dept Name */}
-                    <td className="py-2.5 px-3 font-semibold text-slate-800 whitespace-nowrap">
-                      <div className="flex items-center gap-2">
-                        <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: dept.color }} />
-                        <span>{dept.department}</span>
+                    <td className="py-2 px-2 font-semibold text-slate-800 whitespace-nowrap">
+                      <div className="flex items-center gap-1.5">
+                        <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: dept.color }} />
+                        <span className="truncate max-w-[130px] xl:max-w-[160px]" title={dept.department}>{dept.department}</span>
+                        {dept.isLegacyStage && (
+                          <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-amber-50 text-amber-700 border border-amber-200 uppercase shrink-0">
+                            Old Flow
+                          </span>
+                        )}
                         {hasOutJobs && (
-                          <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
-                            {dept.outJobs?.length || dept.outJobsCount} Out
+                          <span className="px-1.5 py-0.2 rounded-full text-[9.5px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200 shrink-0">
+                            {outCount} Out
                           </span>
                         )}
                       </div>
                     </td>
 
                     {/* Today Sqm */}
-                    <td className="py-2.5 px-3 text-right font-mono whitespace-nowrap">
+                    <td className="py-2 px-2 text-right font-mono whitespace-nowrap">
                       <div className="font-bold text-slate-900">
                         {dept.todayProductionSqm} <span className="text-[10px] text-slate-500 font-normal">m²</span>
                       </div>
                       {hasOutJobs && (
-                        <div className="text-[10px] text-indigo-600 font-sans font-medium">
-                          {dept.outJobs?.length || dept.outJobsCount} jobs completed
+                        <div className="text-[9.5px] text-indigo-600 font-sans font-medium">
+                          {outCount} {outCount === 1 ? 'job' : 'jobs'} out
                         </div>
                       )}
                     </td>
 
                     {/* Target Sqm */}
-                    <td className="py-2.5 px-3 text-right font-mono text-slate-500 whitespace-nowrap">
-                      {dept.targetSqm} <span className="text-[10px] font-normal">m²</span>
+                    <td className="py-2 px-2 text-right font-mono text-slate-500 whitespace-nowrap text-[11px]">
+                      {dept.targetSqm} <span className="text-[9.5px] font-normal">m²</span>
                     </td>
 
                     {/* Achievement % */}
-                    <td className="py-2.5 px-3 text-center whitespace-nowrap">
-                      <span className={`inline-block px-2 py-0.5 rounded-full text-[11px] font-bold border ${achPillClass}`}>
+                    <td className="py-2 px-2 text-center whitespace-nowrap">
+                      <span className={`inline-block px-1.5 py-0.5 rounded-full text-[10px] font-bold border ${achPillClass}`}>
                         {dept.achievementPercent}%
                       </span>
                     </td>
 
                     {/* Active Jobs (Running / Waiting / Hold) */}
-                    <td className="py-2.5 px-3 text-center whitespace-nowrap">
-                      <div className="inline-flex items-center gap-1.5 font-mono text-[11px]">
+                    <td className="py-2 px-2 text-center whitespace-nowrap">
+                      <div className="inline-flex items-center gap-1 font-mono text-[10.5px]">
                         <span className="text-emerald-700 font-bold flex items-center gap-0.5" title="Running">
                           <PlayCircle className="w-3 h-3 text-emerald-600" /> {dept.runningJobs}
                         </span>
@@ -377,9 +399,9 @@ export const DeptProductionTable: React.FC<DeptProductionTableProps> = ({ data }
                     </td>
 
                     {/* Expand Toggle Chevron */}
-                    <td className="py-2.5 px-2 text-center text-slate-400">
+                    <td className="py-2 px-1 text-center text-slate-400">
                       {hasOutJobs ? (
-                        isExpanded ? <ChevronUp className="w-4 h-4 text-indigo-600" /> : <ChevronDown className="w-4 h-4" />
+                        isExpanded ? <ChevronUp className="w-3.5 h-3.5 text-indigo-600" /> : <ChevronDown className="w-3.5 h-3.5" />
                       ) : null}
                     </td>
                   </tr>
@@ -470,11 +492,16 @@ export const DeptProductionTable: React.FC<DeptProductionTableProps> = ({ data }
                   <CheckCircle2 className="w-5 h-5 text-emerald-600" />
                 </div>
                 <div>
-                  <h3 className="text-base font-bold text-slate-900">
-                    Today's Shop Floor Out Movements
+                  <h3 className="text-base font-bold text-slate-900 flex flex-wrap items-center gap-2">
+                    <span>Today&apos;s Shop Floor Out Movements</span>
+                    {scopeBadge && (
+                      <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 uppercase tracking-wide">
+                        {scopeBadge}
+                      </span>
+                    )}
                   </h3>
                   <p className="text-xs text-slate-500">
-                    Total {totalOutJobsCount} movements recorded across all manufacturing departments today
+                    Total {totalOutJobsCount} movements recorded {scopeBadge ? `in ${scopeBadge}` : 'across all manufacturing departments'} today
                   </p>
                 </div>
               </div>

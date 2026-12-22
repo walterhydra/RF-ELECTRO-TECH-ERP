@@ -4,22 +4,22 @@ export const dynamic = 'force-dynamic';
 
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import Link from 'next/link';
-import { 
-  Layers, 
-  Split, 
-  Plus, 
-  Search, 
-  Filter, 
-  QrCode, 
-  Play, 
-  CheckCircle2, 
-  Clock, 
-  AlertCircle, 
-  Printer, 
-  Trash2, 
-  RefreshCw, 
-  ChevronDown, 
-  ChevronUp, 
+import {
+  Layers,
+  Split,
+  Plus,
+  Search,
+  Filter,
+  QrCode,
+  Play,
+  CheckCircle2,
+  Clock,
+  AlertCircle,
+  Printer,
+  Trash2,
+  RefreshCw,
+  ChevronDown,
+  ChevronUp,
   FileText,
   Building2,
   Cpu,
@@ -65,12 +65,14 @@ import {
   detectCategoryFromFlowName,
   detectCategoryFromPartCode,
   getCardCategory,
+  getFlowDisplayLabel,
   getFlowStagesForJob,
   JOB_CATEGORY_META,
   JobCategory,
   MF01_DEFAULT_STAGES,
   resolveStageIndexInFlow,
   SF01_DEFAULT_STAGES,
+  SF02_DEFAULT_STAGES,
 } from '@/lib/job-category';
 import { getActiveCategoryOrNull } from '@/lib/active-module';
 
@@ -259,9 +261,9 @@ const BarcodeDisplay = ({ text, barcodeImageUrl }: { text: string; barcodeImageU
 
   if (hasError || !barcodeImageUrl) {
     return (
-      <div 
-        className="w-full flex items-center justify-center max-w-[280px] mx-auto overflow-hidden py-0.5" 
-        dangerouslySetInnerHTML={{ __html: svgMarkup }} 
+      <div
+        className="w-full flex items-center justify-center max-w-[280px] mx-auto overflow-hidden py-0.5"
+        dangerouslySetInnerHTML={{ __html: svgMarkup }}
       />
     );
   }
@@ -366,8 +368,8 @@ const JobCardQrTag = ({ jobCard, onPrint, onClose, onOpenPdf, onViewPhoto }: { j
 
   // Live Product Specs Extraction
   const specLayers = product?.layers ? `${product.layers} Layers` : (jobCard.product?.layers && !isDemoProduct ? `${jobCard.product.layers} Layers` : '—');
-  const specThickness = product?.thicknessMm 
-    ? `${product.thicknessMm} mm` 
+  const specThickness = product?.thicknessMm
+    ? `${product.thicknessMm} mm`
     : (product?.thickness ? (String(product.thickness).includes('mm') ? product.thickness : `${product.thickness} mm`) : (jobCard.product?.thicknessMm && !isDemoProduct ? `${jobCard.product.thicknessMm} mm` : (jobCard.product?.thickness && !isDemoProduct ? jobCard.product.thickness : '—')));
   const specCopper = product?.copperWeight || product?.copper || (!isDemoProduct && (jobCard.product?.copperWeight || jobCard.product?.copper)) || '—';
   const specFinish = product?.surfaceFinish || (!isDemoProduct && jobCard.product?.surfaceFinish) || '—';
@@ -379,16 +381,16 @@ const JobCardQrTag = ({ jobCard, onPrint, onClose, onOpenPdf, onViewPhoto }: { j
   const qrImageUrl = `https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=${encodeURIComponent(qrDataPayload)}`;
   const barcodeImageUrl = `https://bwipjs-api.metafloor.com/?bcid=code128&text=${encodeURIComponent(targetJobNo)}&scale=3&rotate=N`;
 
-  const priorityBadgeStyle = 
+  const priorityBadgeStyle =
     jobCard.priority === 'MOST URGENT' ? 'bg-rose-500 text-white border-rose-600 animate-pulse' :
-    jobCard.priority === 'HIGH' ? 'bg-amber-400 text-slate-950 border-amber-500 font-black' :
-    'bg-emerald-500 text-white border-emerald-600 font-bold';
+      jobCard.priority === 'HIGH' ? 'bg-amber-400 text-slate-950 border-amber-500 font-black' :
+        'bg-emerald-500 text-white border-emerald-600 font-bold';
 
   const isUrgent = jobCard.priority === 'MOST URGENT' || jobCard.priority === 'HIGH';
 
   return (
     <div className="w-full max-w-5xl mx-auto font-quicksand">
-      
+
       {/* 1. TOP EXECUTIVE CONTROL BAR (Web-only, hidden in print - EXACTLY MATCHES PDF TOP BAR) */}
       <div className="mb-3 bg-slate-900 text-white p-3 rounded-lg shadow-xl border border-slate-800 flex flex-col sm:flex-row items-center justify-between gap-3 print:hidden backdrop-blur-md">
         <div className="flex items-center gap-3">
@@ -465,10 +467,10 @@ const JobCardQrTag = ({ jobCard, onPrint, onClose, onOpenPdf, onViewPhoto }: { j
 
       {/* 2. MAIN PRINTABLE A4 INVOICE ROUTE SHEET (100% IDENTICAL TO PDF PAGE) */}
       <div className="bg-white border border-slate-300 rounded-sm p-6 sm:p-7 shadow-2xl print:border-none print:shadow-none print:p-0 print:m-0 space-y-4">
-        
+
         {/* DOCUMENT HEADER: Industrial Corporate Header */}
         <div className="border-b-2 border-slate-900 pb-3 flex flex-col sm:flex-row sm:items-start justify-between gap-4">
-          
+
           {/* Company Branding & Quality System */}
           <div className="flex items-start gap-3">
             <div className="w-14 h-14 shrink-0 flex items-center justify-center">
@@ -517,7 +519,7 @@ const JobCardQrTag = ({ jobCard, onPrint, onClose, onOpenPdf, onViewPhoto }: { j
 
         {/* SECTION 1: TWO-COLUMN INVOICE-STYLE SPECIFICATIONS & ORDER INFO */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          
+
           {/* Card A: Order & Customer Details (Tabular Invoice Grid) */}
           <div className="border border-slate-300 rounded overflow-hidden bg-white text-xs">
             <div className="bg-slate-100 px-3 py-1.5 border-b border-slate-300 flex items-center justify-between">
@@ -610,7 +612,7 @@ const JobCardQrTag = ({ jobCard, onPrint, onClose, onOpenPdf, onViewPhoto }: { j
 
         {/* SECTION 2: VERIFICATION & SHOP FLOOR 2D TRACKING STRIP */}
         <div className="border border-slate-300 rounded p-3 bg-slate-50/50 flex flex-col sm:flex-row items-center justify-between gap-4">
-          
+
           {/* QR Code & Mobile Document Tracking */}
           <div className="flex items-center gap-3">
             <div className="w-16 h-16 bg-white p-1 rounded border border-slate-300 shrink-0 flex items-center justify-center">
@@ -724,7 +726,7 @@ const getActiveAuthContext = (): { token: string | null; userId: string | null; 
         if (payload.email) userEmail = payload.email;
         if (payload.name) userName = payload.name;
       }
-    } catch (_) {}
+    } catch (_) { }
   }
   return { token, userId, userEmail, userName };
 };
@@ -797,7 +799,7 @@ export default function JobCardsPage() {
       .then((data) => {
         if (Array.isArray(data)) setAvailableFlows(data);
       })
-      .catch(() => {});
+      .catch(() => { });
   }, []);
 
   // Modals & Lightbox
@@ -915,7 +917,7 @@ export default function JobCardsPage() {
     const storedUpper = (typeof window !== 'undefined' ? localStorage.getItem('userRole') || '' : '').toUpperCase();
     return (
       (upper.includes('SUPER') || upper.includes('MASTER') || upper.includes('ADMIN') || upper.includes('PLANNER') ||
-       storedUpper.includes('SUPER') || storedUpper.includes('MASTER') || storedUpper.includes('ADMIN') || storedUpper.includes('PLANNER')) &&
+        storedUpper.includes('SUPER') || storedUpper.includes('MASTER') || storedUpper.includes('ADMIN') || storedUpper.includes('PLANNER')) &&
       !storedUpper.includes('OPERATOR')
     );
   }, [userRole, assignedStage, isMounted]);
@@ -1014,8 +1016,8 @@ export default function JobCardsPage() {
     const targetCard = typeof target === 'object'
       ? target
       : jobCards.find(
-          (j) => j.id === targetIdFromParam || j.jobCardNo === targetIdFromParam || j.subJobCardNo === targetIdFromParam
-        );
+        (j) => j.id === targetIdFromParam || j.jobCardNo === targetIdFromParam || j.subJobCardNo === targetIdFromParam
+      );
 
     const targetId = targetCard?.id || targetIdFromParam;
     const cardNo = targetCard?.jobCardNo || (typeof target === 'string' ? target : '');
@@ -1134,11 +1136,11 @@ export default function JobCardsPage() {
     prodPnlAreaSqm: 0,
     custPnlAreaSqm: 0,
     jobFlowSelection: 'PF-01',
-    autoLaunch: true,
-      enablePreSplit: false,
-      splitCount: 1,
-      customSplits: [],
-      layers: 2,
+    autoLaunch: false,
+    enablePreSplit: false,
+    splitCount: 1,
+    customSplits: [],
+    layers: 2,
     thicknessMm: 1.6,
     copperWeight: '',
     surfaceFinish: '',
@@ -1188,7 +1190,7 @@ export default function JobCardsPage() {
       prodPnlAreaSqm: 0,
       custPnlAreaSqm: 0,
       jobFlowSelection: defaultFlowName,
-      autoLaunch: true,
+      autoLaunch: false,
       enablePreSplit: false,
       splitCount: 1,
       customSplits: [],
@@ -1314,18 +1316,20 @@ export default function JobCardsPage() {
               const mappedSubs: JobCard[] = subLots.map((sub: any) => {
                 const subPcbQty = Number(sub.totalPcbQty || sub.qty || masterPcbQty);
                 const subAreaSqm = Number(sub.custPnlAreaSqm || sub.prodPnlAreaSqm || masterAreaSqm);
-                const inFlight = inFlightMovements.current.get(sub.id) || (sub.subJobCardNo ? inFlightMovements.current.get(sub.subJobCardNo) : undefined);
+                const inFlight =
+                  inFlightMovements.current.get(sub.id) ||
+                  (subLots.length === 1 && sub.subJobCardNo ? inFlightMovements.current.get(sub.subJobCardNo) : undefined);
                 const rawStage = (inFlight && inFlight.stageName) || sub.currentStage?.name || j.currentStageName || flowStages[0] || PF01_STAGES[0];
                 const flowMatchIdx = flowStages.findIndex((fs) => fs.toLowerCase() === String(rawStage).toLowerCase());
                 let stageIdx = (inFlight && inFlight.stageIdx !== undefined)
                   ? inFlight.stageIdx
                   : (cardCat === 'S' || cardCat === 'M')
-                  ? resolveStageIndexInFlow(flowStages, rawStage)
-                  : flowMatchIdx >= 0
-                  ? flowMatchIdx
-                  : sub.currentStage?.defaultOrder
-                  ? Math.min(Math.max(0, sub.currentStage.defaultOrder - 1), Math.max(0, flowStages.length - 1))
-                  : normalizeStageIndex(rawStage);
+                    ? resolveStageIndexInFlow(flowStages, rawStage)
+                    : flowMatchIdx >= 0
+                      ? flowMatchIdx
+                      : sub.currentStage?.defaultOrder
+                        ? Math.min(Math.max(0, sub.currentStage.defaultOrder - 1), Math.max(0, flowStages.length - 1))
+                        : normalizeStageIndex(rawStage);
                 if (stageIdx < 0) stageIdx = 0;
 
                 const jStatusRaw = String(j.status || '').toUpperCase();
@@ -1434,10 +1438,10 @@ export default function JobCardsPage() {
             let stageIdx = (inFlightParent && inFlightParent.stageIdx !== undefined)
               ? inFlightParent.stageIdx
               : (cardCat === 'S' || cardCat === 'M')
-              ? resolveStageIndexInFlow(flowStages, rawStage)
-              : flowMatchIdx >= 0
-              ? flowMatchIdx
-              : normalizeStageIndex(rawStage);
+                ? resolveStageIndexInFlow(flowStages, rawStage)
+                : flowMatchIdx >= 0
+                  ? flowMatchIdx
+                  : normalizeStageIndex(rawStage);
             const jStatusRaw = String(j.status || '').toUpperCase();
             let jStatusNorm = (jStatusRaw === 'CREATED' || jStatusRaw === 'PENDING_LAUNCH' || jStatusRaw === 'UNLAUNCHED') ? 'UNLAUNCHED' : (j.status || 'IN_PROGRESS');
 
@@ -1543,7 +1547,7 @@ export default function JobCardsPage() {
               // where there is no active in-flight partial movement for that job.
               const hasInFlight = inFlightMovements.current.size > 0 &&
                 Array.from(inFlightMovements.current.keys()).some(
-                  (k) => k.startsWith(serverCard.jobCardNo) || k === serverCard.id
+                  (k) => k === serverCard.id || (Boolean(serverCard.subJobCardNo) && k === serverCard.subJobCardNo)
                 );
 
               // Match by exact UUID first (most reliable)
@@ -2192,7 +2196,7 @@ export default function JobCardsPage() {
           try {
             const errData = await res.json();
             if (errData?.message) errorMsg = typeof errData.message === 'string' ? errData.message : JSON.stringify(errData.message);
-          } catch {}
+          } catch { }
           showToast(`Launch Error: ${errorMsg}`, 'error');
           forceFreshOnNextPoll.current = true;
           await fetchBackendJobCards();
@@ -2311,13 +2315,13 @@ export default function JobCardsPage() {
       const preservedSubCards = (launchForm.enablePreSplit && launchForm.customSplits.length > 0)
         ? subJobCardsList
         : (existing.subJobCards && existing.subJobCards.length > 0
-            ? existing.subJobCards.map((s) => ({
-                ...s,
-                totalPcbQty: totalPcb,
-                qty: s.qty || totalPcb,
-                status: finalStatus as any,
-              }))
-            : subJobCardsList);
+          ? existing.subJobCards.map((s) => ({
+            ...s,
+            totalPcbQty: totalPcb,
+            qty: s.qty || totalPcb,
+            status: finalStatus as any,
+          }))
+          : subJobCardsList);
 
       const updatedJobCard: JobCard = {
         ...existing,
@@ -2536,8 +2540,7 @@ export default function JobCardsPage() {
       await fetchBackendJobCards();
 
       showToast(
-        `Job Card ${newJobCard.jobCardNo} created on server with ${subJobCardsList.length} sub-lot(s)! ${
-          launchForm.autoLaunch ? 'Launched into Stage 1.' : 'Status is UNLAUNCHED.'
+        `Job Card ${newJobCard.jobCardNo} created on server with ${subJobCardsList.length} sub-lot(s)! ${launchForm.autoLaunch ? 'Launched into Stage 1.' : 'Status is UNLAUNCHED.'
         }`,
         'success'
       );
@@ -2564,8 +2567,8 @@ export default function JobCardsPage() {
     const currentIdx = (cardCatQuick === 'S' || cardCatQuick === 'M')
       ? resolveStageIndexInFlow(cardFlowStages, card.currentStageName, card.currentStageIndex ?? 0)
       : (card.currentStageIndex !== undefined && card.currentStageIndex >= 0)
-      ? card.currentStageIndex
-      : normalizeStageIndex(card.currentStageName);
+        ? card.currentStageIndex
+        : normalizeStageIndex(card.currentStageName);
 
     const nextIndex = currentIdx + 1;
     // Already at last stage of this flow → mark COMPLETED
@@ -2616,10 +2619,11 @@ export default function JobCardsPage() {
     const subCardNo = card.subJobCardNo || card.jobCardNo;
     const cardId = card.id;
 
-    // 1. INSTANT OPTIMISTIC UI & STORAGE UPDATE (0ms)
+    // 1. INSTANT OPTIMISTIC UI & STORAGE UPDATE (0ms) — key strictly by exact lot ID / subJobCardNo (never parent jobCardNo on split lots)
     inFlightMovements.current.set(cardId, { stageIdx: nextIndex, stageName: nextStage, timestamp: Date.now() });
-    inFlightMovements.current.set(subCardNo, { stageIdx: nextIndex, stageName: nextStage, timestamp: Date.now() });
-    inFlightMovements.current.set(cardNo, { stageIdx: nextIndex, stageName: nextStage, timestamp: Date.now() });
+    if (subCardNo && subCardNo !== cardNo) {
+      inFlightMovements.current.set(subCardNo, { stageIdx: nextIndex, stageName: nextStage, timestamp: Date.now() });
+    }
 
     let updatedList: JobCard[] = [];
     setJobCards((prev) => {
@@ -2646,12 +2650,12 @@ export default function JobCardsPage() {
         updatedList = prev.map((j) =>
           j.id === card.id
             ? {
-                ...j,
-                currentStageIndex: nextIndex,
-                currentStageName: nextStage,
-                status: 'IN_PROGRESS',
-                isNewlyCreated: false,
-              }
+              ...j,
+              currentStageIndex: nextIndex,
+              currentStageName: nextStage,
+              status: 'IN_PROGRESS',
+              isNewlyCreated: false,
+            }
             : j
         );
       }
@@ -2732,7 +2736,7 @@ export default function JobCardsPage() {
           try {
             const errData = await res.json();
             if (errData?.message) errorMsg = typeof errData.message === 'string' ? errData.message : JSON.stringify(errData.message);
-          } catch {}
+          } catch { }
           showToast(`Stage Move Error: ${errorMsg}`, 'error');
           await fetchBackendJobCards();
         }
@@ -2774,8 +2778,8 @@ export default function JobCardsPage() {
     const currentIdx = (selCatFull === 'S' || selCatFull === 'M')
       ? resolveStageIndexInFlow(selFlowStages, selectedMovementJob.currentStageName, selectedMovementJob.currentStageIndex ?? 0)
       : (selectedMovementJob.currentStageIndex !== undefined && selectedMovementJob.currentStageIndex >= 0)
-      ? selectedMovementJob.currentStageIndex
-      : normalizeStageIndex(selectedMovementJob.currentStageName);
+        ? selectedMovementJob.currentStageIndex
+        : normalizeStageIndex(selectedMovementJob.currentStageName);
 
     const nextIndex = currentIdx + 1;
     // Already at last stage of this flow → mark COMPLETED
@@ -2834,10 +2838,11 @@ export default function JobCardsPage() {
     const targetSubId = selectedMovementJob.id;
     const jobCardNo = selectedMovementJob.jobCardNo;
 
-    // 1. INSTANT OPTIMISTIC UI & STORAGE UPDATE (0ms)
+    // 1. INSTANT OPTIMISTIC UI & STORAGE UPDATE (0ms) — key strictly by exact lot ID / subJobCardNo (never parent jobCardNo on split lots)
     inFlightMovements.current.set(targetSubId, { stageIdx: nextIndex, stageName: nextStage, timestamp: Date.now() });
-    inFlightMovements.current.set(targetSubNo, { stageIdx: nextIndex, stageName: nextStage, timestamp: Date.now() });
-    inFlightMovements.current.set(jobCardNo, { stageIdx: nextIndex, stageName: nextStage, timestamp: Date.now() });
+    if (targetSubNo && targetSubNo !== jobCardNo) {
+      inFlightMovements.current.set(targetSubNo, { stageIdx: nextIndex, stageName: nextStage, timestamp: Date.now() });
+    }
 
     let updatedList: JobCard[] = [];
     setJobCards((prev) => {
@@ -2867,20 +2872,20 @@ export default function JobCardsPage() {
         updatedList = prev.map((j) =>
           j.id === selectedMovementJob.id
             ? {
-                ...j,
-                currentStageIndex: nextIndex,
-                currentStageName: nextStage,
-                totalPcbQty: movedPcb,
-                custPnlQty: movedPcb,
-                prodPnlQty: Math.ceil(movedPcb / 4),
-                custPnlAreaSqm: movedArea,
-                prodPnlAreaSqm: movedArea,
-                rejectedPcbQty: updatedRejectedPcbQty,
-                rejectedAreaSqm: updatedRejectedAreaSqm,
-                rejectionLogs: newRejectionLogs,
-                status: 'IN_PROGRESS',
-                isNewlyCreated: false,
-              }
+              ...j,
+              currentStageIndex: nextIndex,
+              currentStageName: nextStage,
+              totalPcbQty: movedPcb,
+              custPnlQty: movedPcb,
+              prodPnlQty: Math.ceil(movedPcb / 4),
+              custPnlAreaSqm: movedArea,
+              prodPnlAreaSqm: movedArea,
+              rejectedPcbQty: updatedRejectedPcbQty,
+              rejectedAreaSqm: updatedRejectedAreaSqm,
+              rejectionLogs: newRejectionLogs,
+              status: 'IN_PROGRESS',
+              isNewlyCreated: false,
+            }
             : j
         );
       }
@@ -2973,7 +2978,7 @@ export default function JobCardsPage() {
           try {
             const errData = await res.json();
             if (errData?.message) errorMsg = typeof errData.message === 'string' ? errData.message : JSON.stringify(errData.message);
-          } catch {}
+          } catch { }
           showToast(`Stage Move Error: ${errorMsg}`, 'error');
           await fetchBackendJobCards();
         }
@@ -3070,8 +3075,8 @@ export default function JobCardsPage() {
     const currentIdx = (partCatModal === 'S' || partCatModal === 'M')
       ? resolveStageIndexInFlow(partialFlowStages, selectedMovementJob.currentStageName, selectedMovementJob.currentStageIndex ?? 0)
       : (selectedMovementJob.currentStageIndex !== undefined && selectedMovementJob.currentStageIndex >= 0)
-      ? selectedMovementJob.currentStageIndex
-      : normalizeStageIndex(selectedMovementJob.currentStageName);
+        ? selectedMovementJob.currentStageIndex
+        : normalizeStageIndex(selectedMovementJob.currentStageName);
     const nextIndex = currentIdx + 1;
     if (nextIndex >= partialFlowStages.length) {
       showToast('Job has reached the final PACKING stage!', 'info');
@@ -3162,13 +3167,13 @@ export default function JobCardsPage() {
           finalList = listWithMoved.map((j, idx) =>
             idx === existingCurrIdx
               ? {
-                  ...curr,
-                  totalPcbQty: mergedRemQty,
-                  custPnlQty: mergedRemQty,
-                  prodPnlQty: Math.ceil(mergedRemQty / 4),
-                  custPnlAreaSqm: mergedRemArea,
-                  prodPnlAreaSqm: mergedRemArea,
-                }
+                ...curr,
+                totalPcbQty: mergedRemQty,
+                custPnlQty: mergedRemQty,
+                prodPnlQty: Math.ceil(mergedRemQty / 4),
+                custPnlAreaSqm: mergedRemArea,
+                prodPnlAreaSqm: mergedRemArea,
+              }
               : j
           );
         } else {
@@ -3272,8 +3277,8 @@ export default function JobCardsPage() {
       resolvedScope === 'ALL'
         ? jobCards.filter((j) => !isCardCompleted(j))
         : resolvedScope === activeCategory && filteredCards.length > 0
-        ? filteredCards
-        : jobCards.filter((j) => !isCardCompleted(j) && getCardCategory(j) === resolvedScope);
+          ? filteredCards
+          : jobCards.filter((j) => !isCardCompleted(j) && getCardCategory(j) === resolvedScope);
     const cardsToExport = basePool;
     if (cardsToExport.length === 0) {
       showToast('No job card data available to export.', 'error');
@@ -3388,14 +3393,14 @@ export default function JobCardsPage() {
       const statusBadge = isUnlaunched
         ? `<span class="badge-unlaunched">UNLAUNCHED</span>`
         : isCompleted
-        ? `<span class="badge-completed">COMPLETED</span>`
-        : `<span class="badge-progress">IN PROGRESS</span>`;
+          ? `<span class="badge-completed">COMPLETED</span>`
+          : `<span class="badge-progress">IN PROGRESS</span>`;
 
       const stageDisplay = isUnlaunched
         ? `Pending Launch (${firstFlowStage})`
         : isCompleted
-        ? `${lastFlowStage} (DONE)`
-        : j.currentStageName || firstFlowStage;
+          ? `${lastFlowStage} (DONE)`
+          : j.currentStageName || firstFlowStage;
 
       const priorityClass =
         j.priority === 'MOST URGENT' ? 'badge-urgent' : j.priority === 'HIGH' ? 'badge-high' : '';
@@ -3550,8 +3555,8 @@ export default function JobCardsPage() {
     const effectiveAssignedStage = !isMounted
       ? null
       : (assignedStage && assignedStage !== 'ALL')
-      ? assignedStage
-      : (typeof window !== 'undefined' ? localStorage.getItem('assignedStage') : null);
+        ? assignedStage
+        : (typeof window !== 'undefined' ? localStorage.getItem('assignedStage') : null);
 
     const isStageLocked = !isManagementOrAdmin && Boolean(effectiveAssignedStage && effectiveAssignedStage.toUpperCase() !== 'ALL');
 
@@ -3606,7 +3611,7 @@ export default function JobCardsPage() {
     const matchesPriority = !colFilters.priority || jc.priority.toLowerCase().includes(colFilters.priority.toLowerCase());
     const matchesPndg = !colFilters.pndg || String(jc.totalPcbQty || jc.custPnlQty || '').includes(colFilters.pndg);
     const matchesRejection = !colFilters.rejection || String(jc.rejectedPcbQty || 0).includes(colFilters.rejection);
-    
+
     const matchesGlobal =
       !globalSearch ||
       jc.jobCardNo.toLowerCase().includes(globalSearch.toLowerCase()) ||
@@ -3619,14 +3624,14 @@ export default function JobCardsPage() {
       statusRadio === 'All'
         ? true
         : statusRadio === 'Active'
-        ? jc.status === 'IN_PROGRESS'
-        : statusRadio === 'Unstarted'
-        ? jc.status === 'UNLAUNCHED' || jc.status === 'CREATED'
-        : statusRadio === 'Done'
-        ? false
-        : statusRadio === 'Overdue'
-        ? isCardOverdue(jc)
-        : true;
+          ? jc.status === 'IN_PROGRESS'
+          : statusRadio === 'Unstarted'
+            ? jc.status === 'UNLAUNCHED' || jc.status === 'CREATED'
+            : statusRadio === 'Done'
+              ? false
+              : statusRadio === 'Overdue'
+                ? isCardOverdue(jc)
+                : true;
 
     return matchesWip && matchesProduct && matchesCode && matchesCust && matchesStage && matchesPriority && matchesPndg && matchesRejection && matchesGlobal && matchesRadio;
   });
@@ -3832,7 +3837,7 @@ export default function JobCardsPage() {
 
   return (
     <div className="space-y-5 p-3 sm:p-5 w-full max-w-[1600px] mx-auto pb-16 bg-slate-50/50 min-h-screen text-slate-900 font-sans">
-      
+
       {/* 1. TOP HEADER BANNER CARD (Clean, Professional & Perfectly Aligned) */}
       <div className="bg-white border border-slate-200/80 rounded-2xl p-4 sm:p-5 shadow-xs space-y-4">
         {/* Top Row: Title, Badges & Primary Actions */}
@@ -3921,18 +3926,16 @@ export default function JobCardsPage() {
                   setActiveCategory(cat);
                   setCurrentPage(1);
                 }}
-                className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer border ${
-                  isSelected
-                    ? meta.activeTabClass
-                    : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-                }`}
+                className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer border ${isSelected
+                  ? meta.activeTabClass
+                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                  }`}
               >
                 <span className="font-mono font-black">{cat}</span>
                 <span className="hidden sm:inline">{meta.shortLabel} Flow</span>
                 <span
-                  className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono font-black ${
-                    isSelected ? 'bg-white/20 text-white' : 'bg-slate-200 text-slate-700'
-                  }`}
+                  className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono font-black ${isSelected ? 'bg-white/20 text-white' : 'bg-slate-200 text-slate-700'
+                    }`}
                 >
                   {countVal}
                 </span>
@@ -3947,21 +3950,19 @@ export default function JobCardsPage() {
         <div className="grid grid-cols-2 sm:flex sm:items-center gap-1.5 sm:gap-2">
           <button
             onClick={() => setActiveSectionTab('PRODUCTION')}
-            className={`w-full sm:w-auto px-2.5 sm:px-4 py-2 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 sm:gap-2 transition-all cursor-pointer ${
-              activeSectionTab === 'PRODUCTION'
-                ? 'bg-blue-600 text-white shadow-xs ring-2 ring-blue-600/20'
-                : 'bg-slate-100 text-slate-600 hover:bg-slate-200/70 border border-slate-200'
-            }`}
+            className={`w-full sm:w-auto px-2.5 sm:px-4 py-2 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 sm:gap-2 transition-all cursor-pointer ${activeSectionTab === 'PRODUCTION'
+              ? 'bg-blue-600 text-white shadow-xs ring-2 ring-blue-600/20'
+              : 'bg-slate-100 text-slate-600 hover:bg-slate-200/70 border border-slate-200'
+              }`}
           >
             <Factory className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
             <span className="sm:hidden">Active WIP</span>
             <span className="hidden sm:inline">Active Production WIP</span>
             <span
-              className={`px-1.5 sm:px-2 py-0.5 rounded-full text-[10px] font-mono font-black ${
-                activeSectionTab === 'PRODUCTION'
-                  ? 'bg-blue-800/80 text-blue-100'
-                  : 'bg-slate-200 text-slate-700'
-              }`}
+              className={`px-1.5 sm:px-2 py-0.5 rounded-full text-[10px] font-mono font-black ${activeSectionTab === 'PRODUCTION'
+                ? 'bg-blue-800/80 text-blue-100'
+                : 'bg-slate-200 text-slate-700'
+                }`}
             >
               {inProgressCount}
             </span>
@@ -3970,21 +3971,19 @@ export default function JobCardsPage() {
           {!isOperatorUser && (
             <button
               onClick={() => setActiveSectionTab('COMPLETED_DISPATCH')}
-              className={`w-full sm:w-auto px-2.5 sm:px-4 py-2 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 sm:gap-2 transition-all cursor-pointer ${
-                activeSectionTab === 'COMPLETED_DISPATCH'
-                  ? 'bg-emerald-600 text-white shadow-xs ring-2 ring-emerald-600/20'
-                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200/70 border border-slate-200'
-              }`}
+              className={`w-full sm:w-auto px-2.5 sm:px-4 py-2 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 sm:gap-2 transition-all cursor-pointer ${activeSectionTab === 'COMPLETED_DISPATCH'
+                ? 'bg-emerald-600 text-white shadow-xs ring-2 ring-emerald-600/20'
+                : 'bg-slate-100 text-slate-600 hover:bg-slate-200/70 border border-slate-200'
+                }`}
             >
               <Truck className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
               <span className="sm:hidden">Dispatch Hub</span>
               <span className="hidden sm:inline">Completed & Dispatch Hub</span>
               <span
-                className={`px-1.5 sm:px-2 py-0.5 rounded-full text-[10px] font-mono font-black ${
-                  activeSectionTab === 'COMPLETED_DISPATCH'
-                    ? 'bg-emerald-800/80 text-emerald-100'
-                    : 'bg-slate-200 text-slate-700'
-                }`}
+                className={`px-1.5 sm:px-2 py-0.5 rounded-full text-[10px] font-mono font-black ${activeSectionTab === 'COMPLETED_DISPATCH'
+                  ? 'bg-emerald-800/80 text-emerald-100'
+                  : 'bg-slate-200 text-slate-700'
+                  }`}
               >
                 {totalCompletedCount}
               </span>
@@ -3997,908 +3996,1143 @@ export default function JobCardsPage() {
         <>
           {/* 2. SECOND ROW SUMMARY CARDS & BARCODE SCANNER (Stage Filter Banner Removed) */}
           <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5 sm:gap-3.5 items-stretch">
-        
-        {/* Card 1: Barcode & Mobile Camera Scanner / Fast Stage Movement */}
-        <div className="col-span-2 lg:col-span-1 bg-white border border-blue-100 rounded-2xl p-3 sm:p-3.5 shadow-xs flex flex-col justify-between space-y-2 min-h-[96px] hover:border-blue-200 transition-colors">
-          <div className="flex items-center justify-between gap-1">
-            <div className="flex items-center gap-1.5 text-[11px] font-bold text-slate-700 uppercase tracking-wider shrink-0">
-              <Scan className="w-4 h-4 text-blue-600 shrink-0" />
-              <span>STAGE SCANNER</span>
+
+            {/* Card 1: Barcode & Mobile Camera Scanner / Fast Stage Movement */}
+            <div className="col-span-2 lg:col-span-1 bg-white border border-blue-100 rounded-2xl p-3 sm:p-3.5 shadow-xs flex flex-col justify-between space-y-2 min-h-[96px] hover:border-blue-200 transition-colors">
+              <div className="flex items-center justify-between gap-1">
+                <div className="flex items-center gap-1.5 text-[11px] font-bold text-slate-700 uppercase tracking-wider shrink-0">
+                  <Scan className="w-4 h-4 text-blue-600 shrink-0" />
+                  <span>STAGE SCANNER</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsCameraScannerOpen(true)}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 bg-blue-50 hover:bg-blue-100 text-blue-700 font-extrabold text-[10px] rounded-lg border border-blue-200/80 transition-all cursor-pointer active:scale-95 shadow-2xs"
+                  title="Open Instant Camera Viewfinder"
+                >
+                  <Camera className="w-3 h-3 text-blue-600 shrink-0" />
+                  <span>Camera</span>
+                </button>
+              </div>
+
+              <form onSubmit={handleBarcodeSubmit} className="flex items-center gap-1.5">
+                <div className="relative flex-1 min-w-0">
+                  <input
+                    type="text"
+                    value={barcodeInput}
+                    onChange={(e) => setBarcodeInput(e.target.value)}
+                    placeholder="Scan / Enter Job No..."
+                    className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-2.5 pr-7 py-1.5 text-xs font-mono font-bold text-slate-900 focus:outline-none focus:border-blue-500 focus:bg-white placeholder-slate-400 shadow-2xs"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setIsCameraScannerOpen(true)}
+                    className="absolute right-1 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-blue-600 transition-colors cursor-pointer rounded-md hover:bg-slate-200/50"
+                    title="Open Camera Scanner"
+                  >
+                    <Camera className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+                <button
+                  type="submit"
+                  className="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl transition-all cursor-pointer shadow-xs inline-flex items-center gap-1.5 shrink-0 active:scale-95"
+                  title="Find & Open Job Card"
+                >
+                  <Search className="w-3.5 h-3.5 text-white" />
+                  <span>Find</span>
+                </button>
+              </form>
             </div>
-            <button
-              type="button"
-              onClick={() => setIsCameraScannerOpen(true)}
-              className="inline-flex items-center gap-1 px-2 py-0.5 bg-blue-50 hover:bg-blue-100 text-blue-700 font-extrabold text-[10px] rounded-lg border border-blue-200/80 transition-all cursor-pointer active:scale-95 shadow-2xs"
-              title="Open Instant Camera Viewfinder"
+
+            {/* Card 2: Active Job Cards */}
+            <div className="bg-white border border-blue-100 rounded-2xl p-3 sm:p-4 shadow-xs flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 justify-between min-h-0 sm:min-h-[96px]">
+              <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center font-bold shrink-0">
+                <Layers className="w-4 h-4 sm:w-5 sm:h-5" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between">
+                  <span suppressHydrationWarning className="text-[9.5px] sm:text-[10px] font-bold text-slate-500 uppercase tracking-wider truncate">
+                    {effectiveStageName ? `${effectiveStageName} ACTIVE CARDS` : 'ACTIVE JOB CARDS'}
+                  </span>
+                  <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0"></span>
+                </div>
+                <div className="text-sm sm:text-base lg:text-lg font-black text-slate-900 font-mono mt-0.5 truncate">
+                  {totalMasterCards} Master Cards
+                </div>
+                <div suppressHydrationWarning className="text-[10px] sm:text-[11px] text-blue-700 font-semibold truncate">
+                  • {inProgressCount} Active {effectiveStageName ? 'at this Stage' : 'in Prod'} ({totalSubLots} Lots)
+                </div>
+              </div>
+            </div>
+
+            {/* Card 3: Total Production PCB */}
+            <div className="bg-white border border-emerald-100 rounded-2xl p-3 sm:p-4 shadow-xs flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 justify-between min-h-0 sm:min-h-[96px]">
+              <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center font-bold shrink-0">
+                <Cpu className="w-4 h-4 sm:w-5 sm:h-5" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between">
+                  <span suppressHydrationWarning className="text-[9.5px] sm:text-[10px] font-bold text-slate-500 uppercase tracking-wider truncate">
+                    {effectiveStageName ? `${effectiveStageName} TOTAL PCB` : 'TOTAL PRODUCTION PCB'}
+                  </span>
+                  <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0"></span>
+                </div>
+                <div className="text-sm sm:text-base lg:text-lg font-black text-slate-900 font-mono mt-0.5 truncate">
+                  {activePcbCount} PCBs
+                </div>
+                <div suppressHydrationWarning className="text-[10px] sm:text-[11px] text-emerald-700 font-semibold truncate">
+                  • {activePcbCount} PCBs {effectiveStageName ? 'at this Stage' : 'In-Progress'}
+                </div>
+              </div>
+            </div>
+
+            {/* Card 4: Overdue Job Cards (Interactive Metric) */}
+            <div
+              onClick={() => setStatusRadio(statusRadio === 'Overdue' ? 'All' : 'Overdue')}
+              className={`border rounded-2xl p-3 sm:p-4 shadow-xs flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 justify-between min-h-0 sm:min-h-[96px] cursor-pointer transition-all ${statusRadio === 'Overdue'
+                ? 'bg-rose-600 text-white border-rose-700 shadow-md ring-2 ring-rose-400'
+                : overdueCount > 0
+                  ? 'bg-rose-50/90 border-rose-200 hover:bg-rose-100/90'
+                  : 'bg-white border-slate-200 hover:border-slate-300'
+                }`}
+
             >
-              <Camera className="w-3 h-3 text-blue-600 shrink-0" />
-              <span>Camera</span>
-            </button>
+              <div className={`w-8 h-8 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center font-bold shrink-0 ${statusRadio === 'Overdue'
+                ? 'bg-white/20 text-white'
+                : overdueCount > 0
+                  ? 'bg-rose-100 text-rose-700'
+                  : 'bg-slate-100 text-slate-500'
+                }`}>
+                <AlertCircle className="w-4 h-4 sm:w-5 sm:h-5" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between">
+                  <span suppressHydrationWarning className={`text-[9.5px] sm:text-[10px] font-bold uppercase tracking-wider truncate ${statusRadio === 'Overdue' ? 'text-rose-100' : overdueCount > 0 ? 'text-rose-900' : 'text-slate-500'
+                    }`}>
+                    {effectiveStageName ? `${effectiveStageName} OVERDUE` : 'OVERDUE JOB CARDS'}
+                  </span>
+                  {overdueCount > 0 && (
+                    <span className="w-2 h-2 rounded-full bg-rose-500 animate-ping shrink-0" />
+                  )}
+                </div>
+                <div className={`text-sm sm:text-base lg:text-lg font-black font-mono mt-0.5 truncate ${statusRadio === 'Overdue' ? 'text-white' : overdueCount > 0 ? 'text-rose-950' : 'text-slate-900'
+                  }`}>
+                  {overdueCount} Cards
+                </div>
+                <div className={`text-[10px] sm:text-[11px] font-semibold truncate ${statusRadio === 'Overdue' ? 'text-rose-100' : overdueCount > 0 ? 'text-rose-700' : 'text-slate-500'
+                  }`}>
+                  • {overduePcbCount} PCBs Past Target
+                </div>
+              </div>
+            </div>
+
+            {/* Card 5: Total WIP Area */}
+            <div className="bg-white border border-purple-100 rounded-2xl p-3 sm:p-4 shadow-xs flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 justify-between min-h-0 sm:min-h-[96px]">
+              <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center font-bold shrink-0">
+                <Split className="w-4 h-4 sm:w-5 sm:h-5" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between">
+                  <span suppressHydrationWarning className="text-[9.5px] sm:text-[10px] font-bold text-slate-500 uppercase tracking-wider truncate">
+                    {effectiveStageName ? `${effectiveStageName} WIP AREA` : 'TOTAL WIP AREA'}
+                  </span>
+                  <span className="w-2 h-2 rounded-full bg-purple-500 shrink-0"></span>
+                </div>
+                <div className="text-sm sm:text-base lg:text-lg font-black text-slate-900 font-mono mt-0.5 truncate">
+                  {activeSqmArea.toFixed(1)} Sqm
+                </div>
+                <div suppressHydrationWarning className="text-[10px] sm:text-[11px] text-purple-700 font-semibold truncate">
+                  • {activeSqmArea.toFixed(1)} Sqm {effectiveStageName ? 'at this Stage' : 'Active Floor'}
+                </div>
+              </div>
+            </div>
+
           </div>
 
-          <form onSubmit={handleBarcodeSubmit} className="flex items-center gap-1.5">
-            <div className="relative flex-1 min-w-0">
+          {/* 2.5 ANALYTICS & LIVE MOVEMENT WIDGETS SECTION (Only visible to Management & Administrative Accounts, strictly hidden for stage logins) */}
+          {isMounted && isManagementOrAdmin && (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 sm:gap-4 items-stretch font-quicksand">
+
+              {/* LEFT: Top 3 WIP Stages by SQM Area */}
+              <div className="bg-white border border-slate-200/90 rounded-2xl p-3.5 sm:p-4 shadow-xs space-y-3 flex flex-col justify-between font-quicksand">
+                <div className="flex items-center justify-between border-b border-slate-100 pb-2.5 gap-2 font-quicksand">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-7 h-7 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center font-bold shrink-0 ring-1 ring-blue-500/20">
+                      <BarChart3 className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wide truncate font-quicksand">
+                        Top 3 WIP Stages (By Area)
+                      </h3>
+                      <p className="hidden sm:block text-[11px] text-slate-500 font-quicksand">Highest active floor volume in production</p>
+                    </div>
+                  </div>
+                  <span className="text-[11px] sm:text-xs font-bold font-quicksand text-slate-700 bg-slate-100 px-2.5 py-0.5 rounded-full border border-slate-200 whitespace-nowrap shrink-0 shadow-2xs">
+                    {top3WipStages.reduce((acc, curr) => acc + curr.areaSqm, 0).toFixed(1)} Sqm Total
+                  </span>
+                </div>
+
+                {/* Stage Progress Items */}
+                <div className="space-y-2 flex-1 flex flex-col justify-center font-quicksand">
+                  {top3WipStages.length > 0 ? (
+                    top3WipStages.map((stg, idx) => (
+                      <div
+                        key={stg.stageName}
+                        className="bg-white hover:bg-slate-50/70 p-2.5 rounded-xl border border-slate-200/80 transition-all shadow-2xs space-y-2 font-quicksand"
+                      >
+                        <div className="flex items-center justify-between text-xs gap-2 font-quicksand">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="text-xs font-bold font-quicksand text-slate-400 w-4 text-center shrink-0">
+                              #{idx + 1}
+                            </span>
+                            <span className="font-bold text-slate-900 font-quicksand text-xs truncate">
+                              {stg.stageName}
+                            </span>
+                            <span className="text-[10px] text-slate-400 font-quicksand shrink-0 hidden sm:inline-block">
+                              ({stg.cardCount} Cards • {stg.pcbQty} PCBs)
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-2 font-quicksand text-xs shrink-0">
+                            <span className="font-bold text-slate-900">{stg.areaSqm} Sqm</span>
+                            <span className="text-[10px] font-bold text-blue-700 bg-blue-50 border border-blue-200/60 px-1.5 py-0.5 rounded-md font-quicksand">
+                              {stg.percentage}%
+                            </span>
+                          </div>
+                        </div>
+                        <div className="w-full bg-slate-100 h-1.5 rounded-full overflow-hidden flex">
+                          <div
+                            className="h-full bg-gradient-to-r from-blue-500 to-indigo-600 transition-all duration-300 rounded-full"
+                            style={{ width: `${Math.max(5, stg.percentage)}%` }}
+                          />
+                        </div>
+                      </div>
+                    ))
+                  ) : (
+                    <div className="text-center py-5 text-xs text-slate-400 font-medium bg-slate-50 rounded-lg border border-dashed border-slate-200 font-quicksand">
+                      No active WIP stages currently running
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* RIGHT: Top 5 Rejection Job Cards (Live Movement Entries) */}
+              <div className="bg-white border border-slate-200/90 rounded-2xl p-3.5 sm:p-4 shadow-xs space-y-3 flex flex-col justify-between font-quicksand">
+                <div className="flex items-center justify-between border-b border-slate-100 pb-2.5 gap-2 font-quicksand">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-7 h-7 rounded-lg bg-rose-50 text-rose-600 flex items-center justify-center font-bold shrink-0 ring-1 ring-rose-500/20">
+                      <ShieldAlert className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wide truncate font-quicksand">
+                          Top 5 Rejection Job Cards
+                        </h3>
+                        <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse shrink-0" />
+                      </div>
+                      <p className="hidden sm:block text-[11px] text-slate-500 font-quicksand">Live operator defect entries during stage movement</p>
+                    </div>
+                  </div>
+                  <span className="text-[11px] sm:text-xs font-bold font-quicksand text-rose-700 bg-rose-50 px-2.5 py-0.5 rounded-full border border-rose-200 whitespace-nowrap shrink-0 shadow-2xs">
+                    {top5RejectedCards.reduce((acc, curr) => acc + (curr.rejectedPcbQty || 0), 0)} Rejections
+                  </span>
+                </div>
+
+                {/* Rejection List */}
+                <div className="space-y-2 flex-1 font-quicksand">
+                  {top5RejectedCards.length > 0 ? (
+                    top5RejectedCards.map((jc, idx) => {
+                      const lastLog = jc.rejectionLogs?.[jc.rejectionLogs.length - 1];
+                      const rawRemark = lastLog?.remark || '';
+                      const cleanRemark = rawRemark.includes('[REJECTION]')
+                        ? rawRemark.replace(/\[REJECTION\]\s*\d*\s*PCB\(s\)?\s*marked as Clear Movement at[^)]+\)?/gi, '').trim().replace(/^—\s*|^-\s*/, '')
+                        : rawRemark;
+
+                      return (
+                        <div
+                          key={jc.id}
+                          onClick={() => fetchJobCardHistory(jc)}
+                          title="Click to view job card history"
+                          className="group relative flex items-center justify-between gap-3 bg-white hover:bg-rose-50/20 border border-slate-200/80 hover:border-rose-200 p-2.5 rounded-xl transition-all shadow-2xs hover:shadow-xs cursor-pointer font-quicksand"
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0 flex-1 font-quicksand">
+                            {/* Rank Indicator */}
+                            <span className="text-xs font-bold font-quicksand text-slate-400 w-4 text-center shrink-0">
+                              #{idx + 1}
+                            </span>
+
+                            <div className="min-w-0 flex-1 font-quicksand">
+                              {/* Job Card No & Customer Details - No boxes around words */}
+                              <div className="flex items-center gap-2 min-w-0 font-quicksand">
+                                <span className="font-quicksand font-bold text-xs text-slate-900 group-hover:text-rose-600 tracking-normal">
+                                  {jc.jobCardNo}
+                                </span>
+                                {jc.customerCode && (
+                                  <span className="text-[11px] font-semibold font-quicksand text-slate-500 truncate">
+                                    • {jc.customerCode}
+                                  </span>
+                                )}
+                                {jc.customerPartNo && (
+                                  <span className="text-[10px] text-slate-400 font-quicksand truncate hidden sm:inline-block">
+                                    ({jc.customerPartNo})
+                                  </span>
+                                )}
+                              </div>
+
+                              {/* Defect Stage & Remark - Clean text without boxes */}
+                              <div className="flex items-center gap-1.5 mt-0.5 text-[11px] text-slate-500 font-quicksand">
+                                {lastLog?.stageName && (
+                                  <span className="font-quicksand font-bold text-slate-700 shrink-0">
+                                    {lastLog.stageName} •
+                                  </span>
+                                )}
+                                <span className="truncate text-slate-500 text-[11px] font-medium font-quicksand">
+                                  {cleanRemark || 'Stage Movement Rejection'}
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* Defect Metrics */}
+                          <div className="text-right shrink-0 font-quicksand">
+                            <div className="text-xs font-bold font-quicksand text-rose-600">
+                              {jc.rejectedPcbQty} PCBs
+                            </div>
+                            {Number(jc.rejectedAreaSqm || 0) > 0 ? (
+                              <div className="text-[10px] font-quicksand text-slate-400 font-medium">
+                                {jc.rejectedAreaSqm} Sqm
+                              </div>
+                            ) : null}
+                          </div>
+                        </div>
+                      );
+                    })
+                  ) : (
+                    <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 text-center text-xs text-slate-600 font-medium flex items-center justify-center gap-2 font-quicksand">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                      <span>No rejections logged yet across active job cards.</span>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+            </div>
+          )}
+
+          {/* 3. THIRD ROW SEARCH BAR & STATUS COUNT PILLS (Matching Screenshot 2) */}
+          <div className="bg-white border border-slate-200/80 rounded-2xl p-3 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+
+            {/* Search Bar Input */}
+            <div className="flex-1 max-w-xl relative">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
-                value={barcodeInput}
-                onChange={(e) => setBarcodeInput(e.target.value)}
-                placeholder="Scan / Enter Job No..."
-                className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-2.5 pr-7 py-1.5 text-xs font-mono font-bold text-slate-900 focus:outline-none focus:border-blue-500 focus:bg-white placeholder-slate-400 shadow-2xs"
+                value={globalSearch}
+                onChange={(e) => setGlobalSearch(e.target.value)}
+                placeholder="Search by Job Card # (e.g. 26-27-1729), Part Code, Customer..."
+                className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-9 pr-4 py-2 text-xs text-slate-900 font-medium focus:bg-white focus:outline-none focus:border-amber-500 placeholder-slate-400 shadow-2xs"
               />
+            </div>
+
+            {/* Status Count Pills */}
+            <div className="flex items-center gap-1.5 overflow-x-auto max-w-full no-scrollbar whitespace-nowrap pb-0.5">
+              <span className="text-[11px] font-bold text-slate-500 mr-0.5 shrink-0 hidden sm:inline-block">Status:</span>
+
+              <button
+                onClick={() => setStatusRadio('All')}
+                className={`h-8 px-2.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer flex items-center gap-1.5 shrink-0 ${statusRadio === 'All'
+                  ? 'bg-amber-500 text-slate-950 shadow-2xs font-black'
+                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                  }`}
+              >
+                <span>All Cards</span>
+                <span className="px-1.5 py-0.2 bg-slate-950/10 rounded font-mono text-[10px]">{totalMasterCards}</span>
+              </button>
+
+              <button
+                onClick={() => setStatusRadio('Unstarted')}
+                className={`h-8 px-2.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer flex items-center gap-1.5 shrink-0 ${statusRadio === 'Unstarted'
+                  ? 'bg-amber-500 text-slate-950 shadow-2xs font-black'
+                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                  }`}
+              >
+                <span>UNLAUNCHED</span>
+                <span className="px-1.5 py-0.2 bg-slate-950/10 rounded font-mono text-[10px]">
+                  {jobCards.filter((j) => j.status === 'UNLAUNCHED' || j.status === 'CREATED').length}
+                </span>
+              </button>
+
+              <button
+                onClick={() => setStatusRadio('Active')}
+                className={`h-8 px-2.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer flex items-center gap-1.5 shrink-0 ${statusRadio === 'Active'
+                  ? 'bg-amber-500 text-slate-950 shadow-2xs font-black'
+                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                  }`}
+              >
+                <span>IN PROGRESS</span>
+                <span className="px-1.5 py-0.2 bg-slate-950/10 rounded font-mono text-[10px]">{inProgressCount}</span>
+              </button>
+
+              {!isOperatorUser && (
+                <button
+                  onClick={() => setActiveSectionTab('COMPLETED_DISPATCH')}
+                  className="h-8 px-2.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer flex items-center gap-1.5 shrink-0 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 border border-emerald-200"
+                  title="Switch to Completed & Dispatch Hub"
+                >
+                  <span>COMPLETED & DISPATCH ➔</span>
+                  <span className="px-1.5 py-0.2 bg-emerald-200 text-emerald-950 rounded font-mono text-[10px] font-black">
+                    {totalCompletedCount}
+                  </span>
+                </button>
+              )}
+
+              <button
+                onClick={() => setStatusRadio(statusRadio === 'Overdue' ? 'All' : 'Overdue')}
+                className={`h-8 px-2.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer flex items-center gap-1.5 border shrink-0 ${statusRadio === 'Overdue'
+                  ? 'bg-rose-600 text-white border-rose-700 shadow-2xs font-black'
+                  : overdueCount > 0
+                    ? 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100 font-extrabold'
+                    : 'bg-slate-100 text-slate-700 border-slate-200 hover:bg-slate-200'
+                  }`}
+              >
+                <AlertCircle className="w-3.5 h-3.5" />
+                <span>OVERDUE</span>
+                <span className="px-1.5 py-0.2 bg-slate-950/10 rounded font-mono text-[10px]">
+                  {overdueCount} ({overduePcbCount} PCBs)
+                </span>
+              </button>
+
+              {/* Toggle Column Filters Button */}
+              <button
+                onClick={() => setShowColFilters(!showColFilters)}
+                className={`h-8 px-2.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer flex items-center gap-1.5 border shrink-0 ${showColFilters
+                  ? 'bg-blue-50 text-blue-700 border-blue-300 shadow-2xs font-extrabold'
+                  : 'bg-slate-100 text-slate-700 border-slate-200 hover:bg-slate-200'
+                  }`}
+                title="Toggle per-column search filter inputs"
+              >
+                <Filter className="w-3.5 h-3.5" />
+                <span>{showColFilters ? 'Hide Filters' : 'Column Filters'}</span>
+              </button>
+
+              {userRole === 'NORMAL' && (
+                <span className="h-8 px-2.5 bg-amber-100 border border-amber-300 text-amber-900 rounded-lg font-mono text-[11px] font-black inline-flex items-center gap-1.5 shadow-2xs animate-pulse shrink-0">
+                  🔒 Operator Stage Locked: {assignedStage}
+                </span>
+              )}
+            </div>
+
+          </div>
+
+          {/* Existing Card Alert Banner */}
+          {existingCardAlert && (
+            <div className="bg-amber-50 border-2 border-amber-400 rounded-2xl p-4 flex items-center justify-between text-slate-900 shadow-sm animate-in fade-in slide-in-from-top-2">
+              <div className="flex items-center gap-3.5">
+                <div className="w-10 h-10 rounded-xl bg-amber-500/20 text-amber-800 flex items-center justify-center shrink-0 font-bold border border-amber-400/40">
+                  <AlertTriangle className="w-5 h-5 text-amber-600" />
+                </div>
+                <div>
+                  <p className="font-black text-sm text-slate-900 flex items-center gap-2">
+                    <span>Job Card #{existingCardAlert} already exists in database!</span>
+                    <span className="px-2 py-0.5 bg-amber-500 text-slate-950 text-[10px] font-black rounded uppercase tracking-wider">
+                      ALREADY EXISTS
+                    </span>
+                  </p>
+                  <p className="text-xs text-slate-600 mt-0.5 font-medium">
+                    This Job Card already exists in the database. It has been loaded and displayed at the top of Page 1.
+                  </p>
+                </div>
+              </div>
               <button
                 type="button"
-                onClick={() => setIsCameraScannerOpen(true)}
-                className="absolute right-1 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-blue-600 transition-colors cursor-pointer rounded-md hover:bg-slate-200/50"
-                title="Open Camera Scanner"
+                onClick={() => {
+                  setExistingCardAlert(null);
+                  setHighlightedCardNo(null);
+                  pinnedJobCardNo.current = null;
+                }}
+                className="px-3 py-1.5 rounded-lg bg-amber-200/70 hover:bg-amber-300 text-amber-950 text-xs font-bold transition-colors cursor-pointer flex items-center gap-1 shrink-0"
               >
-                <Camera className="w-3.5 h-3.5" />
+                <X className="w-4 h-4" />
+                <span>Dismiss</span>
               </button>
             </div>
-            <button
-              type="submit"
-              className="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl transition-all cursor-pointer shadow-xs inline-flex items-center gap-1.5 shrink-0 active:scale-95"
-              title="Find & Open Job Card"
-            >
-              <Search className="w-3.5 h-3.5 text-white" />
-              <span>Find</span>
-            </button>
-          </form>
-        </div>
-
-        {/* Card 2: Active Job Cards */}
-        <div className="bg-white border border-blue-100 rounded-2xl p-3 sm:p-4 shadow-xs flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 justify-between min-h-0 sm:min-h-[96px]">
-          <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center font-bold shrink-0">
-            <Layers className="w-4 h-4 sm:w-5 sm:h-5" />
-          </div>
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center justify-between">
-              <span suppressHydrationWarning className="text-[9.5px] sm:text-[10px] font-bold text-slate-500 uppercase tracking-wider truncate">
-                {effectiveStageName ? `${effectiveStageName} ACTIVE CARDS` : 'ACTIVE JOB CARDS'}
-              </span>
-              <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0"></span>
-            </div>
-            <div className="text-sm sm:text-base lg:text-lg font-black text-slate-900 font-mono mt-0.5 truncate">
-              {totalMasterCards} Master Cards
-            </div>
-            <div suppressHydrationWarning className="text-[10px] sm:text-[11px] text-blue-700 font-semibold truncate">
-              • {inProgressCount} Active {effectiveStageName ? 'at this Stage' : 'in Prod'} ({totalSubLots} Lots)
-            </div>
-          </div>
-        </div>
-
-        {/* Card 3: Total Production PCB */}
-        <div className="bg-white border border-emerald-100 rounded-2xl p-3 sm:p-4 shadow-xs flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 justify-between min-h-0 sm:min-h-[96px]">
-          <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center font-bold shrink-0">
-            <Cpu className="w-4 h-4 sm:w-5 sm:h-5" />
-          </div>
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center justify-between">
-              <span suppressHydrationWarning className="text-[9.5px] sm:text-[10px] font-bold text-slate-500 uppercase tracking-wider truncate">
-                {effectiveStageName ? `${effectiveStageName} TOTAL PCB` : 'TOTAL PRODUCTION PCB'}
-              </span>
-              <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0"></span>
-            </div>
-            <div className="text-sm sm:text-base lg:text-lg font-black text-slate-900 font-mono mt-0.5 truncate">
-              {activePcbCount} PCBs
-            </div>
-            <div suppressHydrationWarning className="text-[10px] sm:text-[11px] text-emerald-700 font-semibold truncate">
-              • {activePcbCount} PCBs {effectiveStageName ? 'at this Stage' : 'In-Progress'}
-            </div>
-          </div>
-        </div>
-
-        {/* Card 4: Overdue Job Cards (Interactive Metric) */}
-        <div
-          onClick={() => setStatusRadio(statusRadio === 'Overdue' ? 'All' : 'Overdue')}
-          className={`border rounded-2xl p-3 sm:p-4 shadow-xs flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 justify-between min-h-0 sm:min-h-[96px] cursor-pointer transition-all ${
-            statusRadio === 'Overdue'
-              ? 'bg-rose-600 text-white border-rose-700 shadow-md ring-2 ring-rose-400'
-              : overdueCount > 0
-              ? 'bg-rose-50/90 border-rose-200 hover:bg-rose-100/90'
-              : 'bg-white border-slate-200 hover:border-slate-300'
-          }`}
-
-        >
-          <div className={`w-8 h-8 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center font-bold shrink-0 ${
-            statusRadio === 'Overdue'
-              ? 'bg-white/20 text-white'
-              : overdueCount > 0
-              ? 'bg-rose-100 text-rose-700'
-              : 'bg-slate-100 text-slate-500'
-          }`}>
-            <AlertCircle className="w-4 h-4 sm:w-5 sm:h-5" />
-          </div>
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center justify-between">
-              <span suppressHydrationWarning className={`text-[9.5px] sm:text-[10px] font-bold uppercase tracking-wider truncate ${
-                statusRadio === 'Overdue' ? 'text-rose-100' : overdueCount > 0 ? 'text-rose-900' : 'text-slate-500'
-              }`}>
-                {effectiveStageName ? `${effectiveStageName} OVERDUE` : 'OVERDUE JOB CARDS'}
-              </span>
-              {overdueCount > 0 && (
-                <span className="w-2 h-2 rounded-full bg-rose-500 animate-ping shrink-0" />
-              )}
-            </div>
-            <div className={`text-sm sm:text-base lg:text-lg font-black font-mono mt-0.5 truncate ${
-              statusRadio === 'Overdue' ? 'text-white' : overdueCount > 0 ? 'text-rose-950' : 'text-slate-900'
-            }`}>
-              {overdueCount} Cards
-            </div>
-            <div className={`text-[10px] sm:text-[11px] font-semibold truncate ${
-              statusRadio === 'Overdue' ? 'text-rose-100' : overdueCount > 0 ? 'text-rose-700' : 'text-slate-500'
-            }`}>
-              • {overduePcbCount} PCBs Past Target
-            </div>
-          </div>
-        </div>
-
-        {/* Card 5: Total WIP Area */}
-        <div className="bg-white border border-purple-100 rounded-2xl p-3 sm:p-4 shadow-xs flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 justify-between min-h-0 sm:min-h-[96px]">
-          <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center font-bold shrink-0">
-            <Split className="w-4 h-4 sm:w-5 sm:h-5" />
-          </div>
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center justify-between">
-              <span suppressHydrationWarning className="text-[9.5px] sm:text-[10px] font-bold text-slate-500 uppercase tracking-wider truncate">
-                {effectiveStageName ? `${effectiveStageName} WIP AREA` : 'TOTAL WIP AREA'}
-              </span>
-              <span className="w-2 h-2 rounded-full bg-purple-500 shrink-0"></span>
-            </div>
-            <div className="text-sm sm:text-base lg:text-lg font-black text-slate-900 font-mono mt-0.5 truncate">
-              {activeSqmArea.toFixed(1)} Sqm
-            </div>
-            <div suppressHydrationWarning className="text-[10px] sm:text-[11px] text-purple-700 font-semibold truncate">
-              • {activeSqmArea.toFixed(1)} Sqm {effectiveStageName ? 'at this Stage' : 'Active Floor'}
-            </div>
-          </div>
-        </div>
-
-      </div>
-
-      {/* 2.5 ANALYTICS & LIVE MOVEMENT WIDGETS SECTION (Only visible to Management & Administrative Accounts, strictly hidden for stage logins) */}
-      {isMounted && isManagementOrAdmin && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 sm:gap-4 items-stretch font-quicksand">
-          
-          {/* LEFT: Top 3 WIP Stages by SQM Area */}
-          <div className="bg-white border border-slate-200/90 rounded-2xl p-3.5 sm:p-4 shadow-xs space-y-3 flex flex-col justify-between font-quicksand">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-2.5 gap-2 font-quicksand">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-7 h-7 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center font-bold shrink-0 ring-1 ring-blue-500/20">
-                  <BarChart3 className="w-4 h-4" />
-                </div>
-                <div className="min-w-0">
-                  <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wide truncate font-quicksand">
-                    Top 3 WIP Stages (By Area)
-                  </h3>
-                  <p className="hidden sm:block text-[11px] text-slate-500 font-quicksand">Highest active floor volume in production</p>
-                </div>
-              </div>
-              <span className="text-[11px] sm:text-xs font-bold font-quicksand text-slate-700 bg-slate-100 px-2.5 py-0.5 rounded-full border border-slate-200 whitespace-nowrap shrink-0 shadow-2xs">
-                {top3WipStages.reduce((acc, curr) => acc + curr.areaSqm, 0).toFixed(1)} Sqm Total
-              </span>
-            </div>
-
-            {/* Stage Progress Items */}
-            <div className="space-y-2 flex-1 flex flex-col justify-center font-quicksand">
-              {top3WipStages.length > 0 ? (
-                top3WipStages.map((stg, idx) => (
-                  <div
-                    key={stg.stageName}
-                    className="bg-white hover:bg-slate-50/70 p-2.5 rounded-xl border border-slate-200/80 transition-all shadow-2xs space-y-2 font-quicksand"
-                  >
-                    <div className="flex items-center justify-between text-xs gap-2 font-quicksand">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span className="text-xs font-bold font-quicksand text-slate-400 w-4 text-center shrink-0">
-                          #{idx + 1}
-                        </span>
-                        <span className="font-bold text-slate-900 font-quicksand text-xs truncate">
-                          {stg.stageName}
-                        </span>
-                        <span className="text-[10px] text-slate-400 font-quicksand shrink-0 hidden sm:inline-block">
-                          ({stg.cardCount} Cards • {stg.pcbQty} PCBs)
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-2 font-quicksand text-xs shrink-0">
-                        <span className="font-bold text-slate-900">{stg.areaSqm} Sqm</span>
-                        <span className="text-[10px] font-bold text-blue-700 bg-blue-50 border border-blue-200/60 px-1.5 py-0.5 rounded-md font-quicksand">
-                          {stg.percentage}%
-                        </span>
-                      </div>
-                    </div>
-                    <div className="w-full bg-slate-100 h-1.5 rounded-full overflow-hidden flex">
-                      <div
-                        className="h-full bg-gradient-to-r from-blue-500 to-indigo-600 transition-all duration-300 rounded-full"
-                        style={{ width: `${Math.max(5, stg.percentage)}%` }}
-                      />
-                    </div>
-                  </div>
-                ))
-              ) : (
-                <div className="text-center py-5 text-xs text-slate-400 font-medium bg-slate-50 rounded-lg border border-dashed border-slate-200 font-quicksand">
-                  No active WIP stages currently running
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* RIGHT: Top 5 Rejection Job Cards (Live Movement Entries) */}
-          <div className="bg-white border border-slate-200/90 rounded-2xl p-3.5 sm:p-4 shadow-xs space-y-3 flex flex-col justify-between font-quicksand">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-2.5 gap-2 font-quicksand">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-7 h-7 rounded-lg bg-rose-50 text-rose-600 flex items-center justify-center font-bold shrink-0 ring-1 ring-rose-500/20">
-                  <ShieldAlert className="w-4 h-4" />
-                </div>
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5">
-                    <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wide truncate font-quicksand">
-                      Top 5 Rejection Job Cards
-                    </h3>
-                    <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse shrink-0" />
-                  </div>
-                  <p className="hidden sm:block text-[11px] text-slate-500 font-quicksand">Live operator defect entries during stage movement</p>
-                </div>
-              </div>
-              <span className="text-[11px] sm:text-xs font-bold font-quicksand text-rose-700 bg-rose-50 px-2.5 py-0.5 rounded-full border border-rose-200 whitespace-nowrap shrink-0 shadow-2xs">
-                {top5RejectedCards.reduce((acc, curr) => acc + (curr.rejectedPcbQty || 0), 0)} Rejections
-              </span>
-            </div>
-
-            {/* Rejection List */}
-            <div className="space-y-2 flex-1 font-quicksand">
-              {top5RejectedCards.length > 0 ? (
-                top5RejectedCards.map((jc, idx) => {
-                  const lastLog = jc.rejectionLogs?.[jc.rejectionLogs.length - 1];
-                  const rawRemark = lastLog?.remark || '';
-                  const cleanRemark = rawRemark.includes('[REJECTION]')
-                    ? rawRemark.replace(/\[REJECTION\]\s*\d*\s*PCB\(s\)?\s*marked as Clear Movement at[^)]+\)?/gi, '').trim().replace(/^—\s*|^-\s*/, '')
-                    : rawRemark;
-
-                  return (
-                    <div
-                      key={jc.id}
-                      onClick={() => fetchJobCardHistory(jc)}
-                      title="Click to view job card history"
-                      className="group relative flex items-center justify-between gap-3 bg-white hover:bg-rose-50/20 border border-slate-200/80 hover:border-rose-200 p-2.5 rounded-xl transition-all shadow-2xs hover:shadow-xs cursor-pointer font-quicksand"
-                    >
-                      <div className="flex items-center gap-2.5 min-w-0 flex-1 font-quicksand">
-                        {/* Rank Indicator */}
-                        <span className="text-xs font-bold font-quicksand text-slate-400 w-4 text-center shrink-0">
-                          #{idx + 1}
-                        </span>
-
-                        <div className="min-w-0 flex-1 font-quicksand">
-                          {/* Job Card No & Customer Details - No boxes around words */}
-                          <div className="flex items-center gap-2 min-w-0 font-quicksand">
-                            <span className="font-quicksand font-bold text-xs text-slate-900 group-hover:text-rose-600 tracking-normal">
-                              {jc.jobCardNo}
-                            </span>
-                            {jc.customerCode && (
-                              <span className="text-[11px] font-semibold font-quicksand text-slate-500 truncate">
-                                • {jc.customerCode}
-                              </span>
-                            )}
-                            {jc.customerPartNo && (
-                              <span className="text-[10px] text-slate-400 font-quicksand truncate hidden sm:inline-block">
-                                ({jc.customerPartNo})
-                              </span>
-                            )}
-                          </div>
-
-                          {/* Defect Stage & Remark - Clean text without boxes */}
-                          <div className="flex items-center gap-1.5 mt-0.5 text-[11px] text-slate-500 font-quicksand">
-                            {lastLog?.stageName && (
-                              <span className="font-quicksand font-bold text-slate-700 shrink-0">
-                                {lastLog.stageName} •
-                              </span>
-                            )}
-                            <span className="truncate text-slate-500 text-[11px] font-medium font-quicksand">
-                              {cleanRemark || 'Stage Movement Rejection'}
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Defect Metrics */}
-                      <div className="text-right shrink-0 font-quicksand">
-                        <div className="text-xs font-bold font-quicksand text-rose-600">
-                          {jc.rejectedPcbQty} PCBs
-                        </div>
-                        {Number(jc.rejectedAreaSqm || 0) > 0 ? (
-                          <div className="text-[10px] font-quicksand text-slate-400 font-medium">
-                            {jc.rejectedAreaSqm} Sqm
-                          </div>
-                        ) : null}
-                      </div>
-                    </div>
-                  );
-                })
-              ) : (
-                <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 text-center text-xs text-slate-600 font-medium flex items-center justify-center gap-2 font-quicksand">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                  <span>No rejections logged yet across active job cards.</span>
-                </div>
-              )}
-            </div>
-          </div>
-
-        </div>
-      )}
-
-      {/* 3. THIRD ROW SEARCH BAR & STATUS COUNT PILLS (Matching Screenshot 2) */}
-      <div className="bg-white border border-slate-200/80 rounded-2xl p-3 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        
-        {/* Search Bar Input */}
-        <div className="flex-1 max-w-xl relative">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            value={globalSearch}
-            onChange={(e) => setGlobalSearch(e.target.value)}
-            placeholder="Search by Job Card # (e.g. 26-27-1729), Part Code, Customer..."
-            className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-9 pr-4 py-2 text-xs text-slate-900 font-medium focus:bg-white focus:outline-none focus:border-amber-500 placeholder-slate-400 shadow-2xs"
-          />
-        </div>
-
-        {/* Status Count Pills */}
-        <div className="flex items-center gap-1.5 overflow-x-auto max-w-full no-scrollbar whitespace-nowrap pb-0.5">
-          <span className="text-[11px] font-bold text-slate-500 mr-0.5 shrink-0 hidden sm:inline-block">Status:</span>
-
-          <button
-            onClick={() => setStatusRadio('All')}
-            className={`h-8 px-2.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer flex items-center gap-1.5 shrink-0 ${
-              statusRadio === 'All'
-                ? 'bg-amber-500 text-slate-950 shadow-2xs font-black'
-                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-            }`}
-          >
-            <span>All Cards</span>
-            <span className="px-1.5 py-0.2 bg-slate-950/10 rounded font-mono text-[10px]">{totalMasterCards}</span>
-          </button>
-
-          <button
-            onClick={() => setStatusRadio('Unstarted')}
-            className={`h-8 px-2.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer flex items-center gap-1.5 shrink-0 ${
-              statusRadio === 'Unstarted'
-                ? 'bg-amber-500 text-slate-950 shadow-2xs font-black'
-                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-            }`}
-          >
-            <span>UNLAUNCHED</span>
-            <span className="px-1.5 py-0.2 bg-slate-950/10 rounded font-mono text-[10px]">
-              {jobCards.filter((j) => j.status === 'UNLAUNCHED' || j.status === 'CREATED').length}
-            </span>
-          </button>
-
-          <button
-            onClick={() => setStatusRadio('Active')}
-            className={`h-8 px-2.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer flex items-center gap-1.5 shrink-0 ${
-              statusRadio === 'Active'
-                ? 'bg-amber-500 text-slate-950 shadow-2xs font-black'
-                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-            }`}
-          >
-            <span>IN PROGRESS</span>
-            <span className="px-1.5 py-0.2 bg-slate-950/10 rounded font-mono text-[10px]">{inProgressCount}</span>
-          </button>
-
-          {!isOperatorUser && (
-            <button
-              onClick={() => setActiveSectionTab('COMPLETED_DISPATCH')}
-              className="h-8 px-2.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer flex items-center gap-1.5 shrink-0 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 border border-emerald-200"
-              title="Switch to Completed & Dispatch Hub"
-            >
-              <span>COMPLETED & DISPATCH ➔</span>
-              <span className="px-1.5 py-0.2 bg-emerald-200 text-emerald-950 rounded font-mono text-[10px] font-black">
-                {totalCompletedCount}
-              </span>
-            </button>
           )}
 
-          <button
-            onClick={() => setStatusRadio(statusRadio === 'Overdue' ? 'All' : 'Overdue')}
-            className={`h-8 px-2.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer flex items-center gap-1.5 border shrink-0 ${
-              statusRadio === 'Overdue'
-                ? 'bg-rose-600 text-white border-rose-700 shadow-2xs font-black'
-                : overdueCount > 0
-                ? 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100 font-extrabold'
-                : 'bg-slate-100 text-slate-700 border-slate-200 hover:bg-slate-200'
-            }`}
-          >
-            <AlertCircle className="w-3.5 h-3.5" />
-            <span>OVERDUE</span>
-            <span className="px-1.5 py-0.2 bg-slate-950/10 rounded font-mono text-[10px]">
-              {overdueCount} ({overduePcbCount} PCBs)
-            </span>
-          </button>
+          {/* 4. FOURTH ROW: PRODUCTION JOBS (WIP) DATA TABLE */}
+          <div className="border border-slate-300/80 rounded-2xl overflow-hidden shadow-xs bg-white">
+            {/* Desktop Table View (100% Unaltered) */}
+            <div className="hidden md:block w-full overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs font-sans">
+                <thead>
+                  {/* Row 1: Column Header Titles */}
+                  <tr className="bg-slate-100 border-b border-slate-300 text-[11px] font-bold text-slate-700">
+                    <th className="py-2.5 px-3 border-r border-slate-300 min-w-[140px]">WIP No.</th>
+                    <th className="py-2.5 px-3 border-r border-slate-300 min-w-[180px]">Product</th>
+                    <th className="py-2.5 px-3 border-r border-slate-300 min-w-[100px]">Product Code</th>
+                    <th className="py-2.5 px-3 border-r border-slate-300 min-w-[110px]">Customer</th>
+                    <th className="py-2.5 px-3 border-r border-slate-300 min-w-[90px] whitespace-nowrap">Launch</th>
+                    <th className="py-2.5 px-3 border-r border-slate-300 min-w-[90px] whitespace-nowrap">Target</th>
+                    <th className="py-2.5 px-3 border-r border-slate-300 min-w-[65px] whitespace-nowrap">Priority</th>
+                    <th className="py-2.5 px-3 border-r border-slate-300 min-w-[65px] text-right whitespace-nowrap">Pndg</th>
+                    <th className="py-2.5 px-3 border-r border-slate-300 min-w-[65px] text-right whitespace-nowrap">Rejection</th>
+                    <th className="py-2.5 px-3 border-r border-slate-300 min-w-[50px] whitespace-nowrap">Unit</th>
+                    <th className="py-2.5 px-3 border-r border-slate-300 min-w-[65px] text-right whitespace-nowrap">Area</th>
+                    <th className="py-2.5 px-3 border-r border-slate-300 min-w-[110px] whitespace-nowrap">Stage</th>
+                    <th className="py-2.5 px-3 border-r border-slate-300 min-w-[110px] whitespace-nowrap">Progress</th>
+                    <th className="py-2.5 px-3 text-center min-w-[125px] whitespace-nowrap">Stage Movement</th>
+                  </tr>
 
-          {/* Toggle Column Filters Button */}
-          <button
-            onClick={() => setShowColFilters(!showColFilters)}
-            className={`h-8 px-2.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer flex items-center gap-1.5 border shrink-0 ${
-              showColFilters
-                ? 'bg-blue-50 text-blue-700 border-blue-300 shadow-2xs font-extrabold'
-                : 'bg-slate-100 text-slate-700 border-slate-200 hover:bg-slate-200'
-            }`}
-            title="Toggle per-column search filter inputs"
-          >
-            <Filter className="w-3.5 h-3.5" />
-            <span>{showColFilters ? 'Hide Filters' : 'Column Filters'}</span>
-          </button>
+                  {/* Row 2: Per-Column Filter Inputs (Optionally toggled) */}
+                  {showColFilters && (
+                    <tr className="bg-slate-50/90 border-b border-slate-300">
+                      <td className="p-1 border-r border-slate-300">
+                        <input
+                          type="text"
+                          value={colFilters.wipNo}
+                          onChange={(e) => setColFilters({ ...colFilters, wipNo: e.target.value })}
+                          className="w-full bg-white border border-slate-300 rounded-lg px-2 py-0.5 text-[10px] focus:outline-none focus:border-amber-500 font-mono shadow-2xs"
+                        />
+                      </td>
+                      <td className="p-1 border-r border-slate-300">
+                        <input
+                          type="text"
+                          value={colFilters.product}
+                          onChange={(e) => setColFilters({ ...colFilters, product: e.target.value })}
+                          className="w-full bg-white border border-slate-300 rounded-lg px-2 py-0.5 text-[10px] focus:outline-none focus:border-amber-500 shadow-2xs"
+                        />
+                      </td>
+                      <td className="p-1 border-r border-slate-300">
+                        <input
+                          type="text"
+                          value={colFilters.productCode}
+                          onChange={(e) => setColFilters({ ...colFilters, productCode: e.target.value })}
+                          className="w-full bg-white border border-slate-300 rounded-lg px-2 py-0.5 text-[10px] focus:outline-none focus:border-amber-500 font-mono shadow-2xs"
+                        />
+                      </td>
+                      <td className="p-1 border-r border-slate-300">
+                        <input
+                          type="text"
+                          value={colFilters.customer}
+                          onChange={(e) => setColFilters({ ...colFilters, customer: e.target.value })}
+                          className="w-full bg-white border border-slate-300 rounded-lg px-2 py-0.5 text-[10px] focus:outline-none focus:border-amber-500 shadow-2xs"
+                        />
+                      </td>
+                      <td className="p-1 border-r border-slate-300">
+                        <input
+                          type="text"
+                          value={colFilters.launch}
+                          onChange={(e) => setColFilters({ ...colFilters, launch: e.target.value })}
+                          className="w-full bg-white border border-slate-300 rounded-lg px-2 py-0.5 text-[10px] focus:outline-none focus:border-amber-500 font-mono shadow-2xs"
+                        />
+                      </td>
+                      <td className="p-1 border-r border-slate-300">
+                        <input
+                          type="text"
+                          value={colFilters.target}
+                          onChange={(e) => setColFilters({ ...colFilters, target: e.target.value })}
+                          className="w-full bg-white border border-slate-300 rounded-lg px-2 py-0.5 text-[10px] focus:outline-none focus:border-amber-500 font-mono shadow-2xs"
+                        />
+                      </td>
+                      <td className="p-1 border-r border-slate-300">
+                        <input
+                          type="text"
+                          value={colFilters.priority}
+                          onChange={(e) => setColFilters({ ...colFilters, priority: e.target.value })}
+                          className="w-full bg-white border border-slate-300 rounded-lg px-2 py-0.5 text-[10px] focus:outline-none focus:border-amber-500 shadow-2xs"
+                        />
+                      </td>
+                      <td className="p-1 border-r border-slate-300">
+                        <input
+                          type="text"
+                          value={colFilters.pndg}
+                          onChange={(e) => setColFilters({ ...colFilters, pndg: e.target.value })}
+                          className="w-full bg-white border border-slate-300 rounded-lg px-2 py-0.5 text-[10px] focus:outline-none focus:border-amber-500 font-mono shadow-2xs"
+                        />
+                      </td>
+                      <td className="p-1 border-r border-slate-300">
+                        <input
+                          type="text"
+                          value={colFilters.rejection}
+                          onChange={(e) => setColFilters({ ...colFilters, rejection: e.target.value })}
+                          placeholder="Rej..."
+                          className="w-full bg-white border border-slate-300 rounded-lg px-2 py-0.5 text-[10px] focus:outline-none focus:border-amber-500 font-mono shadow-2xs text-center"
+                        />
+                      </td>
+                      <td className="p-1 border-r border-slate-300">
+                        <input
+                          type="text"
+                          value={colFilters.unit}
+                          onChange={(e) => setColFilters({ ...colFilters, unit: e.target.value })}
+                          className="w-full bg-white border border-slate-300 rounded-lg px-2 py-0.5 text-[10px] focus:outline-none focus:border-amber-500 shadow-2xs"
+                        />
+                      </td>
+                      <td className="p-1 border-r border-slate-300">
+                        <input
+                          type="text"
+                          value={colFilters.area}
+                          onChange={(e) => setColFilters({ ...colFilters, area: e.target.value })}
+                          className="w-full bg-white border border-slate-300 rounded-lg px-2 py-0.5 text-[10px] focus:outline-none focus:border-amber-500 font-mono shadow-2xs"
+                        />
+                      </td>
+                      <td className="p-1 border-r border-slate-300">
+                        <input
+                          type="text"
+                          value={colFilters.stage}
+                          onChange={(e) => setColFilters({ ...colFilters, stage: e.target.value })}
+                          className="w-full bg-white border border-slate-300 rounded-lg px-2 py-0.5 text-[10px] focus:outline-none focus:border-amber-500 shadow-2xs"
+                        />
+                      </td>
+                      <td className="p-1 border-r border-slate-300">
+                        <input
+                          type="text"
+                          value={colFilters.progress}
+                          onChange={(e) => setColFilters({ ...colFilters, progress: e.target.value })}
+                          className="w-full bg-white border border-slate-300 rounded-lg px-2 py-0.5 text-[10px] focus:outline-none focus:border-amber-500 shadow-2xs"
+                        />
+                      </td>
+                      <td className="p-1 text-center bg-slate-50"></td>
+                    </tr>
+                  )}
+                </thead>
 
-          {userRole === 'NORMAL' && (
-            <span className="h-8 px-2.5 bg-amber-100 border border-amber-300 text-amber-900 rounded-lg font-mono text-[11px] font-black inline-flex items-center gap-1.5 shadow-2xs animate-pulse shrink-0">
-              🔒 Operator Stage Locked: {assignedStage}
-            </span>
-          )}
-        </div>
+                <tbody className="divide-y divide-slate-200">
+                  {filteredCards.length === 0 ? (
+                    <tr>
+                      <td colSpan={14} className="py-12 text-center text-slate-400 text-xs font-mono">
+                        <div className="flex flex-col items-center justify-center gap-3 py-4 max-w-md mx-auto">
+                          {jobCards.length > 0 && scopedCards.length === 0 && totalCompletedCount > 0 ? (
+                            <>
+                              <div className="w-12 h-12 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 flex items-center justify-center font-bold">
+                                <Truck className="w-6 h-6" />
+                              </div>
+                              <p className="text-slate-800 font-sans font-bold text-sm text-center">
+                                All {jobCards.length} Job Card(s) have finished production and are in the <span className="text-emerald-700 font-extrabold">Completed & Dispatch Hub</span>.
+                              </p>
+                              <div className="flex items-center gap-2 flex-wrap justify-center">
+                                <button
+                                  type="button"
+                                  onClick={() => setActiveSectionTab('COMPLETED_DISPATCH')}
+                                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 cursor-pointer shadow-xs active:scale-95"
+                                >
+                                  <Truck className="w-3.5 h-3.5" />
+                                  <span>View in Completed & Dispatch Hub ({totalCompletedCount})</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={handleOpenCreateModal}
+                                  className="px-4 py-2 bg-amber-500 hover:bg-amber-600 text-slate-950 font-black rounded-xl text-xs flex items-center gap-1.5 cursor-pointer shadow-xs active:scale-95"
+                                >
+                                  ➕ Create New Job Card
+                                </button>
+                              </div>
+                            </>
+                          ) : (
+                            <>
+                              <div className="w-12 h-12 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-amber-600 flex items-center justify-center font-bold">
+                                <Layers className="w-6 h-6" />
+                              </div>
+                              <p className="text-slate-700 font-sans font-bold text-sm">
+                                {jobCards.length > 0
+                                  ? `Total ${jobCards.length} Job Card(s) exist in database, but hidden by current filters (Stage: ${assignedStage}, Status: ${statusRadio}).`
+                                  : 'No job cards found in the system.'}
+                              </p>
+                              <div className="flex items-center gap-2 flex-wrap justify-center">
+                                {jobCards.length > 0 && !isOperatorUser && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setAssignedStage('ALL');
+                                      setUserRole('MASTER');
+                                      setStatusRadio('All');
+                                      setGlobalSearch('');
+                                      setShowColFilters(false);
+                                      setColFilters({
+                                        wipNo: '',
+                                        product: '',
+                                        productCode: '',
+                                        customer: '',
+                                        launch: '',
+                                        target: '',
+                                        priority: '',
+                                        pndg: '',
+                                        rejection: '',
+                                        unit: '',
+                                        area: '',
+                                        stage: '',
+                                        progress: '',
+                                      });
+                                    }}
+                                    className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 cursor-pointer shadow-xs active:scale-95"
+                                  >
+                                    <RefreshCw className="w-3.5 h-3.5" />
+                                    <span>Reset Filters (Show All {jobCards.length} Jobs)</span>
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={handleOpenCreateModal}
+                                  className="px-4 py-2 bg-amber-500 hover:bg-amber-600 text-slate-950 font-black rounded-xl text-xs flex items-center gap-1.5 cursor-pointer shadow-xs active:scale-95"
+                                >
+                                  ➕ Create New Job Card
+                                </button>
+                              </div>
+                            </>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ) : (
+                    paginatedCards.map((jc, idx) => {
+                      const isUnlaunched = jc.status === 'UNLAUNCHED' || jc.status === 'CREATED' || (jc.status as string) === 'PENDING_LAUNCH';
+                      const isCompleted = jc.status === 'COMPLETED';
+                      const jcStages = getFlowStagesForJob(jc);
+                      const jcCatRow = getCardCategory(jc);
+                      const stageIndex = (jcCatRow === 'S' || jcCatRow === 'M')
+                        ? resolveStageIndexInFlow(jcStages, jc.currentStageName, jc.currentStageIndex ?? 0)
+                        : (jc.currentStageIndex !== undefined && jc.currentStageIndex >= 0 ? jc.currentStageIndex : normalizeStageIndex(jc.currentStageName));
+                      const progressPct = isUnlaunched ? 0 : isCompleted ? 100 : Math.round(((stageIndex + 1) / Math.max(1, jcStages.length)) * 100);
+                      const isNewTagVisible = isUnlaunched;
+                      const isExistingTagVisible = Boolean(
+                        jc.isAlreadyExisting ||
+                        (highlightedCardNo && (jc.jobCardNo === highlightedCardNo || jc.subJobCardNo === highlightedCardNo))
+                      );
 
-      </div>
-
-      {/* Existing Card Alert Banner */}
-      {existingCardAlert && (
-        <div className="bg-amber-50 border-2 border-amber-400 rounded-2xl p-4 flex items-center justify-between text-slate-900 shadow-sm animate-in fade-in slide-in-from-top-2">
-          <div className="flex items-center gap-3.5">
-            <div className="w-10 h-10 rounded-xl bg-amber-500/20 text-amber-800 flex items-center justify-center shrink-0 font-bold border border-amber-400/40">
-              <AlertTriangle className="w-5 h-5 text-amber-600" />
-            </div>
-            <div>
-              <p className="font-black text-sm text-slate-900 flex items-center gap-2">
-                <span>Job Card #{existingCardAlert} already exists in database!</span>
-                <span className="px-2 py-0.5 bg-amber-500 text-slate-950 text-[10px] font-black rounded uppercase tracking-wider">
-                  ALREADY EXISTS
-                </span>
-              </p>
-              <p className="text-xs text-slate-600 mt-0.5 font-medium">
-                This Job Card already exists in the database. It has been loaded and displayed at the top of Page 1.
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={() => {
-              setExistingCardAlert(null);
-              setHighlightedCardNo(null);
-              pinnedJobCardNo.current = null;
-            }}
-            className="px-3 py-1.5 rounded-lg bg-amber-200/70 hover:bg-amber-300 text-amber-950 text-xs font-bold transition-colors cursor-pointer flex items-center gap-1 shrink-0"
-          >
-            <X className="w-4 h-4" />
-            <span>Dismiss</span>
-          </button>
-        </div>
-      )}
-
-      {/* 4. FOURTH ROW: PRODUCTION JOBS (WIP) DATA TABLE */}
-      <div className="border border-slate-300/80 rounded-2xl overflow-hidden shadow-xs bg-white">
-        {/* Desktop Table View (100% Unaltered) */}
-        <div className="hidden md:block w-full overflow-x-auto">
-          <table className="w-full text-left border-collapse text-xs font-sans">
-            <thead>
-              {/* Row 1: Column Header Titles */}
-              <tr className="bg-slate-100 border-b border-slate-300 text-[11px] font-bold text-slate-700">
-                <th className="py-2.5 px-3 border-r border-slate-300 min-w-[140px]">WIP No.</th>
-                <th className="py-2.5 px-3 border-r border-slate-300 min-w-[180px]">Product</th>
-                <th className="py-2.5 px-3 border-r border-slate-300 min-w-[100px]">Product Code</th>
-                <th className="py-2.5 px-3 border-r border-slate-300 min-w-[110px]">Customer</th>
-                <th className="py-2.5 px-3 border-r border-slate-300 min-w-[90px] whitespace-nowrap">Launch</th>
-                <th className="py-2.5 px-3 border-r border-slate-300 min-w-[90px] whitespace-nowrap">Target</th>
-                <th className="py-2.5 px-3 border-r border-slate-300 min-w-[65px] whitespace-nowrap">Priority</th>
-                <th className="py-2.5 px-3 border-r border-slate-300 min-w-[65px] text-right whitespace-nowrap">Pndg</th>
-                <th className="py-2.5 px-3 border-r border-slate-300 min-w-[65px] text-right whitespace-nowrap">Rejection</th>
-                <th className="py-2.5 px-3 border-r border-slate-300 min-w-[50px] whitespace-nowrap">Unit</th>
-                <th className="py-2.5 px-3 border-r border-slate-300 min-w-[65px] text-right whitespace-nowrap">Area</th>
-                <th className="py-2.5 px-3 border-r border-slate-300 min-w-[110px] whitespace-nowrap">Stage</th>
-                <th className="py-2.5 px-3 border-r border-slate-300 min-w-[110px] whitespace-nowrap">Progress</th>
-                <th className="py-2.5 px-3 text-center min-w-[125px] whitespace-nowrap">Stage Movement</th>
-              </tr>
-
-              {/* Row 2: Per-Column Filter Inputs (Optionally toggled) */}
-              {showColFilters && (
-                <tr className="bg-slate-50/90 border-b border-slate-300">
-                  <td className="p-1 border-r border-slate-300">
-                    <input
-                      type="text"
-                      value={colFilters.wipNo}
-                      onChange={(e) => setColFilters({ ...colFilters, wipNo: e.target.value })}
-                      className="w-full bg-white border border-slate-300 rounded-lg px-2 py-0.5 text-[10px] focus:outline-none focus:border-amber-500 font-mono shadow-2xs"
-                    />
-                  </td>
-                  <td className="p-1 border-r border-slate-300">
-                    <input
-                      type="text"
-                      value={colFilters.product}
-                      onChange={(e) => setColFilters({ ...colFilters, product: e.target.value })}
-                      className="w-full bg-white border border-slate-300 rounded-lg px-2 py-0.5 text-[10px] focus:outline-none focus:border-amber-500 shadow-2xs"
-                    />
-                  </td>
-                  <td className="p-1 border-r border-slate-300">
-                    <input
-                      type="text"
-                      value={colFilters.productCode}
-                      onChange={(e) => setColFilters({ ...colFilters, productCode: e.target.value })}
-                      className="w-full bg-white border border-slate-300 rounded-lg px-2 py-0.5 text-[10px] focus:outline-none focus:border-amber-500 font-mono shadow-2xs"
-                    />
-                  </td>
-                  <td className="p-1 border-r border-slate-300">
-                    <input
-                      type="text"
-                      value={colFilters.customer}
-                      onChange={(e) => setColFilters({ ...colFilters, customer: e.target.value })}
-                      className="w-full bg-white border border-slate-300 rounded-lg px-2 py-0.5 text-[10px] focus:outline-none focus:border-amber-500 shadow-2xs"
-                    />
-                  </td>
-                  <td className="p-1 border-r border-slate-300">
-                    <input
-                      type="text"
-                      value={colFilters.launch}
-                      onChange={(e) => setColFilters({ ...colFilters, launch: e.target.value })}
-                      className="w-full bg-white border border-slate-300 rounded-lg px-2 py-0.5 text-[10px] focus:outline-none focus:border-amber-500 font-mono shadow-2xs"
-                    />
-                  </td>
-                  <td className="p-1 border-r border-slate-300">
-                    <input
-                      type="text"
-                      value={colFilters.target}
-                      onChange={(e) => setColFilters({ ...colFilters, target: e.target.value })}
-                      className="w-full bg-white border border-slate-300 rounded-lg px-2 py-0.5 text-[10px] focus:outline-none focus:border-amber-500 font-mono shadow-2xs"
-                    />
-                  </td>
-                  <td className="p-1 border-r border-slate-300">
-                    <input
-                      type="text"
-                      value={colFilters.priority}
-                      onChange={(e) => setColFilters({ ...colFilters, priority: e.target.value })}
-                      className="w-full bg-white border border-slate-300 rounded-lg px-2 py-0.5 text-[10px] focus:outline-none focus:border-amber-500 shadow-2xs"
-                    />
-                  </td>
-                  <td className="p-1 border-r border-slate-300">
-                    <input
-                      type="text"
-                      value={colFilters.pndg}
-                      onChange={(e) => setColFilters({ ...colFilters, pndg: e.target.value })}
-                      className="w-full bg-white border border-slate-300 rounded-lg px-2 py-0.5 text-[10px] focus:outline-none focus:border-amber-500 font-mono shadow-2xs"
-                    />
-                  </td>
-                  <td className="p-1 border-r border-slate-300">
-                    <input
-                      type="text"
-                      value={colFilters.rejection}
-                      onChange={(e) => setColFilters({ ...colFilters, rejection: e.target.value })}
-                      placeholder="Rej..."
-                      className="w-full bg-white border border-slate-300 rounded-lg px-2 py-0.5 text-[10px] focus:outline-none focus:border-amber-500 font-mono shadow-2xs text-center"
-                    />
-                  </td>
-                  <td className="p-1 border-r border-slate-300">
-                    <input
-                      type="text"
-                      value={colFilters.unit}
-                      onChange={(e) => setColFilters({ ...colFilters, unit: e.target.value })}
-                      className="w-full bg-white border border-slate-300 rounded-lg px-2 py-0.5 text-[10px] focus:outline-none focus:border-amber-500 shadow-2xs"
-                    />
-                  </td>
-                  <td className="p-1 border-r border-slate-300">
-                    <input
-                      type="text"
-                      value={colFilters.area}
-                      onChange={(e) => setColFilters({ ...colFilters, area: e.target.value })}
-                      className="w-full bg-white border border-slate-300 rounded-lg px-2 py-0.5 text-[10px] focus:outline-none focus:border-amber-500 font-mono shadow-2xs"
-                    />
-                  </td>
-                  <td className="p-1 border-r border-slate-300">
-                    <input
-                      type="text"
-                      value={colFilters.stage}
-                      onChange={(e) => setColFilters({ ...colFilters, stage: e.target.value })}
-                      className="w-full bg-white border border-slate-300 rounded-lg px-2 py-0.5 text-[10px] focus:outline-none focus:border-amber-500 shadow-2xs"
-                    />
-                  </td>
-                  <td className="p-1 border-r border-slate-300">
-                    <input
-                      type="text"
-                      value={colFilters.progress}
-                      onChange={(e) => setColFilters({ ...colFilters, progress: e.target.value })}
-                      className="w-full bg-white border border-slate-300 rounded-lg px-2 py-0.5 text-[10px] focus:outline-none focus:border-amber-500 shadow-2xs"
-                    />
-                  </td>
-                  <td className="p-1 text-center bg-slate-50"></td>
-                </tr>
-              )}
-            </thead>
-
-            <tbody className="divide-y divide-slate-200">
-              {filteredCards.length === 0 ? (
-                <tr>
-                  <td colSpan={14} className="py-12 text-center text-slate-400 text-xs font-mono">
-                    <div className="flex flex-col items-center justify-center gap-3 py-4 max-w-md mx-auto">
-                      {jobCards.length > 0 && scopedCards.length === 0 && totalCompletedCount > 0 ? (
-                        <>
-                          <div className="w-12 h-12 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 flex items-center justify-center font-bold">
-                            <Truck className="w-6 h-6" />
-                          </div>
-                          <p className="text-slate-800 font-sans font-bold text-sm text-center">
-                            All {jobCards.length} Job Card(s) have finished production and are in the <span className="text-emerald-700 font-extrabold">Completed & Dispatch Hub</span>.
-                          </p>
-                          <div className="flex items-center gap-2 flex-wrap justify-center">
-                            <button
-                              type="button"
-                              onClick={() => setActiveSectionTab('COMPLETED_DISPATCH')}
-                              className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 cursor-pointer shadow-xs active:scale-95"
-                            >
-                              <Truck className="w-3.5 h-3.5" />
-                              <span>View in Completed & Dispatch Hub ({totalCompletedCount})</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={handleOpenCreateModal}
-                              className="px-4 py-2 bg-amber-500 hover:bg-amber-600 text-slate-950 font-black rounded-xl text-xs flex items-center gap-1.5 cursor-pointer shadow-xs active:scale-95"
-                            >
-                              ➕ Create New Job Card
-                            </button>
-                          </div>
-                        </>
-                      ) : (
-                        <>
-                          <div className="w-12 h-12 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-amber-600 flex items-center justify-center font-bold">
-                            <Layers className="w-6 h-6" />
-                          </div>
-                          <p className="text-slate-700 font-sans font-bold text-sm">
-                            {jobCards.length > 0
-                              ? `Total ${jobCards.length} Job Card(s) exist in database, but hidden by current filters (Stage: ${assignedStage}, Status: ${statusRadio}).`
-                              : 'No job cards found in the system.'}
-                          </p>
-                          <div className="flex items-center gap-2 flex-wrap justify-center">
-                            {jobCards.length > 0 && !isOperatorUser && (
+                      return (
+                        <tr
+                          key={jc.id}
+                          className={`hover:bg-amber-50/50 transition-colors ${isExistingTagVisible
+                            ? 'bg-amber-50/90 border-l-4 border-l-amber-500 font-medium'
+                            : isNewTagVisible
+                              ? 'bg-emerald-50/80 border-l-4 border-l-emerald-500 font-medium'
+                              : idx % 2 === 0
+                                ? 'bg-white'
+                                : 'bg-slate-50/60'
+                            }`}
+                        >
+                          {/* WIP No. with Printer Icon */}
+                          <td className="py-2.5 px-3 border-r border-slate-200 font-mono font-bold text-slate-900 whitespace-nowrap">
+                            <div className="flex items-center gap-1.5">
                               <button
-                                type="button"
-                                onClick={() => {
-                                  setAssignedStage('ALL');
-                                  setUserRole('MASTER');
-                                  setStatusRadio('All');
-                                  setGlobalSearch('');
-                                  setShowColFilters(false);
-                                  setColFilters({
-                                    wipNo: '',
-                                    product: '',
-                                    productCode: '',
-                                    customer: '',
-                                    launch: '',
-                                    target: '',
-                                    priority: '',
-                                    pndg: '',
-                                    rejection: '',
-                                    unit: '',
-                                    area: '',
-                                    stage: '',
-                                    progress: '',
-                                  });
-                                }}
-                                className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs flex items-center gap-1.5 cursor-pointer shadow-xs active:scale-95"
+                                onClick={() => setShowQrModal(jc)}
+                                title="Print QR Sticker Tag"
+                                className="text-amber-800 hover:text-amber-950 cursor-pointer p-0.5 shrink-0"
                               >
-                                <RefreshCw className="w-3.5 h-3.5" />
-                                <span>Reset Filters (Show All {jobCards.length} Jobs)</span>
+                                <Printer className="w-3.5 h-3.5" />
                               </button>
-                            )}
-                            <button
-                              type="button"
-                              onClick={handleOpenCreateModal}
-                              className="px-4 py-2 bg-amber-500 hover:bg-amber-600 text-slate-950 font-black rounded-xl text-xs flex items-center gap-1.5 cursor-pointer shadow-xs active:scale-95"
+                              <button
+                                onClick={() => setPdfPreviewJob(jc)}
+                                title="View Job Card Route Sheet PDF"
+                                className="text-slate-600 hover:text-slate-950 cursor-pointer p-0.5 shrink-0"
+                              >
+                                <FileText className="w-3.5 h-3.5" />
+                              </button>
+                              {jc.photoUrl && (
+                                <button
+                                  type="button"
+                                  onClick={() => setPhotoLightbox(jc.photoUrl || null)}
+                                  title="View Attached Original Physical Job Card Photo"
+                                  className="text-blue-600 hover:text-blue-800 hover:bg-blue-50 rounded cursor-pointer p-0.5 shrink-0 transition-colors"
+                                >
+                                  <Camera className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                              <span>{jc.subJobCardNo || jc.jobCardNo}</span>
+                              {isExistingTagVisible ? (
+                                <span className="px-1.5 py-0.5 bg-amber-500 text-slate-950 font-black text-[9px] rounded uppercase tracking-wider animate-pulse shrink-0 border border-amber-600 shadow-2xs">
+                                  ⚠️ ALREADY EXISTS
+                                </span>
+                              ) : isNewTagVisible ? (
+                                <span className="px-1.5 py-0.5 bg-emerald-600 text-white font-black text-[9px] rounded uppercase tracking-wider animate-pulse shrink-0 shadow-2xs">
+                                  NEW
+                                </span>
+                              ) : null}
+                              {jc.subJobCards && jc.subJobCards.length > 1 && (
+                                <span className="text-[9px] font-mono px-1.5 py-0.5 bg-blue-50 text-blue-700 font-bold rounded border border-blue-200">
+                                  Lot {(jc.subJobCards.findIndex((s) => s.id === jc.id) >= 0 ? jc.subJobCards.findIndex((s) => s.id === jc.id) + 1 : idx + 1)}/{jc.subJobCards.length}
+                                </span>
+                              )}
+                            </div>
+                          </td>
+
+                          {/* Product */}
+                          <td className="py-2.5 px-3 border-r border-slate-200 text-slate-900 truncate max-w-[200px]" title={jc.customerPartNo}>
+                            {jc.customerPartNo}
+                          </td>
+
+                          {/* Product Code */}
+                          <td className="py-2.5 px-3 border-r border-slate-200 font-mono font-bold text-slate-800 whitespace-nowrap">
+                            {jc.rfePartCode}
+                          </td>
+
+                          {/* Customer */}
+                          <td className="py-2.5 px-3 border-r border-slate-200 text-slate-700 font-medium whitespace-nowrap">
+                            {jc.customerCode}
+                          </td>
+
+                          {/* Launch */}
+                          <td className="py-2.5 px-3 border-r border-slate-200 font-mono text-[11px] text-slate-600 whitespace-nowrap">
+                            {formatDateDisplay(jc.launchedAt || jc.createdAt)}
+                          </td>
+
+                          {/* Target */}
+                          <td className="py-2.5 px-3 border-r border-slate-200 font-mono text-[11px] whitespace-nowrap">
+                            <div className="flex flex-col">
+                              <span className={isCardOverdue(jc) ? 'text-rose-700 font-extrabold' : 'text-slate-600'}>
+                                {formatDateDisplay(jc.targetDate)}
+                              </span>
+                              {isCardOverdue(jc) && (
+                                <span className="px-1.5 py-0.2 bg-rose-100 text-rose-900 text-[9px] font-black rounded border border-rose-300 w-max mt-0.5 inline-flex items-center gap-1 shadow-2xs">
+                                  <AlertCircle className="w-2.5 h-2.5 text-rose-600" />
+                                  OVERDUE
+                                </span>
+                              )}
+                            </div>
+                          </td>
+
+                          {/* Priority */}
+                          <td className="py-2.5 px-3 border-r border-slate-200 whitespace-nowrap">
+                            <span
+                              className={`font-bold text-[11px] ${jc.priority === 'MOST URGENT' || jc.priority === 'HIGH'
+                                ? 'text-rose-600'
+                                : 'text-slate-700'
+                                }`}
                             >
-                              ➕ Create New Job Card
-                            </button>
-                          </div>
-                        </>
-                      )}
-                    </div>
-                  </td>
-                </tr>
+                              {jc.priority === 'MOST URGENT' ? 'Top' : jc.priority || 'Normal'}
+                            </span>
+                          </td>
+
+                          {/* Pndg */}
+                          <td className="py-2.5 px-3 border-r border-slate-200 font-mono text-right font-bold text-slate-900 whitespace-nowrap">
+                            <span className="text-slate-900 font-black">
+                              {jc.totalPcbQty || (jc.custPnlQty && jc.custPnlQty > 50 ? jc.custPnlQty : (jc.prodPnlQty ? Math.round(jc.prodPnlQty * 4) : 160))}
+                            </span>
+                          </td>
+
+                          {/* Rejection */}
+                          <td className="py-2.5 px-3 border-r border-slate-200 font-mono text-right font-bold whitespace-nowrap">
+                            <span className={jc.rejectedPcbQty && jc.rejectedPcbQty > 0 ? 'text-rose-600 font-black' : 'text-slate-900 font-bold'}>
+                              {jc.rejectedPcbQty || 0}
+                            </span>
+                          </td>
+
+                          {/* Unit */}
+                          <td className="py-2.5 px-3 border-r border-slate-200 text-slate-600 whitespace-nowrap">
+                            PCBs
+                          </td>
+
+                          {/* Area */}
+                          <td className="py-2.5 px-3 border-r border-slate-200 font-mono text-right font-bold text-emerald-700 whitespace-nowrap">
+                            {jc.custPnlAreaSqm ? jc.custPnlAreaSqm.toFixed(2) : (jc.prodPnlAreaSqm ? jc.prodPnlAreaSqm.toFixed(2) : '0.00')}
+                          </td>
+
+                          {/* Stage */}
+                          <td className="py-2.5 px-3 border-r border-slate-200 font-bold text-slate-900 whitespace-nowrap">
+                            {isUnlaunched ? (
+                              <span className="px-2.5 py-1 rounded-lg text-[11px] font-extrabold bg-slate-100 text-slate-600 border border-slate-200 font-mono inline-flex items-center gap-1.5 shadow-2xs">
+                                <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                                UNLAUNCHED
+                              </span>
+                            ) : isCompleted ? (
+                              <span className="px-2.5 py-1 rounded-lg text-[11px] font-extrabold bg-emerald-100 text-emerald-900 border border-emerald-300 font-mono inline-flex items-center gap-1.5 shadow-2xs">
+                                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                                {jcCatRow === 'M' ? `${jcStages[jcStages.length - 1] || '28. DISPATCH'} (DONE)` : '20. PACKING (DONE)'}
+                              </span>
+                            ) : (
+                              <div className="flex flex-col gap-0.5">
+                                <span className="px-2.5 py-1 rounded-lg text-[11px] font-black bg-blue-100 text-blue-900 border border-blue-300 font-mono inline-flex items-center gap-1.5 shadow-2xs">
+                                  <span className="w-2 h-2 rounded-full bg-blue-600 animate-pulse shrink-0" />
+                                  {jc.currentStageName || PF01_STAGES[0]}
+                                </span>
+                                {jc.subJobCards && jc.subJobCards.length > 1 && (
+                                  <span className="text-[9px] text-slate-500 font-mono font-medium pl-1">
+                                    {jc.subJobCards.length} Sub-Lots Active
+                                  </span>
+                                )}
+                              </div>
+                            )}
+                          </td>
+
+                          {/* Progress Bar */}
+                          <td className="py-2.5 px-3 border-r border-slate-200">
+                            <div className="w-full bg-slate-200 rounded-full h-4 relative overflow-hidden border border-slate-300/80">
+                              <div
+                                className={`h-full text-[9px] font-extrabold text-white flex items-center justify-center transition-all px-1 whitespace-nowrap ${progressPct >= 100
+                                  ? 'bg-emerald-600'
+                                  : progressPct >= 50
+                                    ? 'bg-amber-500'
+                                    : 'bg-rose-500'
+                                  }`}
+                                style={{ width: `${Math.max(20, progressPct)}%` }}
+                              >
+                                {progressPct}%
+                              </div>
+                            </div>
+                          </td>
+
+                          {/* Stage Movement Action Button & Super Admin Delete Option */}
+                          <td className="py-2 px-2.5 text-center whitespace-nowrap">
+                            <div className="inline-flex items-center gap-1">
+                              {isUnlaunched ? (
+                                <button
+                                  onClick={() => handleLaunchExistingJobCard(jc.id)}
+                                  title="Launch Job Card into Stage 1 Production"
+                                  className="h-6.5 px-2 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold rounded-md text-[10px] inline-flex items-center justify-center gap-1 cursor-pointer shadow-2xs active:scale-95 whitespace-nowrap"
+                                >
+                                  <Play className="w-2.5 h-2.5 fill-current" />
+                                  <span>LAUNCH</span>
+                                </button>
+                              ) : isCompleted ? (
+                                <span className="h-6.5 px-2 bg-emerald-100 border border-emerald-300 text-emerald-900 font-extrabold rounded-md text-[10px] inline-flex items-center justify-center gap-1 whitespace-nowrap shadow-2xs font-mono">
+                                  <CheckCircle2 className="w-3 h-3 text-emerald-600 shrink-0" />
+                                  <span>DONE</span>
+                                </span>
+                              ) : (
+                                <button
+                                  onClick={() => {
+                                    setSelectedMovementJob(jc);
+                                    setHasRejectionInMovement(false);
+                                    setFullMoveRejectQty(0);
+                                    setFullMoveRemarks('');
+                                    setFullMoveRemarkType('Clear Movement');
+                                    setPartialMoveQty(Math.max(1, Math.floor((jc.totalPcbQty || 160) / 2)));
+                                    setMovementTab('FULL');
+                                  }}
+                                  title="Open Stage Movement Options (Rejections, Remarks & Partial Splits)"
+                                  className="h-6.5 px-2 bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-slate-950 font-black rounded-md border border-amber-600/90 text-[10px] inline-flex items-center justify-center gap-1 cursor-pointer shadow-2xs active:scale-95 whitespace-nowrap"
+                                >
+                                  <RefreshCw className="w-2.5 h-2.5 stroke-[3]" />
+                                  <span>Move Stage ➔</span>
+                                </button>
+                              )}
+
+                              <button
+                                onClick={() => fetchJobCardHistory(jc)}
+                                title="View Full Stage Movement & Traceability History"
+                                className="h-6.5 px-2 bg-purple-600 hover:bg-purple-700 text-white font-extrabold rounded-md text-[10px] inline-flex items-center justify-center gap-1 cursor-pointer shadow-2xs active:scale-95 whitespace-nowrap"
+                              >
+                                <History className="w-3 h-3 text-white" />
+                                <span>History</span>
+                              </button>
+
+                              <button
+                                onClick={() => handleOpenEditModal(jc)}
+                                title="Edit Job Card Parameters"
+                                className="h-6.5 w-6.5 bg-blue-50 hover:bg-blue-100 text-blue-600 border border-blue-200 rounded-md inline-flex items-center justify-center cursor-pointer transition-all active:scale-95 shadow-2xs"
+                              >
+                                <Pencil className="w-3 h-3" />
+                              </button>
+
+                              {isSuperAdmin && (
+                                <button
+                                  onClick={() => setDeleteConfirmCard(jc)}
+                                  disabled={Boolean(deletingCardId && (deletingCardId === jc.id || deletingCardId === jc.jobCardNo))}
+                                  title="Delete Job Card (Super Admin Only)"
+                                  className="h-6.5 w-6.5 bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 rounded-md inline-flex items-center justify-center cursor-pointer transition-all active:scale-95 shadow-2xs disabled:opacity-50"
+                                >
+                                  {deletingCardId && (deletingCardId === jc.id || deletingCardId === jc.jobCardNo) ? (
+                                    <RefreshCw className="w-3 h-3 animate-spin" />
+                                  ) : (
+                                    <Trash2 className="w-3 h-3" />
+                                  )}
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Mobile Vertical Cards View (Optimized for Mobile Screens) */}
+            <div className="block md:hidden p-3 space-y-3 bg-slate-100/70 font-quicksand">
+              {filteredCards.length === 0 ? (
+                <div className="p-8 text-center text-slate-500 text-xs font-medium bg-white rounded-2xl border border-slate-200">
+                  No job cards found for current selection.
+                </div>
               ) : (
                 paginatedCards.map((jc, idx) => {
                   const isUnlaunched = jc.status === 'UNLAUNCHED' || jc.status === 'CREATED' || (jc.status as string) === 'PENDING_LAUNCH';
                   const isCompleted = jc.status === 'COMPLETED';
-                  const jcStages = getFlowStagesForJob(jc);
-                  const jcCatRow = getCardCategory(jc);
-                  const stageIndex = (jcCatRow === 'S' || jcCatRow === 'M')
-                    ? resolveStageIndexInFlow(jcStages, jc.currentStageName, jc.currentStageIndex ?? 0)
+                  const jcMobileCat = getCardCategory(jc);
+                  const jcMobileStages = (jcMobileCat === 'S' || jcMobileCat === 'M') ? getFlowStagesForJob(jc) : PF01_STAGES;
+                  const stageIndex = (jcMobileCat === 'S' || jcMobileCat === 'M')
+                    ? resolveStageIndexInFlow(jcMobileStages, jc.currentStageName, jc.currentStageIndex ?? 0)
                     : (jc.currentStageIndex !== undefined && jc.currentStageIndex >= 0 ? jc.currentStageIndex : normalizeStageIndex(jc.currentStageName));
-                  const progressPct = isUnlaunched ? 0 : isCompleted ? 100 : Math.round(((stageIndex + 1) / Math.max(1, jcStages.length)) * 100);
+                  const progressPct = isUnlaunched ? 0 : isCompleted ? 100 : Math.round(((stageIndex + 1) / Math.max(1, jcMobileStages.length)) * 100);
                   const isNewTagVisible = isUnlaunched;
                   const isExistingTagVisible = Boolean(
                     jc.isAlreadyExisting ||
                     (highlightedCardNo && (jc.jobCardNo === highlightedCardNo || jc.subJobCardNo === highlightedCardNo))
                   );
+                  const overdue = isCardOverdue(jc);
+                  const displayArea = jc.custPnlAreaSqm ? jc.custPnlAreaSqm.toFixed(2) : (jc.prodPnlAreaSqm ? jc.prodPnlAreaSqm.toFixed(2) : '0.00');
+                  const displayPendingQty = jc.totalPcbQty || (jc.custPnlQty && jc.custPnlQty > 50 ? jc.custPnlQty : (jc.prodPnlQty ? Math.round(jc.prodPnlQty * 4) : 160));
+                  const hasRejections = Number(jc.rejectedPcbQty || 0) > 0;
 
                   return (
-                    <tr
-                      key={jc.id}
-                      className={`hover:bg-amber-50/50 transition-colors ${
-                        isExistingTagVisible
-                          ? 'bg-amber-50/90 border-l-4 border-l-amber-500 font-medium'
-                          : isNewTagVisible
-                          ? 'bg-emerald-50/80 border-l-4 border-l-emerald-500 font-medium'
-                          : idx % 2 === 0
-                          ? 'bg-white'
-                          : 'bg-slate-50/60'
-                      }`}
+                    <div
+                      key={`mobile-${jc.id}`}
+                      className={`bg-white rounded-2xl border shadow-xs overflow-hidden transition-all font-quicksand ${isExistingTagVisible ? 'border-amber-400 ring-2 ring-amber-400/30' : 'border-slate-200/90'
+                        }`}
                     >
-                      {/* WIP No. with Printer Icon */}
-                      <td className="py-2.5 px-3 border-r border-slate-200 font-mono font-bold text-slate-900 whitespace-nowrap">
-                        <div className="flex items-center gap-1.5">
-                          <button
-                            onClick={() => setShowQrModal(jc)}
-                            title="Print QR Sticker Tag"
-                            className="text-amber-800 hover:text-amber-950 cursor-pointer p-0.5 shrink-0"
-                          >
-                            <Printer className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            onClick={() => setPdfPreviewJob(jc)}
-                            title="View Job Card Route Sheet PDF"
-                            className="text-slate-600 hover:text-slate-950 cursor-pointer p-0.5 shrink-0"
-                          >
-                            <FileText className="w-3.5 h-3.5" />
-                          </button>
-                          {jc.photoUrl && (
-                            <button
-                              type="button"
-                              onClick={() => setPhotoLightbox(jc.photoUrl || null)}
-                              title="View Attached Original Physical Job Card Photo"
-                              className="text-blue-600 hover:text-blue-800 hover:bg-blue-50 rounded cursor-pointer p-0.5 shrink-0 transition-colors"
-                            >
-                              <Camera className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                          <span>{jc.subJobCardNo || jc.jobCardNo}</span>
-                          {isExistingTagVisible ? (
-                            <span className="px-1.5 py-0.5 bg-amber-500 text-slate-950 font-black text-[9px] rounded uppercase tracking-wider animate-pulse shrink-0 border border-amber-600 shadow-2xs">
-                              ⚠️ ALREADY EXISTS
+                      {/* Top Status Accent Bar */}
+                      <div className={`h-1 w-full ${isExistingTagVisible
+                        ? 'bg-amber-500'
+                        : overdue
+                          ? 'bg-rose-500'
+                          : isCompleted
+                            ? 'bg-emerald-500'
+                            : isUnlaunched
+                              ? 'bg-amber-400'
+                              : 'bg-blue-600'
+                        }`} />
+
+                      <div className="p-3.5 space-y-3">
+                        {/* Header: Card Number + Quick Actions & Priority */}
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <span className="font-mono font-black text-[15px] sm:text-base text-amber-950 bg-amber-100/90 border border-amber-300/90 px-2 py-0.5 rounded-lg shadow-2xs tracking-tight truncate">
+                              {jc.subJobCardNo || jc.jobCardNo}
                             </span>
-                          ) : isNewTagVisible ? (
-                            <span className="px-1.5 py-0.5 bg-emerald-600 text-white font-black text-[9px] rounded uppercase tracking-wider animate-pulse shrink-0 shadow-2xs">
-                              NEW
-                            </span>
-                          ) : null}
-                          {jc.subJobCards && jc.subJobCards.length > 1 && (
-                            <span className="text-[9px] font-mono px-1.5 py-0.5 bg-blue-50 text-blue-700 font-bold rounded border border-blue-200">
-                              Lot {(jc.subJobCards.findIndex((s) => s.id === jc.id) >= 0 ? jc.subJobCards.findIndex((s) => s.id === jc.id) + 1 : idx + 1)}/{jc.subJobCards.length}
-                            </span>
-                          )}
-                        </div>
-                      </td>
-
-                      {/* Product */}
-                      <td className="py-2.5 px-3 border-r border-slate-200 text-slate-900 truncate max-w-[200px]" title={jc.customerPartNo}>
-                        {jc.customerPartNo}
-                      </td>
-
-                      {/* Product Code */}
-                      <td className="py-2.5 px-3 border-r border-slate-200 font-mono font-bold text-slate-800 whitespace-nowrap">
-                        {jc.rfePartCode}
-                      </td>
-
-                      {/* Customer */}
-                      <td className="py-2.5 px-3 border-r border-slate-200 text-slate-700 font-medium whitespace-nowrap">
-                        {jc.customerCode}
-                      </td>
-
-                      {/* Launch */}
-                      <td className="py-2.5 px-3 border-r border-slate-200 font-mono text-[11px] text-slate-600 whitespace-nowrap">
-                        {formatDateDisplay(jc.launchedAt || jc.createdAt)}
-                      </td>
-
-                      {/* Target */}
-                      <td className="py-2.5 px-3 border-r border-slate-200 font-mono text-[11px] whitespace-nowrap">
-                        <div className="flex flex-col">
-                          <span className={isCardOverdue(jc) ? 'text-rose-700 font-extrabold' : 'text-slate-600'}>
-                            {formatDateDisplay(jc.targetDate)}
-                          </span>
-                          {isCardOverdue(jc) && (
-                            <span className="px-1.5 py-0.2 bg-rose-100 text-rose-900 text-[9px] font-black rounded border border-rose-300 w-max mt-0.5 inline-flex items-center gap-1 shadow-2xs">
-                              <AlertCircle className="w-2.5 h-2.5 text-rose-600" />
-                              OVERDUE
-                            </span>
-                          )}
-                        </div>
-                      </td>
-
-                      {/* Priority */}
-                      <td className="py-2.5 px-3 border-r border-slate-200 whitespace-nowrap">
-                        <span
-                          className={`font-bold text-[11px] ${
-                            jc.priority === 'MOST URGENT' || jc.priority === 'HIGH'
-                              ? 'text-rose-600'
-                              : 'text-slate-700'
-                          }`}
-                        >
-                          {jc.priority === 'MOST URGENT' ? 'Top' : jc.priority || 'Normal'}
-                        </span>
-                      </td>
-
-                      {/* Pndg */}
-                      <td className="py-2.5 px-3 border-r border-slate-200 font-mono text-right font-bold text-slate-900 whitespace-nowrap">
-                        <span className="text-slate-900 font-black">
-                          {jc.totalPcbQty || (jc.custPnlQty && jc.custPnlQty > 50 ? jc.custPnlQty : (jc.prodPnlQty ? Math.round(jc.prodPnlQty * 4) : 160))}
-                        </span>
-                      </td>
-
-                      {/* Rejection */}
-                      <td className="py-2.5 px-3 border-r border-slate-200 font-mono text-right font-bold whitespace-nowrap">
-                        <span className={jc.rejectedPcbQty && jc.rejectedPcbQty > 0 ? 'text-rose-600 font-black' : 'text-slate-900 font-bold'}>
-                          {jc.rejectedPcbQty || 0}
-                        </span>
-                      </td>
-
-                      {/* Unit */}
-                      <td className="py-2.5 px-3 border-r border-slate-200 text-slate-600 whitespace-nowrap">
-                        PCBs
-                      </td>
-
-                      {/* Area */}
-                      <td className="py-2.5 px-3 border-r border-slate-200 font-mono text-right font-bold text-emerald-700 whitespace-nowrap">
-                        {jc.custPnlAreaSqm ? jc.custPnlAreaSqm.toFixed(2) : (jc.prodPnlAreaSqm ? jc.prodPnlAreaSqm.toFixed(2) : '0.00')}
-                      </td>
-
-                      {/* Stage */}
-                      <td className="py-2.5 px-3 border-r border-slate-200 font-bold text-slate-900 whitespace-nowrap">
-                        {isUnlaunched ? (
-                          <span className="px-2.5 py-1 rounded-lg text-[11px] font-extrabold bg-slate-100 text-slate-600 border border-slate-200 font-mono inline-flex items-center gap-1.5 shadow-2xs">
-                            <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                            UNLAUNCHED
-                          </span>
-                        ) : isCompleted ? (
-                          <span className="px-2.5 py-1 rounded-lg text-[11px] font-extrabold bg-emerald-100 text-emerald-900 border border-emerald-300 font-mono inline-flex items-center gap-1.5 shadow-2xs">
-                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                            {jcCatRow === 'M' ? `${jcStages[jcStages.length - 1] || '28. DISPATCH'} (DONE)` : '20. PACKING (DONE)'}
-                          </span>
-                        ) : (
-                          <div className="flex flex-col gap-0.5">
-                            <span className="px-2.5 py-1 rounded-lg text-[11px] font-black bg-blue-100 text-blue-900 border border-blue-300 font-mono inline-flex items-center gap-1.5 shadow-2xs">
-                              <span className="w-2 h-2 rounded-full bg-blue-600 animate-pulse shrink-0" />
-                              {jc.currentStageName || PF01_STAGES[0]}
-                            </span>
+                            {isExistingTagVisible ? (
+                              <span className="px-1.5 py-0.5 bg-amber-500 text-slate-950 font-black text-[9px] rounded uppercase tracking-wider shrink-0 border border-amber-600 shadow-2xs animate-pulse">
+                                ⚠️ ALREADY EXISTS
+                              </span>
+                            ) : isNewTagVisible ? (
+                              <span className="px-1.5 py-0.5 bg-emerald-600 text-white font-bold text-[9px] rounded uppercase tracking-wider shrink-0">
+                                NEW
+                              </span>
+                            ) : null}
                             {jc.subJobCards && jc.subJobCards.length > 1 && (
-                              <span className="text-[9px] text-slate-500 font-mono font-medium pl-1">
-                                {jc.subJobCards.length} Sub-Lots Active
+                              <span className="text-[10px] font-bold px-1.5 py-0.2 bg-blue-50 text-blue-700 rounded border border-blue-200/70 shrink-0">
+                                Lot {(jc.subJobCards.findIndex((s) => s.id === jc.id) >= 0 ? jc.subJobCards.findIndex((s) => s.id === jc.id) + 1 : idx + 1)}/{jc.subJobCards.length}
                               </span>
                             )}
                           </div>
-                        )}
-                      </td>
 
-                      {/* Progress Bar */}
-                      <td className="py-2.5 px-3 border-r border-slate-200">
-                        <div className="w-full bg-slate-200 rounded-full h-4 relative overflow-hidden border border-slate-300/80">
-                          <div
-                            className={`h-full text-[9px] font-extrabold text-white flex items-center justify-center transition-all px-1 whitespace-nowrap ${
-                              progressPct >= 100
-                                ? 'bg-emerald-600'
-                                : progressPct >= 50
-                                ? 'bg-amber-500'
-                                : 'bg-rose-500'
-                            }`}
-                            style={{ width: `${Math.max(20, progressPct)}%` }}
-                          >
-                            {progressPct}%
+                          {/* Header Right: Priority & Print/PDF */}
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              onClick={() => setShowQrModal(jc)}
+                              title="Print QR Sticker Tag"
+                              className="p-1 text-slate-500 hover:text-blue-600 hover:bg-slate-100 rounded-lg cursor-pointer transition-colors"
+                            >
+                              <Printer className="w-4 h-4" />
+                            </button>
+                            <button
+                              onClick={() => setPdfPreviewJob(jc)}
+                              title="View Job Card Route Sheet PDF"
+                              className="p-1 text-slate-500 hover:text-blue-600 hover:bg-slate-100 rounded-lg cursor-pointer transition-colors"
+                            >
+                              <FileText className="w-4 h-4" />
+                            </button>
+                            <span
+                              className={`px-2 py-0.5 rounded-full font-bold text-[10px] uppercase border ${jc.priority === 'MOST URGENT' || jc.priority === 'HIGH'
+                                ? 'bg-rose-50 text-rose-700 border-rose-200'
+                                : 'bg-slate-100 text-slate-600 border-slate-200/80'
+                                }`}
+                            >
+                              {jc.priority === 'MOST URGENT' ? 'Top Priority' : jc.priority || 'Normal'}
+                            </span>
                           </div>
                         </div>
-                      </td>
 
-                      {/* Stage Movement Action Button & Super Admin Delete Option */}
-                      <td className="py-2 px-2.5 text-center whitespace-nowrap">
-                        <div className="inline-flex items-center gap-1">
+                        {/* Part & Customer Information (Clean hierarchy, no boxed borders) */}
+                        <div className="pt-0.5 pb-1">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0 flex-1">
+                              <h4 className="font-bold text-xs text-slate-900 truncate" title={jc.customerPartNo}>
+                                {jc.customerPartNo || 'Standard Production Item'}
+                              </h4>
+                              <p className="text-[11px] text-slate-500 mt-0.5 truncate">
+                                Customer: <span className="font-semibold text-slate-800">{jc.customerCode || '—'}</span>
+                              </p>
+                            </div>
+                            {jc.rfePartCode ? (
+                              <span
+                                className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-black text-blue-950 bg-blue-100/90 border border-blue-300/90 px-2.5 py-1 rounded-lg shadow-2xs font-mono tracking-tight shrink-0"
+                                title={`R.F.E. Code: ${jc.rfePartCode}`}
+                              >
+                                <span className="text-[9.5px] font-bold text-blue-700 font-sans uppercase tracking-wider">RFE</span>
+                                <span>{jc.rfePartCode}</span>
+                              </span>
+                            ) : null}
+                          </div>
+                        </div>
+
+                        {/* Unified Production Metrics Strip (Sleek unified card instead of 4 separate boxes) */}
+                        <div className="bg-slate-50/90 rounded-xl p-2.5 border border-slate-200/70 grid grid-cols-4 gap-2 text-center">
+                          <div className="min-w-0">
+                            <span className="text-[9.5px] font-semibold text-slate-400 uppercase tracking-wider block">Qty</span>
+                            <span className="font-bold text-xs text-slate-900 block mt-0.5 truncate">
+                              {displayPendingQty} <span className="text-[9px] font-medium text-slate-500">PCBs</span>
+                            </span>
+                          </div>
+                          <div className="min-w-0 border-l border-slate-200/80 pl-1">
+                            <span className="text-[9.5px] font-semibold text-slate-400 uppercase tracking-wider block">Rejects</span>
+                            <span className={`font-bold text-xs block mt-0.5 truncate ${hasRejections ? 'text-rose-600' : 'text-slate-700'}`}>
+                              {jc.rejectedPcbQty || 0}
+                            </span>
+                          </div>
+                          <div className="min-w-0 border-l border-slate-200/80 pl-1">
+                            <span className="text-[9.5px] font-semibold text-slate-400 uppercase tracking-wider block">Area</span>
+                            <span className="font-bold text-xs text-slate-800 block mt-0.5 truncate">
+                              {displayArea} m²
+                            </span>
+                          </div>
+                          <div className="min-w-0 border-l border-slate-200/80 pl-1">
+                            <span className="text-[9.5px] font-semibold text-slate-400 uppercase tracking-wider block">Target</span>
+                            <span className={`font-bold text-[11px] block mt-0.5 truncate ${overdue ? 'text-rose-600' : 'text-slate-700'}`}>
+                              {formatDateDisplay(jc.targetDate)}
+                            </span>
+                          </div>
+                        </div>
+
+                        {/* Stage & Progress Bar (Seamless, Professional) */}
+                        <div className="space-y-1.5 pt-0.5">
+                          <div className="flex items-center justify-between text-xs">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span className="text-[11px] font-semibold text-slate-500 shrink-0">Stage:</span>
+                              <span className="font-bold text-xs text-slate-900 truncate">
+                                {isUnlaunched ? 'Unlaunched' : isCompleted ? (jcMobileCat === 'M' ? `${jcMobileStages[jcMobileStages.length - 1] || '28. DISPATCH'} (COMPLETED)` : '20. PACKING (COMPLETED)') : (jc.currentStageName || PF01_STAGES[0])}
+                              </span>
+                            </div>
+                            <span className="text-[11px] font-bold text-blue-600 shrink-0">
+                              {progressPct}%
+                            </span>
+                          </div>
+
+                          {/* Modern Smooth Progress Bar */}
+                          <div className="w-full bg-slate-100 rounded-full h-1.5 overflow-hidden">
+                            <div
+                              className={`h-full transition-all duration-300 rounded-full ${progressPct >= 100
+                                ? 'bg-emerald-500'
+                                : progressPct >= 50
+                                  ? 'bg-blue-600'
+                                  : 'bg-gradient-to-r from-blue-500 to-indigo-600'
+                                }`}
+                              style={{ width: `${Math.max(4, progressPct)}%` }}
+                            />
+                          </div>
+                        </div>
+
+                        {/* Action Buttons: Clean & Cohesive Button Palette */}
+                        <div className="flex items-center gap-2 pt-1 border-t border-slate-100">
                           {isUnlaunched ? (
                             <button
                               onClick={() => handleLaunchExistingJobCard(jc.id)}
-                              title="Launch Job Card into Stage 1 Production"
-                              className="h-6.5 px-2 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold rounded-md text-[10px] inline-flex items-center justify-center gap-1 cursor-pointer shadow-2xs active:scale-95 whitespace-nowrap"
+                              className="flex-1 py-2 px-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 cursor-pointer shadow-xs active:scale-95 transition-all"
                             >
-                              <Play className="w-2.5 h-2.5 fill-current" />
-                              <span>LAUNCH</span>
+                              <Play className="w-3.5 h-3.5 fill-current" />
+                              <span>Launch Job</span>
                             </button>
                           ) : isCompleted ? (
-                            <span className="h-6.5 px-2 bg-emerald-100 border border-emerald-300 text-emerald-900 font-extrabold rounded-md text-[10px] inline-flex items-center justify-center gap-1 whitespace-nowrap shadow-2xs font-mono">
-                              <CheckCircle2 className="w-3 h-3 text-emerald-600 shrink-0" />
-                              <span>DONE</span>
-                            </span>
+                            <div className="flex-1 py-2 px-3 bg-emerald-50 text-emerald-800 font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 border border-emerald-200">
+                              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                              <span>Production Complete</span>
+                            </div>
                           ) : (
                             <button
                               onClick={() => {
@@ -4910,10 +5144,9 @@ export default function JobCardsPage() {
                                 setPartialMoveQty(Math.max(1, Math.floor((jc.totalPcbQty || 160) / 2)));
                                 setMovementTab('FULL');
                               }}
-                              title="Open Stage Movement Options (Rejections, Remarks & Partial Splits)"
-                              className="h-6.5 px-2 bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-slate-950 font-black rounded-md border border-amber-600/90 text-[10px] inline-flex items-center justify-center gap-1 cursor-pointer shadow-2xs active:scale-95 whitespace-nowrap"
+                              className="flex-1 py-2 px-3 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 cursor-pointer shadow-xs active:scale-95 transition-all"
                             >
-                              <RefreshCw className="w-2.5 h-2.5 stroke-[3]" />
+                              <RefreshCw className="w-3.5 h-3.5 stroke-[2.5]" />
                               <span>Move Stage ➔</span>
                             </button>
                           )}
@@ -4921,18 +5154,18 @@ export default function JobCardsPage() {
                           <button
                             onClick={() => fetchJobCardHistory(jc)}
                             title="View Full Stage Movement & Traceability History"
-                            className="h-6.5 px-2 bg-purple-600 hover:bg-purple-700 text-white font-extrabold rounded-md text-[10px] inline-flex items-center justify-center gap-1 cursor-pointer shadow-2xs active:scale-95 whitespace-nowrap"
+                            className="py-2 px-3.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 cursor-pointer border border-slate-200/80 active:scale-95 transition-all"
                           >
-                            <History className="w-3 h-3 text-white" />
+                            <History className="w-3.5 h-3.5 text-slate-600" />
                             <span>History</span>
                           </button>
 
                           <button
                             onClick={() => handleOpenEditModal(jc)}
                             title="Edit Job Card Parameters"
-                            className="h-6.5 w-6.5 bg-blue-50 hover:bg-blue-100 text-blue-600 border border-blue-200 rounded-md inline-flex items-center justify-center cursor-pointer transition-all active:scale-95 shadow-2xs"
+                            className="p-2 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200/80 rounded-xl inline-flex items-center justify-center cursor-pointer transition-all active:scale-95"
                           >
-                            <Pencil className="w-3 h-3" />
+                            <Pencil className="w-3.5 h-3.5" />
                           </button>
 
                           {isSuperAdmin && (
@@ -4940,360 +5173,109 @@ export default function JobCardsPage() {
                               onClick={() => setDeleteConfirmCard(jc)}
                               disabled={Boolean(deletingCardId && (deletingCardId === jc.id || deletingCardId === jc.jobCardNo))}
                               title="Delete Job Card (Super Admin Only)"
-                              className="h-6.5 w-6.5 bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 rounded-md inline-flex items-center justify-center cursor-pointer transition-all active:scale-95 shadow-2xs disabled:opacity-50"
+                              className="p-2 bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200/80 rounded-xl inline-flex items-center justify-center cursor-pointer transition-all active:scale-95 disabled:opacity-50"
                             >
                               {deletingCardId && (deletingCardId === jc.id || deletingCardId === jc.jobCardNo) ? (
-                                <RefreshCw className="w-3 h-3 animate-spin" />
+                                <RefreshCw className="w-3.5 h-3.5 animate-spin" />
                               ) : (
-                                <Trash2 className="w-3 h-3" />
+                                <Trash2 className="w-3.5 h-3.5" />
                               )}
                             </button>
                           )}
                         </div>
-                      </td>
-                    </tr>
+                      </div>
+                    </div>
                   );
                 })
               )}
-            </tbody>
-          </table>
-        </div>
-
-        {/* Mobile Vertical Cards View (Optimized for Mobile Screens) */}
-        <div className="block md:hidden p-3 space-y-3 bg-slate-100/70 font-quicksand">
-          {filteredCards.length === 0 ? (
-            <div className="p-8 text-center text-slate-500 text-xs font-medium bg-white rounded-2xl border border-slate-200">
-              No job cards found for current selection.
             </div>
-          ) : (
-            paginatedCards.map((jc, idx) => {
-              const isUnlaunched = jc.status === 'UNLAUNCHED' || jc.status === 'CREATED' || (jc.status as string) === 'PENDING_LAUNCH';
-              const isCompleted = jc.status === 'COMPLETED';
-              const jcMobileCat = getCardCategory(jc);
-              const jcMobileStages = (jcMobileCat === 'S' || jcMobileCat === 'M') ? getFlowStagesForJob(jc) : PF01_STAGES;
-              const stageIndex = (jcMobileCat === 'S' || jcMobileCat === 'M')
-                ? resolveStageIndexInFlow(jcMobileStages, jc.currentStageName, jc.currentStageIndex ?? 0)
-                : (jc.currentStageIndex !== undefined && jc.currentStageIndex >= 0 ? jc.currentStageIndex : normalizeStageIndex(jc.currentStageName));
-              const progressPct = isUnlaunched ? 0 : isCompleted ? 100 : Math.round(((stageIndex + 1) / Math.max(1, jcMobileStages.length)) * 100);
-              const isNewTagVisible = isUnlaunched;
-              const isExistingTagVisible = Boolean(
-                jc.isAlreadyExisting ||
-                (highlightedCardNo && (jc.jobCardNo === highlightedCardNo || jc.subJobCardNo === highlightedCardNo))
-              );
-              const overdue = isCardOverdue(jc);
-              const displayArea = jc.custPnlAreaSqm ? jc.custPnlAreaSqm.toFixed(2) : (jc.prodPnlAreaSqm ? jc.prodPnlAreaSqm.toFixed(2) : '0.00');
-              const displayPendingQty = jc.totalPcbQty || (jc.custPnlQty && jc.custPnlQty > 50 ? jc.custPnlQty : (jc.prodPnlQty ? Math.round(jc.prodPnlQty * 4) : 160));
-              const hasRejections = Number(jc.rejectedPcbQty || 0) > 0;
 
-              return (
-                <div 
-                  key={`mobile-${jc.id}`}
-                  className={`bg-white rounded-2xl border shadow-xs overflow-hidden transition-all font-quicksand ${
-                    isExistingTagVisible ? 'border-amber-400 ring-2 ring-amber-400/30' : 'border-slate-200/90'
-                  }`}
+            {/* Footer Bar: Export to Excel & Pagination Controls */}
+            <div className="bg-slate-100/90 border-t border-slate-300 p-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs font-sans text-slate-700">
+              <div>
+                <button
+                  onClick={() => handleExportExcel(activeCategory)}
+                  className="px-3.5 py-1.5 bg-white hover:bg-slate-50 border border-slate-300 rounded-lg text-xs font-bold text-slate-700 flex items-center gap-1.5 cursor-pointer shadow-2xs transition-all active:scale-95"
                 >
-                  {/* Top Status Accent Bar */}
-                  <div className={`h-1 w-full ${
-                    isExistingTagVisible
-                      ? 'bg-amber-500'
-                      : overdue 
-                      ? 'bg-rose-500' 
-                      : isCompleted 
-                      ? 'bg-emerald-500' 
-                      : isUnlaunched 
-                      ? 'bg-amber-400' 
-                      : 'bg-blue-600'
-                  }`} />
+                  <Download className="w-4 h-4 text-emerald-600" /> Export to Excel
+                </button>
+              </div>
 
-                  <div className="p-3.5 space-y-3">
-                    {/* Header: Card Number + Quick Actions & Priority */}
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <span className="font-mono font-black text-[15px] sm:text-base text-amber-950 bg-amber-100/90 border border-amber-300/90 px-2 py-0.5 rounded-lg shadow-2xs tracking-tight truncate">
-                          {jc.subJobCardNo || jc.jobCardNo}
-                        </span>
-                        {isExistingTagVisible ? (
-                          <span className="px-1.5 py-0.5 bg-amber-500 text-slate-950 font-black text-[9px] rounded uppercase tracking-wider shrink-0 border border-amber-600 shadow-2xs animate-pulse">
-                            ⚠️ ALREADY EXISTS
-                          </span>
-                        ) : isNewTagVisible ? (
-                          <span className="px-1.5 py-0.5 bg-emerald-600 text-white font-bold text-[9px] rounded uppercase tracking-wider shrink-0">
-                            NEW
-                          </span>
-                        ) : null}
-                        {jc.subJobCards && jc.subJobCards.length > 1 && (
-                          <span className="text-[10px] font-bold px-1.5 py-0.2 bg-blue-50 text-blue-700 rounded border border-blue-200/70 shrink-0">
-                            Lot {(jc.subJobCards.findIndex((s) => s.id === jc.id) >= 0 ? jc.subJobCards.findIndex((s) => s.id === jc.id) + 1 : idx + 1)}/{jc.subJobCards.length}
-                          </span>
-                        )}
-                      </div>
-
-                      {/* Header Right: Priority & Print/PDF */}
-                      <div className="flex items-center gap-1 shrink-0">
-                        <button
-                          onClick={() => setShowQrModal(jc)}
-                          title="Print QR Sticker Tag"
-                          className="p-1 text-slate-500 hover:text-blue-600 hover:bg-slate-100 rounded-lg cursor-pointer transition-colors"
-                        >
-                          <Printer className="w-4 h-4" />
-                        </button>
-                        <button
-                          onClick={() => setPdfPreviewJob(jc)}
-                          title="View Job Card Route Sheet PDF"
-                          className="p-1 text-slate-500 hover:text-blue-600 hover:bg-slate-100 rounded-lg cursor-pointer transition-colors"
-                        >
-                          <FileText className="w-4 h-4" />
-                        </button>
-                        <span
-                          className={`px-2 py-0.5 rounded-full font-bold text-[10px] uppercase border ${
-                            jc.priority === 'MOST URGENT' || jc.priority === 'HIGH'
-                              ? 'bg-rose-50 text-rose-700 border-rose-200'
-                              : 'bg-slate-100 text-slate-600 border-slate-200/80'
-                          }`}
-                        >
-                          {jc.priority === 'MOST URGENT' ? 'Top Priority' : jc.priority || 'Normal'}
-                        </span>
-                      </div>
-                    </div>
-
-                    {/* Part & Customer Information (Clean hierarchy, no boxed borders) */}
-                    <div className="pt-0.5 pb-1">
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0 flex-1">
-                          <h4 className="font-bold text-xs text-slate-900 truncate" title={jc.customerPartNo}>
-                            {jc.customerPartNo || 'Standard Production Item'}
-                          </h4>
-                          <p className="text-[11px] text-slate-500 mt-0.5 truncate">
-                            Customer: <span className="font-semibold text-slate-800">{jc.customerCode || '—'}</span>
-                          </p>
-                        </div>
-                        {jc.rfePartCode ? (
-                          <span 
-                            className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-black text-blue-950 bg-blue-100/90 border border-blue-300/90 px-2.5 py-1 rounded-lg shadow-2xs font-mono tracking-tight shrink-0"
-                            title={`R.F.E. Code: ${jc.rfePartCode}`}
-                          >
-                            <span className="text-[9.5px] font-bold text-blue-700 font-sans uppercase tracking-wider">RFE</span>
-                            <span>{jc.rfePartCode}</span>
-                          </span>
-                        ) : null}
-                      </div>
-                    </div>
-
-                    {/* Unified Production Metrics Strip (Sleek unified card instead of 4 separate boxes) */}
-                    <div className="bg-slate-50/90 rounded-xl p-2.5 border border-slate-200/70 grid grid-cols-4 gap-2 text-center">
-                      <div className="min-w-0">
-                        <span className="text-[9.5px] font-semibold text-slate-400 uppercase tracking-wider block">Qty</span>
-                        <span className="font-bold text-xs text-slate-900 block mt-0.5 truncate">
-                          {displayPendingQty} <span className="text-[9px] font-medium text-slate-500">PCBs</span>
-                        </span>
-                      </div>
-                      <div className="min-w-0 border-l border-slate-200/80 pl-1">
-                        <span className="text-[9.5px] font-semibold text-slate-400 uppercase tracking-wider block">Rejects</span>
-                        <span className={`font-bold text-xs block mt-0.5 truncate ${hasRejections ? 'text-rose-600' : 'text-slate-700'}`}>
-                          {jc.rejectedPcbQty || 0}
-                        </span>
-                      </div>
-                      <div className="min-w-0 border-l border-slate-200/80 pl-1">
-                        <span className="text-[9.5px] font-semibold text-slate-400 uppercase tracking-wider block">Area</span>
-                        <span className="font-bold text-xs text-slate-800 block mt-0.5 truncate">
-                          {displayArea} m²
-                        </span>
-                      </div>
-                      <div className="min-w-0 border-l border-slate-200/80 pl-1">
-                        <span className="text-[9.5px] font-semibold text-slate-400 uppercase tracking-wider block">Target</span>
-                        <span className={`font-bold text-[11px] block mt-0.5 truncate ${overdue ? 'text-rose-600' : 'text-slate-700'}`}>
-                          {formatDateDisplay(jc.targetDate)}
-                        </span>
-                      </div>
-                    </div>
-
-                    {/* Stage & Progress Bar (Seamless, Professional) */}
-                    <div className="space-y-1.5 pt-0.5">
-                      <div className="flex items-center justify-between text-xs">
-                        <div className="flex items-center gap-1.5 min-w-0">
-                          <span className="text-[11px] font-semibold text-slate-500 shrink-0">Stage:</span>
-                          <span className="font-bold text-xs text-slate-900 truncate">
-                            {isUnlaunched ? 'Unlaunched' : isCompleted ? (jcMobileCat === 'M' ? `${jcMobileStages[jcMobileStages.length - 1] || '28. DISPATCH'} (COMPLETED)` : '20. PACKING (COMPLETED)') : (jc.currentStageName || PF01_STAGES[0])}
-                          </span>
-                        </div>
-                        <span className="text-[11px] font-bold text-blue-600 shrink-0">
-                          {progressPct}%
-                        </span>
-                      </div>
-                      
-                      {/* Modern Smooth Progress Bar */}
-                      <div className="w-full bg-slate-100 rounded-full h-1.5 overflow-hidden">
-                        <div
-                          className={`h-full transition-all duration-300 rounded-full ${
-                            progressPct >= 100
-                              ? 'bg-emerald-500'
-                              : progressPct >= 50
-                              ? 'bg-blue-600'
-                              : 'bg-gradient-to-r from-blue-500 to-indigo-600'
-                          }`}
-                          style={{ width: `${Math.max(4, progressPct)}%` }}
-                        />
-                      </div>
-                    </div>
-
-                    {/* Action Buttons: Clean & Cohesive Button Palette */}
-                    <div className="flex items-center gap-2 pt-1 border-t border-slate-100">
-                      {isUnlaunched ? (
-                        <button
-                          onClick={() => handleLaunchExistingJobCard(jc.id)}
-                          className="flex-1 py-2 px-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 cursor-pointer shadow-xs active:scale-95 transition-all"
-                        >
-                          <Play className="w-3.5 h-3.5 fill-current" />
-                          <span>Launch Job</span>
-                        </button>
-                      ) : isCompleted ? (
-                        <div className="flex-1 py-2 px-3 bg-emerald-50 text-emerald-800 font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 border border-emerald-200">
-                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                          <span>Production Complete</span>
-                        </div>
-                      ) : (
-                        <button
-                          onClick={() => {
-                            setSelectedMovementJob(jc);
-                            setHasRejectionInMovement(false);
-                            setFullMoveRejectQty(0);
-                            setFullMoveRemarks('');
-                            setFullMoveRemarkType('Clear Movement');
-                            setPartialMoveQty(Math.max(1, Math.floor((jc.totalPcbQty || 160) / 2)));
-                            setMovementTab('FULL');
-                          }}
-                          className="flex-1 py-2 px-3 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 cursor-pointer shadow-xs active:scale-95 transition-all"
-                        >
-                          <RefreshCw className="w-3.5 h-3.5 stroke-[2.5]" />
-                          <span>Move Stage ➔</span>
-                        </button>
-                      )}
-
-                      <button
-                        onClick={() => fetchJobCardHistory(jc)}
-                        title="View Full Stage Movement & Traceability History"
-                        className="py-2 px-3.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 cursor-pointer border border-slate-200/80 active:scale-95 transition-all"
-                      >
-                        <History className="w-3.5 h-3.5 text-slate-600" />
-                        <span>History</span>
-                      </button>
-
-                      <button
-                        onClick={() => handleOpenEditModal(jc)}
-                        title="Edit Job Card Parameters"
-                        className="p-2 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200/80 rounded-xl inline-flex items-center justify-center cursor-pointer transition-all active:scale-95"
-                      >
-                        <Pencil className="w-3.5 h-3.5" />
-                      </button>
-
-                      {isSuperAdmin && (
-                        <button
-                          onClick={() => setDeleteConfirmCard(jc)}
-                          disabled={Boolean(deletingCardId && (deletingCardId === jc.id || deletingCardId === jc.jobCardNo))}
-                          title="Delete Job Card (Super Admin Only)"
-                          className="p-2 bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200/80 rounded-xl inline-flex items-center justify-center cursor-pointer transition-all active:scale-95 disabled:opacity-50"
-                        >
-                          {deletingCardId && (deletingCardId === jc.id || deletingCardId === jc.jobCardNo) ? (
-                            <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                          ) : (
-                            <Trash2 className="w-3.5 h-3.5" />
-                          )}
-                        </button>
-                      )}
-                    </div>
-                  </div>
+              <div className="flex items-center gap-3 font-mono text-[11px] flex-wrap">
+                <div className="flex items-center gap-1.5">
+                  <span>Page</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={totalPages}
+                    value={validCurrentPage}
+                    onChange={(e) => {
+                      const val = parseInt(e.target.value, 10);
+                      if (!isNaN(val)) {
+                        setCurrentPage(Math.min(Math.max(1, val), totalPages));
+                      }
+                    }}
+                    className="w-12 text-center bg-white border border-slate-300 rounded py-0.5 font-bold text-slate-900 focus:outline-none focus:border-blue-500 shadow-2xs"
+                  />
+                  <span>of {totalPages}</span>
                 </div>
-              );
-            })
-          )}
-        </div>
-
-        {/* Footer Bar: Export to Excel & Pagination Controls */}
-        <div className="bg-slate-100/90 border-t border-slate-300 p-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs font-sans text-slate-700">
-          <div>
-            <button
-              onClick={() => handleExportExcel(activeCategory)}
-              className="px-3.5 py-1.5 bg-white hover:bg-slate-50 border border-slate-300 rounded-lg text-xs font-bold text-slate-700 flex items-center gap-1.5 cursor-pointer shadow-2xs transition-all active:scale-95"
-            >
-              <Download className="w-4 h-4 text-emerald-600" /> Export to Excel
-            </button>
-          </div>
-
-          <div className="flex items-center gap-3 font-mono text-[11px] flex-wrap">
-            <div className="flex items-center gap-1.5">
-              <span>Page</span>
-              <input
-                type="number"
-                min={1}
-                max={totalPages}
-                value={validCurrentPage}
-                onChange={(e) => {
-                  const val = parseInt(e.target.value, 10);
-                  if (!isNaN(val)) {
-                    setCurrentPage(Math.min(Math.max(1, val), totalPages));
-                  }
-                }}
-                className="w-12 text-center bg-white border border-slate-300 rounded py-0.5 font-bold text-slate-900 focus:outline-none focus:border-blue-500 shadow-2xs"
-              />
-              <span>of {totalPages}</span>
-            </div>
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={() => setCurrentPage(1)}
-                disabled={validCurrentPage <= 1}
-                title="First Page"
-                className="px-2 py-0.5 bg-white border border-slate-300 rounded font-bold hover:bg-slate-50 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed transition-all"
-              >
-                |&lt;&lt;
-              </button>
-              <button
-                type="button"
-                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                disabled={validCurrentPage <= 1}
-                title="Previous Page"
-                className="px-2 py-0.5 bg-white border border-slate-300 rounded font-bold hover:bg-slate-50 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed transition-all"
-              >
-                &lt;
-              </button>
-              <button
-                type="button"
-                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                disabled={validCurrentPage >= totalPages}
-                title="Next Page"
-                className="px-2 py-0.5 bg-white border border-slate-300 rounded font-bold hover:bg-slate-50 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed transition-all"
-              >
-                &gt;
-              </button>
-              <button
-                type="button"
-                onClick={() => setCurrentPage(totalPages)}
-                disabled={validCurrentPage >= totalPages}
-                title="Last Page"
-                className="px-2 py-0.5 bg-white border border-slate-300 rounded font-bold hover:bg-slate-50 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed transition-all"
-              >
-                &gt;&gt;|
-              </button>
-            </div>
-            <select
-              value={pageSize}
-              onChange={(e) => {
-                setPageSize(Number(e.target.value));
-                setCurrentPage(1);
-              }}
-              className="bg-white border border-slate-300 rounded px-1.5 py-0.5 font-bold cursor-pointer shadow-2xs"
-            >
-              <option value={10}>10</option>
-              <option value={25}>25</option>
-              <option value={50}>50</option>
-              <option value={100}>100</option>
-            </select>
-            <div className="text-slate-600 font-sans">
-              View <span className="font-bold text-slate-900">{filteredCards.length === 0 ? 0 : startIndex + 1}</span> - <span className="font-bold text-slate-900">{endIndex}</span> of <span className="font-bold text-slate-900">{filteredCards.length}</span>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setCurrentPage(1)}
+                    disabled={validCurrentPage <= 1}
+                    title="First Page"
+                    className="px-2 py-0.5 bg-white border border-slate-300 rounded font-bold hover:bg-slate-50 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed transition-all"
+                  >
+                    |&lt;&lt;
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                    disabled={validCurrentPage <= 1}
+                    title="Previous Page"
+                    className="px-2 py-0.5 bg-white border border-slate-300 rounded font-bold hover:bg-slate-50 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed transition-all"
+                  >
+                    &lt;
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                    disabled={validCurrentPage >= totalPages}
+                    title="Next Page"
+                    className="px-2 py-0.5 bg-white border border-slate-300 rounded font-bold hover:bg-slate-50 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed transition-all"
+                  >
+                    &gt;
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCurrentPage(totalPages)}
+                    disabled={validCurrentPage >= totalPages}
+                    title="Last Page"
+                    className="px-2 py-0.5 bg-white border border-slate-300 rounded font-bold hover:bg-slate-50 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed transition-all"
+                  >
+                    &gt;&gt;|
+                  </button>
+                </div>
+                <select
+                  value={pageSize}
+                  onChange={(e) => {
+                    setPageSize(Number(e.target.value));
+                    setCurrentPage(1);
+                  }}
+                  className="bg-white border border-slate-300 rounded px-1.5 py-0.5 font-bold cursor-pointer shadow-2xs"
+                >
+                  <option value={10}>10</option>
+                  <option value={25}>25</option>
+                  <option value={50}>50</option>
+                  <option value={100}>100</option>
+                </select>
+                <div className="text-slate-600 font-sans">
+                  View <span className="font-bold text-slate-900">{filteredCards.length === 0 ? 0 : startIndex + 1}</span> - <span className="font-bold text-slate-900">{endIndex}</span> of <span className="font-bold text-slate-900">{filteredCards.length}</span>
+                </div>
+              </div>
             </div>
           </div>
-        </div>
-      </div>
         </>
       )}
 
@@ -5320,11 +5302,10 @@ export default function JobCardsPage() {
                     key={cat}
                     type="button"
                     onClick={() => setActiveCategory(cat)}
-                    className={`px-3.5 py-2 rounded-xl text-xs font-extrabold flex items-center justify-between gap-2 border transition-all cursor-pointer ${
-                      isSelected
-                        ? meta.activeTabClass
-                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-                    }`}
+                    className={`px-3.5 py-2 rounded-xl text-xs font-extrabold flex items-center justify-between gap-2 border transition-all cursor-pointer ${isSelected
+                      ? meta.activeTabClass
+                      : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                      }`}
                   >
                     <span>{idx + 1}. {meta.dispatchTitle}</span>
                     <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono ${isSelected ? 'bg-white/20 text-white' : 'bg-slate-200 text-slate-700'}`}>
@@ -5429,41 +5410,37 @@ export default function JobCardsPage() {
             <div className="flex items-center gap-1.5 overflow-x-auto pb-1 md:pb-0">
               <button
                 onClick={() => setDispatchFilterStatus('ALL')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
-                  dispatchFilterStatus === 'ALL'
-                    ? 'bg-slate-900 text-white shadow-2xs'
-                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                }`}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${dispatchFilterStatus === 'ALL'
+                  ? 'bg-slate-900 text-white shadow-2xs'
+                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  }`}
               >
                 All Completed ({totalCompletedCount})
               </button>
               <button
                 onClick={() => setDispatchFilterStatus('READY_FOR_DISPATCH')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
-                  dispatchFilterStatus === 'READY_FOR_DISPATCH'
-                    ? 'bg-amber-600 text-white shadow-2xs'
-                    : 'bg-amber-50 text-amber-800 hover:bg-amber-100 border border-amber-200'
-                }`}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${dispatchFilterStatus === 'READY_FOR_DISPATCH'
+                  ? 'bg-amber-600 text-white shadow-2xs'
+                  : 'bg-amber-50 text-amber-800 hover:bg-amber-100 border border-amber-200'
+                  }`}
               >
                 Ready to Dispatch ({readyToDispatchCount})
               </button>
               <button
                 onClick={() => setDispatchFilterStatus('DISPATCHED')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
-                  dispatchFilterStatus === 'DISPATCHED'
-                    ? 'bg-blue-600 text-white shadow-2xs'
-                    : 'bg-blue-50 text-blue-800 hover:bg-blue-100 border border-blue-200'
-                }`}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${dispatchFilterStatus === 'DISPATCHED'
+                  ? 'bg-blue-600 text-white shadow-2xs'
+                  : 'bg-blue-50 text-blue-800 hover:bg-blue-100 border border-blue-200'
+                  }`}
               >
                 In Transit ({inTransitCount})
               </button>
               <button
                 onClick={() => setDispatchFilterStatus('DELIVERED')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
-                  dispatchFilterStatus === 'DELIVERED'
-                    ? 'bg-emerald-600 text-white shadow-2xs'
-                    : 'bg-emerald-50 text-emerald-800 hover:bg-emerald-100 border border-emerald-200'
-                }`}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${dispatchFilterStatus === 'DELIVERED'
+                  ? 'bg-emerald-600 text-white shadow-2xs'
+                  : 'bg-emerald-50 text-emerald-800 hover:bg-emerald-100 border border-emerald-200'
+                  }`}
               >
                 Delivered ({deliveredCount})
               </button>
@@ -5519,11 +5496,10 @@ export default function JobCardsPage() {
                       const goodQty = Math.max(0, targetQty - rejQty);
 
                       return (
-                        <tr 
-                          key={jc.id || jc.jobCardNo} 
-                          className={`hover:bg-amber-50/50 transition-colors ${
-                            idx % 2 === 0 ? 'bg-white' : 'bg-slate-50/60'
-                          }`}
+                        <tr
+                          key={jc.id || jc.jobCardNo}
+                          className={`hover:bg-amber-50/50 transition-colors ${idx % 2 === 0 ? 'bg-white' : 'bg-slate-50/60'
+                            }`}
                         >
                           {/* 1. WIP No. with Printer Button */}
                           <td className="py-2.5 px-3 border-r border-slate-200 font-mono font-bold text-slate-900 whitespace-nowrap">
@@ -5584,11 +5560,10 @@ export default function JobCardsPage() {
                           {/* 7. Priority */}
                           <td className="py-2.5 px-3 border-r border-slate-200 whitespace-nowrap">
                             <span
-                              className={`font-bold text-[11px] ${
-                                jc.priority === 'MOST URGENT' || jc.priority === 'HIGH'
-                                  ? 'text-rose-600'
-                                  : 'text-slate-700'
-                              }`}
+                              className={`font-bold text-[11px] ${jc.priority === 'MOST URGENT' || jc.priority === 'HIGH'
+                                ? 'text-rose-600'
+                                : 'text-slate-700'
+                                }`}
                             >
                               {jc.priority === 'MOST URGENT' ? 'Top' : jc.priority || 'NORMAL'}
                             </span>
@@ -5731,25 +5706,25 @@ export default function JobCardsPage() {
                                 <History className="w-3 h-3" />
                                 <span>Audit</span>
                               </button>
-                              </div>
-                            </td>
-                          </tr>
-                        );
-                      })
-                    )}
-                  </tbody>
-                </table>
-              </div>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
             </div>
           </div>
-        )}
+        </div>
+      )}
 
       {/* MODAL 1: ADD NEW JOB CARD (Clean Professional Enterprise Design) */}
       {showGenerateModal && (
         <Portal>
           <div className="fixed inset-0 bg-slate-950/70 backdrop-blur-sm z-[9999] flex items-center justify-center p-2 sm:p-6 overflow-y-auto font-quicksand">
             <div className="bg-white border border-slate-300 rounded-lg w-full max-w-6xl xl:max-w-7xl shadow-2xl animate-in fade-in zoom-in-95 duration-200 text-slate-900 flex flex-col max-h-[96vh] sm:max-h-[92vh] overflow-hidden my-auto font-quicksand">
-              
+
               {/* Header */}
               <div className="px-3.5 py-3 sm:px-7 sm:py-5 border-b border-slate-800 bg-slate-900 text-white shrink-0">
                 {/* A. Mobile Header (< sm) */}
@@ -5780,10 +5755,10 @@ export default function JobCardsPage() {
                       >
                         <Calculator className="w-4 h-4 text-amber-400" />
                       </button>
-                      <button 
+                      <button
                         type="button"
                         disabled={isSubmittingLaunch}
-                        onClick={() => setShowGenerateModal(false)} 
+                        onClick={() => setShowGenerateModal(false)}
                         className="w-8 h-8 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 flex items-center justify-center transition-colors cursor-pointer text-lg font-bold disabled:opacity-40 active:scale-90 shrink-0"
                         title="Close modal"
                       >
@@ -5828,7 +5803,7 @@ export default function JobCardsPage() {
                       </p>
                     </div>
                   </div>
-                  
+
                   <div className="flex items-center gap-2.5 shrink-0">
                     <button
                       type="button"
@@ -5844,10 +5819,10 @@ export default function JobCardsPage() {
                       <span className="hidden sm:inline font-quicksand">Calculator</span>
                     </button>
 
-                    <button 
+                    <button
                       type="button"
                       disabled={isSubmittingLaunch}
-                      onClick={() => setShowGenerateModal(false)} 
+                      onClick={() => setShowGenerateModal(false)}
                       className="w-10 h-10 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 flex items-center justify-center transition-colors cursor-pointer text-xl font-bold disabled:opacity-40 shrink-0"
                       title="Close modal"
                     >
@@ -5859,7 +5834,7 @@ export default function JobCardsPage() {
 
               {/* Form Body */}
               <form onSubmit={handleLaunchJobCard} className="flex-1 overflow-y-auto p-4 sm:p-8 space-y-6 sm:space-y-8 text-sm custom-scrollbar bg-white font-quicksand">
-                
+
                 {/* 1. Order Identification & Schedule */}
                 <div className="space-y-4 sm:space-y-5">
                   <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-3 border-b border-slate-200 pb-2.5">
@@ -5880,37 +5855,37 @@ export default function JobCardsPage() {
                       });
                       if (catProducts.length === 0) return null;
                       return (
-                      <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-2 w-full sm:w-auto">
-                        <span className="text-xs text-slate-600 font-semibold whitespace-nowrap">Load from Product Master:</span>
-                        <select
-                          onChange={(e) => {
-                            const prod = catProducts.find((p) => p.id === e.target.value || p.code === e.target.value);
-                            if (prod) {
-                              setLaunchForm((prev) => ({
-                                ...prev,
-                                customerPartNo: prod.code || prod.name || prev.customerPartNo,
-                                rfePartCode: prod.specCardNo || prod.code || prev.rfePartCode,
-                                customerCode: prod.customer?.code || prev.customerCode,
-                                layers: prod.layers || prev.layers,
-                                thicknessMm: Number(prod.thicknessMm) || prev.thicknessMm,
-                                copperWeight: prod.copperWeight || prod.copper || prev.copperWeight,
-                                surfaceFinish: prod.surfaceFinish || prev.surfaceFinish,
-                                solderMask: prod.solderMask || prev.solderMask,
-                                materialType: prod.materialType || prev.materialType,
-                              }));
-                            }
-                          }}
-                          className="w-full sm:w-auto text-xs sm:text-sm bg-slate-50 hover:bg-slate-100 border border-slate-300 text-slate-800 rounded-md px-3 py-1.5 font-semibold focus:outline-none focus:border-slate-900 cursor-pointer transition-colors max-w-full sm:max-w-xs"
-                          defaultValue=""
-                        >
-                          <option value="" disabled>Load from Product Master...</option>
-                          {catProducts.map((p) => (
-                            <option key={p.id} value={p.id}>
-                              {p.code} ({p.name}) — {p.layers || 2}L
-                            </option>
-                          ))}
-                        </select>
-                      </div>
+                        <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-2 w-full sm:w-auto">
+                          <span className="text-xs text-slate-600 font-semibold whitespace-nowrap">Load from Product Master:</span>
+                          <select
+                            onChange={(e) => {
+                              const prod = catProducts.find((p) => p.id === e.target.value || p.code === e.target.value);
+                              if (prod) {
+                                setLaunchForm((prev) => ({
+                                  ...prev,
+                                  customerPartNo: prod.code || prod.name || prev.customerPartNo,
+                                  rfePartCode: prod.specCardNo || prod.code || prev.rfePartCode,
+                                  customerCode: prod.customer?.code || prev.customerCode,
+                                  layers: prod.layers || prev.layers,
+                                  thicknessMm: Number(prod.thicknessMm) || prev.thicknessMm,
+                                  copperWeight: prod.copperWeight || prod.copper || prev.copperWeight,
+                                  surfaceFinish: prod.surfaceFinish || prev.surfaceFinish,
+                                  solderMask: prod.solderMask || prev.solderMask,
+                                  materialType: prod.materialType || prev.materialType,
+                                }));
+                              }
+                            }}
+                            className="w-full sm:w-auto text-xs sm:text-sm bg-slate-50 hover:bg-slate-100 border border-slate-300 text-slate-800 rounded-md px-3 py-1.5 font-semibold focus:outline-none focus:border-slate-900 cursor-pointer transition-colors max-w-full sm:max-w-xs"
+                            defaultValue=""
+                          >
+                            <option value="" disabled>Load from Product Master...</option>
+                            {catProducts.map((p) => (
+                              <option key={p.id} value={p.id}>
+                                {p.code} ({p.name}) — {p.layers || 2}L
+                              </option>
+                            ))}
+                          </select>
+                        </div>
                       );
                     })()}
                   </div>
@@ -5925,11 +5900,10 @@ export default function JobCardsPage() {
                         required
                         value={launchForm.jobCardNo}
                         onChange={(e) => setLaunchForm({ ...launchForm, jobCardNo: e.target.value })}
-                        className={`w-full h-11 bg-white border rounded-md px-4 py-2.5 text-sm font-mono font-bold text-slate-900 focus:outline-none focus:ring-1 ${
-                          !editingCardId && launchForm.jobCardNo && jobCards.some((j) => (j.jobCardNo || '').trim().toLowerCase() === launchForm.jobCardNo.trim().toLowerCase())
-                            ? 'border-amber-500 focus:border-amber-600 focus:ring-amber-500 bg-amber-50/20'
-                            : 'border-slate-300 focus:border-slate-900 focus:ring-slate-900'
-                        }`}
+                        className={`w-full h-11 bg-white border rounded-md px-4 py-2.5 text-sm font-mono font-bold text-slate-900 focus:outline-none focus:ring-1 ${!editingCardId && launchForm.jobCardNo && jobCards.some((j) => (j.jobCardNo || '').trim().toLowerCase() === launchForm.jobCardNo.trim().toLowerCase())
+                          ? 'border-amber-500 focus:border-amber-600 focus:ring-amber-500 bg-amber-50/20'
+                          : 'border-slate-300 focus:border-slate-900 focus:ring-slate-900'
+                          }`}
                         placeholder="26-27-1731"
                       />
                       {!editingCardId && launchForm.jobCardNo && jobCards.some((j) => (j.jobCardNo || '').trim().toLowerCase() === launchForm.jobCardNo.trim().toLowerCase()) && (
@@ -5999,8 +5973,10 @@ export default function JobCardsPage() {
                         Job Card Category <span className="text-rose-500">*</span>
                       </label>
                       <select
-                        value={launchForm.category}
+                        value={lockedCategory || launchForm.category}
+                        disabled={Boolean(lockedCategory)}
                         onChange={(e) => {
+                          if (lockedCategory) return;
                           const nextCat = e.target.value as JobCategory;
                           const catFlows = availableFlows.filter(
                             (f) => (f.category || detectCategoryFromFlowName(f.name) || 'D') === nextCat,
@@ -6012,11 +5988,14 @@ export default function JobCardsPage() {
                             jobFlowSelection: defaultFlowName,
                           });
                         }}
-                        className="w-full h-11 bg-white border border-slate-300 rounded-md px-4 py-2.5 text-sm font-bold text-slate-900 focus:outline-none focus:border-slate-900 cursor-pointer"
+                        className={`w-full h-11 border border-slate-300 rounded-md px-4 py-2.5 text-sm font-bold text-slate-900 focus:outline-none focus:border-slate-900 ${lockedCategory ? 'bg-slate-100 cursor-not-allowed opacity-90' : 'bg-white cursor-pointer'
+                          }`}
                       >
-                        <option value="D">D Number (Part starts with D)</option>
-                        <option value="S">S Number (Part starts with S)</option>
-                        <option value="M">M Number (Part starts with M)</option>
+                        {(lockedCategory ? [lockedCategory] : (['D', 'S', 'M'] as JobCategory[])).map((cat) => (
+                          <option key={cat} value={cat}>
+                            {cat} Number (Part starts with {cat})
+                          </option>
+                        ))}
                       </select>
                     </div>
 
@@ -6029,11 +6008,10 @@ export default function JobCardsPage() {
                         required
                         value={launchForm.rfePartCode}
                         onChange={(e) => setLaunchForm({ ...launchForm, rfePartCode: e.target.value })}
-                        className={`w-full h-11 bg-white border rounded-md px-4 py-2.5 text-sm font-mono font-bold text-slate-900 focus:outline-none focus:ring-1 ${
-                          launchForm.rfePartCode.trim() && detectCategoryFromPartCode(launchForm.rfePartCode) !== launchForm.category
-                            ? 'border-rose-500 focus:border-rose-600 focus:ring-rose-500 bg-rose-50/30'
-                            : 'border-slate-300 focus:border-slate-900 focus:ring-slate-900'
-                        }`}
+                        className={`w-full h-11 bg-white border rounded-md px-4 py-2.5 text-sm font-mono font-bold text-slate-900 focus:outline-none focus:ring-1 ${launchForm.rfePartCode.trim() && detectCategoryFromPartCode(launchForm.rfePartCode) !== launchForm.category
+                          ? 'border-rose-500 focus:border-rose-600 focus:ring-rose-500 bg-rose-50/30'
+                          : 'border-slate-300 focus:border-slate-900 focus:ring-slate-900'
+                          }`}
                         placeholder={`Must start with ${launchForm.category} (e.g. ${launchForm.category}3625)`}
                       />
                       {launchForm.rfePartCode.trim() && detectCategoryFromPartCode(launchForm.rfePartCode) !== launchForm.category && (
@@ -6086,7 +6064,7 @@ export default function JobCardsPage() {
                   {launchForm.photoUrl ? (
                     <div className="border border-slate-200 rounded-md p-3 sm:p-4 bg-slate-50 flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
                       <div className="flex items-center gap-3.5 min-w-0">
-                        <div 
+                        <div
                           onClick={() => setPhotoLightbox(launchForm.photoUrl)}
                           className="relative group cursor-pointer w-14 h-14 rounded border border-slate-300 shrink-0 bg-white overflow-hidden shadow-2xs"
                           title="Inspect image"
@@ -6135,7 +6113,7 @@ export default function JobCardsPage() {
                       </div>
                     </div>
                   ) : (
-                    <div 
+                    <div
                       className="border border-dashed border-slate-300 hover:border-slate-500 rounded-md p-4 sm:p-5 bg-slate-50 transition-colors space-y-3 sm:space-y-3.5"
                       onDragOver={(e) => {
                         e.preventDefault();
@@ -6415,13 +6393,15 @@ export default function JobCardsPage() {
                         className="w-full h-11 bg-white border border-slate-300 rounded-md px-4 py-2.5 text-sm text-slate-800 focus:outline-none focus:border-slate-900 cursor-pointer font-medium"
                       >
                         {(() => {
-                          const catFlows = availableFlows.filter(
-                            (f) => (f.category || detectCategoryFromFlowName(f.name) || 'D') === launchForm.category,
-                          );
+                          const catFlows = availableFlows
+                            .filter(
+                              (f) => (f.category || detectCategoryFromFlowName(f.name) || 'D') === launchForm.category,
+                            )
+                            .sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
                           if (catFlows.length > 0) {
                             return catFlows.map((f) => (
                               <option key={f.id || f.name} value={f.name}>
-                                {f.name} ({f.totalSteps || f.steps?.length || 0} Stages)
+                                {getFlowDisplayLabel(f.name, f.totalSteps || f.steps?.length || 0)}
                               </option>
                             ));
                           }
@@ -6482,9 +6462,9 @@ export default function JobCardsPage() {
                               enablePreSplit: enabled,
                               customSplits: enabled
                                 ? [
-                                    { subNo: `${launchForm.jobCardNo}-A`, qty: half },
-                                    { subNo: `${launchForm.jobCardNo}-B`, qty: total - half },
-                                  ]
+                                  { subNo: `${launchForm.jobCardNo}-A`, qty: half },
+                                  { subNo: `${launchForm.jobCardNo}-B`, qty: total - half },
+                                ]
                                 : [],
                             });
                           }}
@@ -6635,7 +6615,7 @@ export default function JobCardsPage() {
                       <span>{editingCardId ? 'Saving changes to database...' : 'Creating job card and generating traveler...'}</span>
                     </span>
                   ) : (
-                    <span>Ready to dispatch to production • Standard Flow PF-01</span>
+                    <span>Ready to dispatch to production • {getFlowDisplayLabel(launchForm.jobFlowSelection || JOB_CATEGORY_META[lockedCategory || launchForm.category].defaultFlow)}</span>
                   )}
                 </div>
 
@@ -6681,10 +6661,10 @@ export default function JobCardsPage() {
         <Portal>
           <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-md z-[9999] flex items-center justify-center p-2 sm:p-5 overflow-hidden font-quicksand">
             <div className="bg-white border border-slate-200/90 rounded-2xl sm:rounded-3xl w-full max-w-6xl max-h-[94vh] sm:max-h-[92vh] flex flex-col shadow-2xl animate-in fade-in zoom-in-95 duration-200 text-slate-900 overflow-hidden font-sans">
-              
+
               {/* 1. Fixed Sticky Header (Responsive Header with Integrated Tab Switcher) */}
               <div className="p-3 sm:p-5 border-b border-slate-200 md:border-slate-800 flex flex-col md:flex-row md:items-center justify-between gap-3 sm:gap-4 bg-white md:bg-gradient-to-r md:from-slate-950 md:via-slate-900 md:to-slate-950 text-slate-900 md:text-white shrink-0 shadow-xs md:shadow-md">
-                
+
                 {/* A. MOBILE-ONLY CLEAN ENTERPRISE HEADER (< md, MATCHING PDF TRAVELER DESIGN) */}
                 <div className="md:hidden flex flex-col gap-2.5 w-full">
                   {/* Top Bar: Subtitle Badge + Uniform Action Buttons */}
@@ -6749,11 +6729,10 @@ export default function JobCardsPage() {
                   <div className="grid grid-cols-3 bg-slate-100/90 p-1 rounded-xl border border-slate-200/90 gap-1 text-xs font-sans shadow-inner w-full mt-0.5">
                     <button
                       onClick={() => setMovementTab('VIEW')}
-                      className={`py-2 px-1 rounded-lg font-extrabold text-[11px] transition-all flex items-center justify-center gap-1.5 cursor-pointer text-center active:scale-95 ${
-                        movementTab === 'VIEW'
-                          ? 'bg-white text-slate-950 shadow-xs border border-slate-200/90 font-black'
-                          : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60 font-bold'
-                      }`}
+                      className={`py-2 px-1 rounded-lg font-extrabold text-[11px] transition-all flex items-center justify-center gap-1.5 cursor-pointer text-center active:scale-95 ${movementTab === 'VIEW'
+                        ? 'bg-white text-slate-950 shadow-xs border border-slate-200/90 font-black'
+                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60 font-bold'
+                        }`}
                     >
                       <ImageIcon className="w-3.5 h-3.5 shrink-0" />
                       <span>Overview</span>
@@ -6761,11 +6740,10 @@ export default function JobCardsPage() {
 
                     <button
                       onClick={() => setMovementTab('FULL')}
-                      className={`py-2 px-1 rounded-lg font-extrabold text-[11px] transition-all flex items-center justify-center gap-1.5 cursor-pointer text-center active:scale-95 ${
-                        movementTab === 'FULL'
-                          ? 'bg-emerald-600 text-white shadow-xs border border-emerald-600 font-black'
-                          : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60 font-bold'
-                      }`}
+                      className={`py-2 px-1 rounded-lg font-extrabold text-[11px] transition-all flex items-center justify-center gap-1.5 cursor-pointer text-center active:scale-95 ${movementTab === 'FULL'
+                        ? 'bg-emerald-600 text-white shadow-xs border border-emerald-600 font-black'
+                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60 font-bold'
+                        }`}
                     >
                       <ArrowRight className="w-3.5 h-3.5 shrink-0" />
                       <span>Full Move</span>
@@ -6773,11 +6751,10 @@ export default function JobCardsPage() {
 
                     <button
                       onClick={() => setMovementTab('PARTIAL')}
-                      className={`py-2 px-1 rounded-lg font-extrabold text-[11px] transition-all flex items-center justify-center gap-1.5 cursor-pointer text-center active:scale-95 ${
-                        movementTab === 'PARTIAL'
-                          ? 'bg-amber-500 text-slate-950 shadow-xs border border-amber-500 font-black'
-                          : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60 font-bold'
-                      }`}
+                      className={`py-2 px-1 rounded-lg font-extrabold text-[11px] transition-all flex items-center justify-center gap-1.5 cursor-pointer text-center active:scale-95 ${movementTab === 'PARTIAL'
+                        ? 'bg-amber-500 text-slate-950 shadow-xs border border-amber-500 font-black'
+                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60 font-bold'
+                        }`}
                     >
                       <Split className="w-3.5 h-3.5 shrink-0" />
                       <span>Split Lot</span>
@@ -6820,11 +6797,10 @@ export default function JobCardsPage() {
                     <div className="flex bg-slate-900/95 p-1.5 rounded-2xl border border-slate-800 gap-1.5 text-xs font-sans shadow-inner">
                       <button
                         onClick={() => setMovementTab('VIEW')}
-                        className={`py-2 px-4 rounded-xl font-extrabold transition-all flex items-center justify-center gap-2 cursor-pointer text-center text-xs active:scale-95 ${
-                          movementTab === 'VIEW'
-                            ? 'bg-amber-400 text-slate-950 shadow-md font-black'
-                            : 'text-slate-400 hover:text-white hover:bg-slate-800'
-                        }`}
+                        className={`py-2 px-4 rounded-xl font-extrabold transition-all flex items-center justify-center gap-2 cursor-pointer text-center text-xs active:scale-95 ${movementTab === 'VIEW'
+                          ? 'bg-amber-400 text-slate-950 shadow-md font-black'
+                          : 'text-slate-400 hover:text-white hover:bg-slate-800'
+                          }`}
                       >
                         <ImageIcon className="w-4 h-4 shrink-0" />
                         <span>A. Job Card View</span>
@@ -6832,11 +6808,10 @@ export default function JobCardsPage() {
 
                       <button
                         onClick={() => setMovementTab('FULL')}
-                        className={`py-2 px-4 rounded-xl font-extrabold transition-all flex items-center justify-center gap-2 cursor-pointer text-center text-xs active:scale-95 ${
-                          movementTab === 'FULL'
-                            ? 'bg-emerald-500 text-slate-950 shadow-md font-black'
-                            : 'text-slate-400 hover:text-white hover:bg-slate-800'
-                        }`}
+                        className={`py-2 px-4 rounded-xl font-extrabold transition-all flex items-center justify-center gap-2 cursor-pointer text-center text-xs active:scale-95 ${movementTab === 'FULL'
+                          ? 'bg-emerald-500 text-slate-950 shadow-md font-black'
+                          : 'text-slate-400 hover:text-white hover:bg-slate-800'
+                          }`}
                       >
                         <ArrowRight className="w-4 h-4 shrink-0" />
                         <span>B. Full Movement</span>
@@ -6844,11 +6819,10 @@ export default function JobCardsPage() {
 
                       <button
                         onClick={() => setMovementTab('PARTIAL')}
-                        className={`py-2 px-4 rounded-xl font-extrabold transition-all flex items-center justify-center gap-2 cursor-pointer text-center text-xs active:scale-95 ${
-                          movementTab === 'PARTIAL'
-                            ? 'bg-amber-500 text-slate-950 shadow-md font-black'
-                            : 'text-slate-400 hover:text-white hover:bg-slate-800'
-                        }`}
+                        className={`py-2 px-4 rounded-xl font-extrabold transition-all flex items-center justify-center gap-2 cursor-pointer text-center text-xs active:scale-95 ${movementTab === 'PARTIAL'
+                          ? 'bg-amber-500 text-slate-950 shadow-md font-black'
+                          : 'text-slate-400 hover:text-white hover:bg-slate-800'
+                          }`}
                       >
                         <Split className="w-4 h-4 shrink-0" />
                         <span>C. Uncompleted / Split</span>
@@ -6899,10 +6873,10 @@ export default function JobCardsPage() {
                 {/* TAB A: JOB CARD VIEW (HORIZONTAL 2-COLUMN SIDE-BY-SIDE LAYOUT) */}
                 {movementTab === 'VIEW' && (
                   <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 font-sans">
-                    
+
                     {/* LEFT COLUMN: Physical Photo + Specs Grid + PO/Product Info (7 Cols) */}
                     <div className="lg:col-span-7 space-y-4">
-                      
+
                       {/* Photo View Card */}
                       {selectedMovementJob.photoUrl && (
                         <div className="bg-gradient-to-r from-blue-50/90 via-indigo-50/50 to-blue-50/80 border border-blue-200/90 p-3.5 rounded-2xl flex items-center justify-between gap-3 shadow-xs hover:shadow-md transition-all">
@@ -6946,7 +6920,7 @@ export default function JobCardsPage() {
                           </span>
                           {getStatusBadge(selectedMovementJob.status)}
                         </div>
-                        
+
                         {/* A. MOBILE-ONLY CLEAN EXECUTIVE OVERVIEW (< md, NO NESTED BOXES) */}
                         <div className="md:hidden space-y-3.5">
                           {/* 1. At-A-Glance Production KPIs Strip */}
@@ -7000,19 +6974,18 @@ export default function JobCardsPage() {
                             </div>
                             <div className="flex items-center justify-between py-2.5">
                               <span className="text-slate-500 font-medium">Priority</span>
-                              <span className={`font-mono font-bold text-[10px] px-2.5 py-0.5 rounded-lg border ${
-                                selectedMovementJob.priority === 'MOST URGENT'
-                                  ? 'bg-rose-100 text-rose-800 border-rose-300'
-                                  : selectedMovementJob.priority === 'HIGH'
+                              <span className={`font-mono font-bold text-[10px] px-2.5 py-0.5 rounded-lg border ${selectedMovementJob.priority === 'MOST URGENT'
+                                ? 'bg-rose-100 text-rose-800 border-rose-300'
+                                : selectedMovementJob.priority === 'HIGH'
                                   ? 'bg-amber-100 text-amber-800 border-amber-300'
                                   : 'bg-slate-100 text-slate-700 border-slate-200'
-                              }`}>
+                                }`}>
                                 {selectedMovementJob.priority || 'NORMAL'}
                               </span>
                             </div>
                             <div className="flex items-center justify-between py-2.5">
                               <span className="text-slate-500 font-medium">Job Flow</span>
-                              <span className="font-mono font-bold text-slate-800">{selectedMovementJob.jobFlowSelection || 'PF-01 Standard'}</span>
+                              <span className="font-mono font-bold text-slate-800">{getFlowDisplayLabel(selectedMovementJob.jobFlowSelection || JOB_CATEGORY_META[getCardCategory(selectedMovementJob)].defaultFlow)}</span>
                             </div>
                             {Boolean(selectedMovementJob.rejectedPcbQty && selectedMovementJob.rejectedPcbQty > 0) && (
                               <div className="flex items-center justify-between py-2.5 bg-rose-50/60 px-2.5 rounded-xl mt-1.5 border border-rose-200/80">
@@ -7063,13 +7036,12 @@ export default function JobCardsPage() {
 
                           <div className="bg-slate-50/80 p-3 rounded-xl border border-slate-200/70 shadow-2xs hover:border-slate-300 transition-colors">
                             <span className="text-[10px] text-slate-400 font-mono uppercase block font-bold tracking-wider">PRIORITY</span>
-                            <span className={`inline-block mt-0.5 font-mono font-bold text-[10px] px-2.5 py-0.5 rounded-lg border ${
-                              selectedMovementJob.priority === 'MOST URGENT'
-                                ? 'bg-rose-100 text-rose-800 border-rose-300'
-                                : selectedMovementJob.priority === 'HIGH'
+                            <span className={`inline-block mt-0.5 font-mono font-bold text-[10px] px-2.5 py-0.5 rounded-lg border ${selectedMovementJob.priority === 'MOST URGENT'
+                              ? 'bg-rose-100 text-rose-800 border-rose-300'
+                              : selectedMovementJob.priority === 'HIGH'
                                 ? 'bg-amber-100 text-amber-800 border-amber-300'
                                 : 'bg-slate-100 text-slate-700 border-slate-200'
-                            }`}>
+                              }`}>
                               {selectedMovementJob.priority || 'NORMAL'}
                             </span>
                           </div>
@@ -7107,7 +7079,7 @@ export default function JobCardsPage() {
 
                           <div className="bg-slate-50/80 p-3 rounded-xl border border-slate-200/70 shadow-2xs hover:border-slate-300 transition-colors col-span-2 sm:col-span-1 md:col-span-3">
                             <span className="text-[10px] text-slate-400 font-mono uppercase block font-bold tracking-wider">JOB FLOW</span>
-                            <strong className="text-slate-800 font-mono block mt-0.5 font-bold">{selectedMovementJob.jobFlowSelection || 'PF-01 Standard'}</strong>
+                            <strong className="text-slate-800 font-mono block mt-0.5 font-bold">{getFlowDisplayLabel(selectedMovementJob.jobFlowSelection || JOB_CATEGORY_META[getCardCategory(selectedMovementJob)].defaultFlow)}</strong>
                           </div>
                         </div>
                       </div>
@@ -7155,7 +7127,7 @@ export default function JobCardsPage() {
 
                     {/* RIGHT COLUMN: Sub-Job Lots Breakdown + Quick Actions (5 Cols) */}
                     <div className="lg:col-span-5 space-y-4 flex flex-col justify-between">
-                      
+
                       <div className="space-y-4">
                         {/* Sub-Job Lots Breakdown Box */}
                         {selectedMovementJob.subJobCards && selectedMovementJob.subJobCards.length > 0 && (
@@ -7290,8 +7262,8 @@ export default function JobCardsPage() {
                   const currentStageIdx = (movCat === 'S' || movCat === 'M')
                     ? resolveStageIndexInFlow(movStages, selectedMovementJob.currentStageName, selectedMovementJob.currentStageIndex ?? 0)
                     : (selectedMovementJob.currentStageIndex !== undefined && selectedMovementJob.currentStageIndex >= 0)
-                    ? selectedMovementJob.currentStageIndex
-                    : normalizeStageIndex(selectedMovementJob.currentStageName);
+                      ? selectedMovementJob.currentStageIndex
+                      : normalizeStageIndex(selectedMovementJob.currentStageName);
                   const nextStageTitle = movStages[currentStageIdx + 1] || `${movStages[movStages.length - 1] || '20. PACKING'} (COMPLETED)`;
 
                   return (
@@ -7309,7 +7281,7 @@ export default function JobCardsPage() {
                               </span>
                             </div>
                             <span className="text-[10px] font-mono font-bold text-blue-800 bg-blue-100/80 px-2 py-0.5 rounded-md border border-blue-300/60">
-                              {selectedMovementJob.jobFlowSelection || 'PF-01 Standard'}
+                              {getFlowDisplayLabel(selectedMovementJob.jobFlowSelection || JOB_CATEGORY_META[getCardCategory(selectedMovementJob)].defaultFlow)}
                             </span>
                           </div>
 
@@ -7548,8 +7520,8 @@ export default function JobCardsPage() {
                   const currentStageIdx = (partMovCat === 'S' || partMovCat === 'M')
                     ? resolveStageIndexInFlow(partMovStages, selectedMovementJob.currentStageName, selectedMovementJob.currentStageIndex ?? 0)
                     : (selectedMovementJob.currentStageIndex !== undefined && selectedMovementJob.currentStageIndex >= 0)
-                    ? selectedMovementJob.currentStageIndex
-                    : normalizeStageIndex(selectedMovementJob.currentStageName);
+                      ? selectedMovementJob.currentStageIndex
+                      : normalizeStageIndex(selectedMovementJob.currentStageName);
                   const nextStageTitle = partMovStages[currentStageIdx + 1] || `${partMovStages[partMovStages.length - 1] || '20. PACKING'} (COMPLETED)`;
 
                   return (
@@ -7761,6 +7733,7 @@ export default function JobCardsPage() {
           };
           PF01_STAGES.forEach(pushUnique);
           SF01_DEFAULT_STAGES.forEach(pushUnique);
+          SF02_DEFAULT_STAGES.forEach(pushUnique);
           MF01_DEFAULT_STAGES.forEach(pushUnique);
           drawerInProgressCards.forEach((j) => {
             if (j.currentStageName) pushUnique(j.currentStageName);
@@ -7771,23 +7744,37 @@ export default function JobCardsPage() {
           return result;
         };
 
+        const buildSStagesList = () => {
+          const seen = new Set<string>();
+          const result: string[] = [];
+          const pushUnique = (name: string) => {
+            const key = cleanStageKey(name);
+            if (!key || seen.has(key)) return;
+            seen.add(key);
+            result.push(name);
+          };
+          SF01_DEFAULT_STAGES.forEach(pushUnique);
+          SF02_DEFAULT_STAGES.forEach(pushUnique);
+          return result;
+        };
+
         const drawerStagesList =
           reportDrawerCategory === 'D'
             ? PF01_STAGES
             : reportDrawerCategory === 'S'
-            ? SF01_DEFAULT_STAGES
-            : reportDrawerCategory === 'M'
-            ? MF01_DEFAULT_STAGES
-            : buildAllStagesList();
+              ? buildSStagesList()
+              : reportDrawerCategory === 'M'
+                ? MF01_DEFAULT_STAGES
+                : buildAllStagesList();
 
         const drawerFlowBadge =
           reportDrawerCategory === 'D'
             ? 'PF-01 Flow (20 Stages)'
             : reportDrawerCategory === 'S'
-            ? 'SF-01 / SF-02 Flow'
-            : reportDrawerCategory === 'M'
-            ? 'MF-01 Multilayer (28 Stages)'
-            : 'All Flows (D + S + M)';
+              ? 'S1 (MCPCB) / S2 (FR-4 & CEM-I)'
+              : reportDrawerCategory === 'M'
+                ? 'MF-01 Multilayer (28 Stages)'
+                : 'All Flows (D + S + M)';
 
         const drawerOverdue = drawerInProgressCards.filter((j) => new Date(j.targetDate) < new Date()).length;
         const drawerOverDelayed = drawerInProgressCards.filter((j) => {
@@ -7828,8 +7815,8 @@ export default function JobCardsPage() {
               const subPcb = Number((sub as any).totalPcbQty ?? sub.qty ?? 0);
               const subSqm = Number(
                 (sub as any).custPnlAreaSqm ??
-                  (sub as any).prodPnlAreaSqm ??
-                  (j.prodPnlAreaSqm || 0) / activeSubs.length,
+                (sub as any).prodPnlAreaSqm ??
+                (j.prodPnlAreaSqm || 0) / activeSubs.length,
               );
               stageBucketMap.set(stgKey, {
                 jobs: prev.jobs + 1,
@@ -7862,235 +7849,233 @@ export default function JobCardsPage() {
         const stageGrandSqm = drawerStageRows.reduce((s, r) => s + r.sqm, 0);
 
         return (
-        <Portal>
-          <div className="fixed inset-0 bg-slate-950/70 backdrop-blur-md z-[9999] flex justify-end animate-in fade-in duration-200">
-            {/* Backdrop Click Handler */}
-            <div className="absolute inset-0" onClick={() => setShowReportDrawer(false)} />
+          <Portal>
+            <div className="fixed inset-0 bg-slate-950/70 backdrop-blur-md z-[9999] flex justify-end animate-in fade-in duration-200">
+              {/* Backdrop Click Handler */}
+              <div className="absolute inset-0" onClick={() => setShowReportDrawer(false)} />
 
-            {/* Drawer Panel */}
-            <div className="relative bg-white border-l border-slate-200 w-full max-w-2xl h-screen flex flex-col shadow-2xl text-slate-900 font-sans z-10">
-            
-            {/* 1. Fixed Drawer Header (Never Scrolls, Never Clipped) */}
-            <div className="p-5 border-b border-slate-100 bg-white shrink-0 shadow-2xs space-y-3">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-blue-50 border border-blue-200 flex items-center justify-center text-blue-600 font-bold shrink-0">
-                    <BarChart3 className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <h3 className="font-extrabold text-slate-900 text-base">Daily Job Movement & WIP Report</h3>
+              {/* Drawer Panel */}
+              <div className="relative bg-white border-l border-slate-200 w-full max-w-2xl h-screen flex flex-col shadow-2xl text-slate-900 font-sans z-10">
+
+                {/* 1. Fixed Drawer Header (Never Scrolls, Never Clipped) */}
+                <div className="p-5 border-b border-slate-100 bg-white shrink-0 shadow-2xs space-y-3">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-3">
+                      <div className="w-10 h-10 rounded-xl bg-blue-50 border border-blue-200 flex items-center justify-center text-blue-600 font-bold shrink-0">
+                        <BarChart3 className="w-5 h-5" />
+                      </div>
+                      <div>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <h3 className="font-extrabold text-slate-900 text-base">Daily Job Movement & WIP Report</h3>
+                        </div>
+                        <p className="text-xs text-slate-500 mt-0.5">Real-time Stage-wise job status, WIP area & loss monitoring (D / S / M)</p>
+                      </div>
                     </div>
-                    <p className="text-xs text-slate-500 mt-0.5">Real-time Stage-wise job status, WIP area & loss monitoring (D / S / M)</p>
-                  </div>
-                </div>
-                <button
-                  onClick={() => setShowReportDrawer(false)}
-                  className="text-slate-400 hover:text-slate-700 text-sm font-bold p-2 rounded-xl hover:bg-slate-100 cursor-pointer transition-all shrink-0"
-                >
-                  ✕
-                </button>
-              </div>
-
-              {/* D / S / M / ALL Flow Switcher */}
-              <div className="flex flex-wrap gap-1.5">
-                {(lockedCategory ? [lockedCategory] : (['ALL', 'D', 'S', 'M'] as const)).map((cat) => {
-                  const active = reportDrawerCategory === cat;
-                  const count =
-                    cat === 'ALL'
-                      ? jobCards.filter((j) => !isCardCompleted(j)).length
-                      : jobCards.filter((j) => !isCardCompleted(j) && getCardCategory(j) === cat).length;
-                  return (
                     <button
-                      key={cat}
-                      type="button"
-                      onClick={() => setReportDrawerCategory(cat)}
-                      className={`px-3 py-1 rounded-lg text-[11px] font-bold border transition-all cursor-pointer ${
-                        active
-                          ? 'bg-slate-900 text-white border-slate-900 shadow-2xs'
-                          : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-                      }`}
+                      onClick={() => setShowReportDrawer(false)}
+                      className="text-slate-400 hover:text-slate-700 text-sm font-bold p-2 rounded-xl hover:bg-slate-100 cursor-pointer transition-all shrink-0"
                     >
-                      {cat === 'ALL' ? 'ALL (D+S+M)' : `${cat} Number`} ({count})
+                      ✕
                     </button>
-                  );
-                })}
-              </div>
-            </div>
+                  </div>
 
-            {/* 2. Scrollable Body Content */}
-            <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-6">
-              
-              {/* Quick Live Summary Metric Cards */}
-              <div className="grid grid-cols-3 gap-3">
-                <div className="bg-blue-50/60 border border-blue-200 p-3 rounded-xl">
-                  <p className="text-[10px] font-bold text-blue-800 uppercase font-mono">Active WIP Jobs</p>
-                  <p className="text-base sm:text-lg font-black text-blue-950 mt-0.5 font-mono">{drawerInProgressCards.length} Cards ({drawerTotalLots} Lots)</p>
-                </div>
-
-                <div className="bg-emerald-50/60 border border-emerald-200 p-3 rounded-xl">
-                  <p className="text-[10px] font-bold text-emerald-800 uppercase font-mono">Total WIP PCBs</p>
-                  <p className="text-base sm:text-lg font-black text-emerald-950 mt-0.5 font-mono">{drawerTotalPcb.toLocaleString()} PCBs</p>
-                </div>
-
-                <div className="bg-purple-50/60 border border-purple-200 p-3 rounded-xl">
-                  <p className="text-[10px] font-bold text-purple-800 uppercase font-mono">Total WIP Sqm</p>
-                  <p className="text-base sm:text-lg font-black text-purple-950 mt-0.5 font-mono">{drawerTotalSqm.toFixed(1)} Sqm</p>
-                </div>
-              </div>
-
-              {/* Stage-Wise WIP Breakdown Table (Dynamic by Selected Flow) */}
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <h4 className="text-xs font-black text-slate-800 uppercase tracking-wider font-mono">
-                    {drawerStageRows.length} STAGES WIP BREAKDOWN
-                  </h4>
-                  <span className="text-[10px] font-mono text-slate-500 font-bold">
-                    {drawerFlowBadge}
-                  </span>
-                </div>
-
-                <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-2xs">
-                  <table className="w-full text-left text-xs font-sans">
-                    <thead className="bg-slate-900 text-white font-mono text-[10px] uppercase sticky top-0 z-10">
-                      <tr>
-                        <th className="py-2.5 px-3 font-bold">Stage Name</th>
-                        <th className="py-2.5 px-3 text-center font-bold">Active Lots</th>
-                        <th className="py-2.5 px-3 text-center font-bold">PCB Qty</th>
-                        <th className="py-2.5 px-3 text-right font-bold">WIP Area</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-200">
-                      {drawerStageRows.map(({ stage: stg, jobs: totalStageJobsCount, pcb: pcbSum, sqm: sqmSum }) => {
-                        const hasActiveWip = totalStageJobsCount > 0;
-                        return (
-                          <tr
-                            key={stg}
-                            className={`transition-colors ${
-                              hasActiveWip
-                                ? 'bg-amber-50/60 hover:bg-amber-100/80 font-semibold'
-                                : 'hover:bg-slate-50/80 odd:bg-white even:bg-slate-50/40'
+                  {/* D / S / M / ALL Flow Switcher */}
+                  <div className="flex flex-wrap gap-1.5">
+                    {(lockedCategory ? [lockedCategory] : (['ALL', 'D', 'S', 'M'] as const)).map((cat) => {
+                      const active = reportDrawerCategory === cat;
+                      const count =
+                        cat === 'ALL'
+                          ? jobCards.filter((j) => !isCardCompleted(j)).length
+                          : jobCards.filter((j) => !isCardCompleted(j) && getCardCategory(j) === cat).length;
+                      return (
+                        <button
+                          key={cat}
+                          type="button"
+                          onClick={() => setReportDrawerCategory(cat)}
+                          className={`px-3 py-1 rounded-lg text-[11px] font-bold border transition-all cursor-pointer ${active
+                            ? 'bg-slate-900 text-white border-slate-900 shadow-2xs'
+                            : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
                             }`}
-                          >
-                            <td className="py-2.5 px-3 font-bold text-slate-800 flex items-center gap-1.5">
-                              {hasActiveWip && <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0" />}
-                              <span className={hasActiveWip ? 'text-slate-950 font-black' : 'text-slate-700'}>{stg}</span>
-                            </td>
-                            <td className="py-2.5 px-3 text-center font-mono">
-                              {hasActiveWip ? (
-                                <span className="px-2 py-0.5 rounded-md bg-blue-100 text-blue-900 font-extrabold text-[11px]">
-                                  {totalStageJobsCount}
-                                </span>
-                              ) : (
-                                <span className="text-slate-400 font-medium">0</span>
-                              )}
-                            </td>
-                            <td className="py-2.5 px-3 text-center font-mono">
-                              {hasActiveWip ? (
-                                <span className="font-extrabold text-blue-700">{pcbSum.toLocaleString()}</span>
-                              ) : (
-                                <span className="text-slate-400 font-medium">0</span>
-                              )}
-                            </td>
-                            <td className="py-2.5 px-3 text-right font-mono">
-                              {hasActiveWip ? (
-                                <span className="font-extrabold text-emerald-700">{sqmSum.toFixed(1)} Sqm</span>
-                              ) : (
-                                <span className="text-slate-400 font-medium">0.0 Sqm</span>
-                              )}
-                            </td>
+                        >
+                          {cat === 'ALL' ? 'ALL (D+S+M)' : `${cat} Number`} ({count})
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* 2. Scrollable Body Content */}
+                <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-6">
+
+                  {/* Quick Live Summary Metric Cards */}
+                  <div className="grid grid-cols-3 gap-3">
+                    <div className="bg-blue-50/60 border border-blue-200 p-3 rounded-xl">
+                      <p className="text-[10px] font-bold text-blue-800 uppercase font-mono">Active WIP Jobs</p>
+                      <p className="text-base sm:text-lg font-black text-blue-950 mt-0.5 font-mono">{drawerInProgressCards.length} Cards ({drawerTotalLots} Lots)</p>
+                    </div>
+
+                    <div className="bg-emerald-50/60 border border-emerald-200 p-3 rounded-xl">
+                      <p className="text-[10px] font-bold text-emerald-800 uppercase font-mono">Total WIP PCBs</p>
+                      <p className="text-base sm:text-lg font-black text-emerald-950 mt-0.5 font-mono">{drawerTotalPcb.toLocaleString()} PCBs</p>
+                    </div>
+
+                    <div className="bg-purple-50/60 border border-purple-200 p-3 rounded-xl">
+                      <p className="text-[10px] font-bold text-purple-800 uppercase font-mono">Total WIP Sqm</p>
+                      <p className="text-base sm:text-lg font-black text-purple-950 mt-0.5 font-mono">{drawerTotalSqm.toFixed(1)} Sqm</p>
+                    </div>
+                  </div>
+
+                  {/* Stage-Wise WIP Breakdown Table (Dynamic by Selected Flow) */}
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between">
+                      <h4 className="text-xs font-black text-slate-800 uppercase tracking-wider font-mono">
+                        {drawerStageRows.length} STAGES WIP BREAKDOWN
+                      </h4>
+                      <span className="text-[10px] font-mono text-slate-500 font-bold">
+                        {drawerFlowBadge}
+                      </span>
+                    </div>
+
+                    <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-2xs">
+                      <table className="w-full text-left text-xs font-sans">
+                        <thead className="bg-slate-900 text-white font-mono text-[10px] uppercase sticky top-0 z-10">
+                          <tr>
+                            <th className="py-2.5 px-3 font-bold">Stage Name</th>
+                            <th className="py-2.5 px-3 text-center font-bold">Active Lots</th>
+                            <th className="py-2.5 px-3 text-center font-bold">PCB Qty</th>
+                            <th className="py-2.5 px-3 text-right font-bold">WIP Area</th>
                           </tr>
-                        );
-                      })}
-                    </tbody>
+                        </thead>
+                        <tbody className="divide-y divide-slate-200">
+                          {drawerStageRows.map(({ stage: stg, jobs: totalStageJobsCount, pcb: pcbSum, sqm: sqmSum }) => {
+                            const hasActiveWip = totalStageJobsCount > 0;
+                            return (
+                              <tr
+                                key={stg}
+                                className={`transition-colors ${hasActiveWip
+                                  ? 'bg-amber-50/60 hover:bg-amber-100/80 font-semibold'
+                                  : 'hover:bg-slate-50/80 odd:bg-white even:bg-slate-50/40'
+                                  }`}
+                              >
+                                <td className="py-2.5 px-3 font-bold text-slate-800 flex items-center gap-1.5">
+                                  {hasActiveWip && <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0" />}
+                                  <span className={hasActiveWip ? 'text-slate-950 font-black' : 'text-slate-700'}>{stg}</span>
+                                </td>
+                                <td className="py-2.5 px-3 text-center font-mono">
+                                  {hasActiveWip ? (
+                                    <span className="px-2 py-0.5 rounded-md bg-blue-100 text-blue-900 font-extrabold text-[11px]">
+                                      {totalStageJobsCount}
+                                    </span>
+                                  ) : (
+                                    <span className="text-slate-400 font-medium">0</span>
+                                  )}
+                                </td>
+                                <td className="py-2.5 px-3 text-center font-mono">
+                                  {hasActiveWip ? (
+                                    <span className="font-extrabold text-blue-700">{pcbSum.toLocaleString()}</span>
+                                  ) : (
+                                    <span className="text-slate-400 font-medium">0</span>
+                                  )}
+                                </td>
+                                <td className="py-2.5 px-3 text-right font-mono">
+                                  {hasActiveWip ? (
+                                    <span className="font-extrabold text-emerald-700">{sqmSum.toFixed(1)} Sqm</span>
+                                  ) : (
+                                    <span className="text-slate-400 font-medium">0.0 Sqm</span>
+                                  )}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
 
-                    {/* Grand Totals Footer */}
-                    <tfoot className="bg-slate-100 border-t-2 border-slate-300 font-mono text-xs">
-                      <tr>
-                        <td className="py-2.5 px-3 font-black text-slate-900 uppercase">Grand Total WIP (In-Stage)</td>
-                        <td className="py-2.5 px-3 text-center font-black text-blue-900">{stageGrandJobs} Lots</td>
-                        <td className="py-2.5 px-3 text-center font-black text-blue-700">{stageGrandPcb.toLocaleString()} PCBs</td>
-                        <td className="py-2.5 px-3 text-right font-black text-emerald-700">{stageGrandSqm.toFixed(1)} Sqm</td>
-                      </tr>
-                    </tfoot>
-                  </table>
+                        {/* Grand Totals Footer */}
+                        <tfoot className="bg-slate-100 border-t-2 border-slate-300 font-mono text-xs">
+                          <tr>
+                            <td className="py-2.5 px-3 font-black text-slate-900 uppercase">Grand Total WIP (In-Stage)</td>
+                            <td className="py-2.5 px-3 text-center font-black text-blue-900">{stageGrandJobs} Lots</td>
+                            <td className="py-2.5 px-3 text-center font-black text-blue-700">{stageGrandPcb.toLocaleString()} PCBs</td>
+                            <td className="py-2.5 px-3 text-right font-black text-emerald-700">{stageGrandSqm.toFixed(1)} Sqm</td>
+                          </tr>
+                        </tfoot>
+                      </table>
+                    </div>
+                  </div>
+
+                  {/* Delay Monitoring Section */}
+                  <div className="bg-rose-50/70 border border-rose-200 p-4 rounded-xl space-y-2">
+                    <h5 className="text-xs font-black text-rose-900 uppercase tracking-wider flex items-center gap-1.5 font-mono">
+                      <Clock className="w-4 h-4 text-rose-600" />
+                      DELAY MONITORING & TARGET DATE COMPLIANCE
+                    </h5>
+                    <div className="text-xs text-rose-950 space-y-1.5 font-sans">
+                      <div className="flex justify-between items-center border-b border-rose-200/80 pb-1">
+                        <span>Overdue Jobs (Target Date Expired):</span>
+                        <strong className="text-rose-700 font-mono font-black">
+                          {drawerOverdue} Jobs
+                        </strong>
+                      </div>
+                      <div className="flex justify-between items-center border-b border-rose-200/80 pb-1">
+                        <span>Over-Delayed Jobs (&gt; 3 Days Late):</span>
+                        <strong className="text-rose-800 font-mono font-black">
+                          {drawerOverDelayed} Jobs
+                        </strong>
+                      </div>
+                      <div className="flex justify-between items-center pt-0.5">
+                        <span>Jobs Exceeding Target Date:</span>
+                        <strong className="text-rose-900 font-mono font-black">
+                          {drawerOverdue} Jobs Exceeded
+                        </strong>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Quality / Loss Monitoring Section */}
+                  <div className="bg-emerald-50/70 border border-emerald-200 p-4 rounded-xl space-y-2 mb-4">
+                    <h5 className="text-xs font-black text-emerald-900 uppercase tracking-wider flex items-center gap-1.5 font-mono">
+                      <ShieldAlert className="w-4 h-4 text-emerald-600" />
+                      QUALITY & LOSS MONITORING (DAILY MOVEMENT)
+                    </h5>
+                    <div className="text-xs text-emerald-950 space-y-1.5 font-sans">
+                      <div className="flex justify-between items-center border-b border-emerald-200/80 pb-1">
+                        <span>Total Daily Rework Jobs:</span>
+                        <strong className="text-amber-800 font-mono font-black">{totalReworkJobs} Jobs Reworked</strong>
+                      </div>
+                      <div className="flex justify-between items-center border-b border-emerald-200/80 pb-1">
+                        <span>Total Daily Rejection / Scrap:</span>
+                        <strong className="text-emerald-800 font-mono font-black">
+                          {totalScrapPcb} PCB Scrap ({factoryYieldPct}% Quality Yield)
+                        </strong>
+                      </div>
+                      <div className="flex justify-between items-center pt-0.5">
+                        <span>Overall Factory Production Yield:</span>
+                        <strong className="text-emerald-700 font-mono font-black">{factoryYieldPct}% Yield Efficiency</strong>
+                      </div>
+                    </div>
+                  </div>
+
                 </div>
-              </div>
 
-              {/* Delay Monitoring Section */}
-              <div className="bg-rose-50/70 border border-rose-200 p-4 rounded-xl space-y-2">
-                <h5 className="text-xs font-black text-rose-900 uppercase tracking-wider flex items-center gap-1.5 font-mono">
-                  <Clock className="w-4 h-4 text-rose-600" />
-                  DELAY MONITORING & TARGET DATE COMPLIANCE
-                </h5>
-                <div className="text-xs text-rose-950 space-y-1.5 font-sans">
-                  <div className="flex justify-between items-center border-b border-rose-200/80 pb-1">
-                    <span>Overdue Jobs (Target Date Expired):</span>
-                    <strong className="text-rose-700 font-mono font-black">
-                      {drawerOverdue} Jobs
-                    </strong>
-                  </div>
-                  <div className="flex justify-between items-center border-b border-rose-200/80 pb-1">
-                    <span>Over-Delayed Jobs (&gt; 3 Days Late):</span>
-                    <strong className="text-rose-800 font-mono font-black">
-                      {drawerOverDelayed} Jobs
-                    </strong>
-                  </div>
-                  <div className="flex justify-between items-center pt-0.5">
-                    <span>Jobs Exceeding Target Date:</span>
-                    <strong className="text-rose-900 font-mono font-black">
-                      {drawerOverdue} Jobs Exceeded
-                    </strong>
-                  </div>
+                {/* 3. Fixed Footer Actions */}
+                <div className="p-4 border-t border-slate-100 bg-slate-50 flex items-center justify-between gap-2 shrink-0">
+                  <button
+                    onClick={() => handleExportExcel(reportDrawerCategory)}
+                    className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl shadow-sm transition-all cursor-pointer inline-flex items-center gap-1.5"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    Export Excel ({reportDrawerCategory === 'ALL' ? 'ALL' : reportDrawerCategory})
+                  </button>
+                  <button
+                    onClick={() => setShowReportDrawer(false)}
+                    className="px-5 py-2 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs rounded-xl shadow-sm transition-all cursor-pointer"
+                  >
+                    Close Report
+                  </button>
                 </div>
-              </div>
 
-              {/* Quality / Loss Monitoring Section */}
-              <div className="bg-emerald-50/70 border border-emerald-200 p-4 rounded-xl space-y-2 mb-4">
-                <h5 className="text-xs font-black text-emerald-900 uppercase tracking-wider flex items-center gap-1.5 font-mono">
-                  <ShieldAlert className="w-4 h-4 text-emerald-600" />
-                  QUALITY & LOSS MONITORING (DAILY MOVEMENT)
-                </h5>
-                <div className="text-xs text-emerald-950 space-y-1.5 font-sans">
-                  <div className="flex justify-between items-center border-b border-emerald-200/80 pb-1">
-                    <span>Total Daily Rework Jobs:</span>
-                    <strong className="text-amber-800 font-mono font-black">{totalReworkJobs} Jobs Reworked</strong>
-                  </div>
-                  <div className="flex justify-between items-center border-b border-emerald-200/80 pb-1">
-                    <span>Total Daily Rejection / Scrap:</span>
-                    <strong className="text-emerald-800 font-mono font-black">
-                      {totalScrapPcb} PCB Scrap ({factoryYieldPct}% Quality Yield)
-                    </strong>
-                  </div>
-                  <div className="flex justify-between items-center pt-0.5">
-                    <span>Overall Factory Production Yield:</span>
-                    <strong className="text-emerald-700 font-mono font-black">{factoryYieldPct}% Yield Efficiency</strong>
-                  </div>
-                </div>
               </div>
-
             </div>
-
-            {/* 3. Fixed Footer Actions */}
-            <div className="p-4 border-t border-slate-100 bg-slate-50 flex items-center justify-between gap-2 shrink-0">
-              <button
-                onClick={() => handleExportExcel(reportDrawerCategory)}
-                className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl shadow-sm transition-all cursor-pointer inline-flex items-center gap-1.5"
-              >
-                <Download className="w-3.5 h-3.5" />
-                Export Excel ({reportDrawerCategory === 'ALL' ? 'ALL' : reportDrawerCategory})
-              </button>
-              <button
-                onClick={() => setShowReportDrawer(false)}
-                className="px-5 py-2 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs rounded-xl shadow-sm transition-all cursor-pointer"
-              >
-                Close Report
-              </button>
-            </div>
-
-          </div>
-        </div>
-        </Portal>
+          </Portal>
         );
       })()}
 
@@ -8110,13 +8095,12 @@ export default function JobCardsPage() {
           <div className="fixed top-5 left-1/2 -translate-x-1/2 z-[100000] max-w-[92vw] w-fit pointer-events-auto animate-in fade-in slide-in-from-top-4 duration-200">
             <div
               role={toast.type === 'error' ? 'alert' : 'status'}
-              className={`flex items-center gap-3 px-5 py-3 rounded-2xl shadow-2xl border text-xs sm:text-sm font-extrabold ${
-                toast.type === 'success'
-                  ? 'bg-slate-950 text-emerald-400 border-emerald-500/60 shadow-emerald-950/30'
-                  : toast.type === 'error'
+              className={`flex items-center gap-3 px-5 py-3 rounded-2xl shadow-2xl border text-xs sm:text-sm font-extrabold ${toast.type === 'success'
+                ? 'bg-slate-950 text-emerald-400 border-emerald-500/60 shadow-emerald-950/30'
+                : toast.type === 'error'
                   ? 'bg-slate-950 text-rose-400 border-rose-500/70 shadow-rose-950/40'
                   : 'bg-slate-950 text-sky-400 border-sky-500/60 shadow-sky-950/30'
-              }`}
+                }`}
             >
               {toast.type === 'success' && <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />}
               {toast.type === 'error' && <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />}
@@ -8159,7 +8143,7 @@ export default function JobCardsPage() {
       {/* MODAL 7: LIVE PCB JOB CARD ROUTE SHEET PDF PREVIEW WITH BACKDROP BLUR */}
       {pdfPreviewJob && (
         <Portal>
-          <div 
+          <div
             onClick={(e) => {
               if (e.target === e.currentTarget) setPdfPreviewJob(null);
             }}
@@ -8223,11 +8207,11 @@ export default function JobCardsPage() {
       {/* MODAL 5: ORIGINAL JOB CARD PHOTO LIGHTBOX */}
       {photoLightbox && (
         <Portal>
-          <div 
+          <div
             className="fixed inset-0 bg-slate-950/85 backdrop-blur-md z-[9999] flex items-center justify-center p-4 animate-in fade-in duration-200"
             onClick={() => setPhotoLightbox(null)}
           >
-            <div 
+            <div
               className="relative bg-white border border-slate-200 rounded-3xl max-w-3xl w-full p-4 space-y-3 shadow-2xl overflow-hidden"
               onClick={(e) => e.stopPropagation()}
             >
@@ -8396,11 +8380,10 @@ export default function JobCardsPage() {
                     <button
                       type="button"
                       onClick={() => setHistoryViewMode('timeline')}
-                      className={`py-1.5 px-3 rounded-md transition-all cursor-pointer flex items-center justify-center gap-1.5 active:scale-95 ${
-                        historyViewMode === 'timeline'
-                          ? 'bg-slate-700 text-white shadow-sm'
-                          : 'text-slate-400 hover:text-slate-200'
-                      }`}
+                      className={`py-1.5 px-3 rounded-md transition-all cursor-pointer flex items-center justify-center gap-1.5 active:scale-95 ${historyViewMode === 'timeline'
+                        ? 'bg-slate-700 text-white shadow-sm'
+                        : 'text-slate-400 hover:text-slate-200'
+                        }`}
                     >
                       <Clock className="w-3.5 h-3.5 text-amber-400" />
                       <span>Timeline</span>
@@ -8408,11 +8391,10 @@ export default function JobCardsPage() {
                     <button
                       type="button"
                       onClick={() => setHistoryViewMode('table')}
-                      className={`py-1.5 px-3 rounded-md transition-all cursor-pointer flex items-center justify-center gap-1.5 active:scale-95 ${
-                        historyViewMode === 'table'
-                          ? 'bg-slate-700 text-white shadow-sm'
-                          : 'text-slate-400 hover:text-slate-200'
-                      }`}
+                      className={`py-1.5 px-3 rounded-md transition-all cursor-pointer flex items-center justify-center gap-1.5 active:scale-95 ${historyViewMode === 'table'
+                        ? 'bg-slate-700 text-white shadow-sm'
+                        : 'text-slate-400 hover:text-slate-200'
+                        }`}
                     >
                       <Layers className="w-3.5 h-3.5 text-blue-400" />
                       <span>Table</span>
@@ -8462,11 +8444,10 @@ export default function JobCardsPage() {
                       <button
                         type="button"
                         onClick={() => setHistoryViewMode('timeline')}
-                        className={`px-3 py-1.5 rounded-md text-xs sm:text-sm font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
-                          historyViewMode === 'timeline'
-                            ? 'bg-slate-700 text-white shadow-sm'
-                            : 'text-slate-400 hover:text-slate-200'
-                        }`}
+                        className={`px-3 py-1.5 rounded-md text-xs sm:text-sm font-bold transition-all cursor-pointer flex items-center gap-1.5 ${historyViewMode === 'timeline'
+                          ? 'bg-slate-700 text-white shadow-sm'
+                          : 'text-slate-400 hover:text-slate-200'
+                          }`}
                       >
                         <Clock className="w-4 h-4 text-amber-400" />
                         <span>Timeline</span>
@@ -8474,11 +8455,10 @@ export default function JobCardsPage() {
                       <button
                         type="button"
                         onClick={() => setHistoryViewMode('table')}
-                        className={`px-3 py-1.5 rounded-md text-xs sm:text-sm font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
-                          historyViewMode === 'table'
-                            ? 'bg-slate-700 text-white shadow-sm'
-                            : 'text-slate-400 hover:text-slate-200'
-                        }`}
+                        className={`px-3 py-1.5 rounded-md text-xs sm:text-sm font-bold transition-all cursor-pointer flex items-center gap-1.5 ${historyViewMode === 'table'
+                          ? 'bg-slate-700 text-white shadow-sm'
+                          : 'text-slate-400 hover:text-slate-200'
+                          }`}
                       >
                         <Layers className="w-4 h-4 text-blue-400" />
                         <span>Table</span>
@@ -8577,7 +8557,7 @@ export default function JobCardsPage() {
                       <div className="bg-white border border-slate-200/90 rounded-xl p-3 sm:p-4 shadow-2xs hover:shadow-xs transition-shadow">
                         <span className="text-[10px] sm:text-[11px] font-bold text-slate-500 uppercase tracking-wider block font-mono">Process Flow</span>
                         <div className="font-bold text-slate-800 text-xs sm:text-base truncate mt-0.5">
-                          {(historyModalJob as any).processFlowMaster?.name || historyModalJob.jobFlowSelection || 'PF-01 (Standard)'}
+                          {getFlowDisplayLabel((historyModalJob as any).processFlowMaster?.name || historyModalJob.jobFlowSelection || JOB_CATEGORY_META[getCardCategory(historyModalJob)].defaultFlow)}
                         </div>
                         <span className="text-[11px] sm:text-xs text-slate-500 block mt-1 font-medium truncate">
                           {historyModalJob.product?.layers ? `${historyModalJob.product.layers} Layers` : '2 Layers'} • {historyModalJob.product?.surfaceFinish || 'HASL'}
@@ -8864,14 +8844,14 @@ export default function JobCardsPage() {
                             const dateObj = log.createdAt ? new Date(log.createdAt) : null;
                             const dateStr = dateObj ? dateObj.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '-';
                             const timeStr = dateObj ? dateObj.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '';
-                            
+
                             const isRej = (Number(log.qtyRejected) || 0) > 0 || String(log.remarkType || '').toUpperCase().includes('REJECT');
                             const isCreated = String(log.remarkType || '').includes('JOB_CREATED') || String(log.id || '').includes('job-created');
                             const isInit = String(log.remarkType || '').includes('INITIAL_LAUNCH') || String(log.id || '').includes('initial-launch');
                             const isComp = String(log.remarkType || '').includes('JOB_COMPLETED') || String(log.id || '').includes('completed-summary');
                             const isSplit = String(log.remarkType || '').includes('SPLIT');
                             const isInc = !isRej && (isSplit || log.remarkType === 'INCOMPLETE_MOVEMENT' || ((log.qtyForwarded || 0) < (log.qtyReceived || 0) && (log.qtyReceived || 0) > 0));
-                            
+
                             const stageName = log.stage?.name || log.stageName || 'Stage Movement';
                             const subNo = log.subJobCard?.subJobCardNo || historyModalJob.jobCardNo;
                             const opName = log.createdBy?.name || 'Shop Floor Operator';
@@ -8885,15 +8865,14 @@ export default function JobCardsPage() {
                             return (
                               <div key={log.id || idx} className="relative group">
                                 {/* Dot on timeline */}
-                                <div className={`absolute -left-7 top-4 w-6 h-6 rounded-full border-2 border-white shadow-xs flex items-center justify-center ${
-                                  isRej ? 'bg-rose-600 text-white' :
+                                <div className={`absolute -left-7 top-4 w-6 h-6 rounded-full border-2 border-white shadow-xs flex items-center justify-center ${isRej ? 'bg-rose-600 text-white' :
                                   isComp ? 'bg-emerald-600 text-white' :
-                                  isCreated ? 'bg-indigo-600 text-white' :
-                                  isInit ? 'bg-slate-900 text-white' :
-                                  isSplit ? 'bg-amber-500 text-white' :
-                                  isInc ? 'bg-amber-500 text-white' :
-                                  'bg-emerald-600 text-white'
-                                }`}>
+                                    isCreated ? 'bg-indigo-600 text-white' :
+                                      isInit ? 'bg-slate-900 text-white' :
+                                        isSplit ? 'bg-amber-500 text-white' :
+                                          isInc ? 'bg-amber-500 text-white' :
+                                            'bg-emerald-600 text-white'
+                                  }`}>
                                   {isRej ? (
                                     <AlertTriangle className="w-3 h-3" />
                                   ) : isComp ? (
@@ -9155,7 +9134,7 @@ export default function JobCardsPage() {
         <Portal>
           <div className="fixed inset-0 bg-slate-950/75 backdrop-blur-sm z-[9999] flex items-center justify-center p-3 sm:p-6 overflow-y-auto">
             <div className="bg-white border border-slate-200/90 rounded-3xl w-full max-w-2xl shadow-2xl animate-in fade-in zoom-in-95 duration-200 text-slate-900 flex flex-col max-h-[92vh] overflow-hidden my-auto">
-              
+
               {/* Modal Header */}
               <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 bg-slate-50/80 shrink-0">
                 <div className="flex items-center gap-3.5">
@@ -9176,8 +9155,8 @@ export default function JobCardsPage() {
                     </p>
                   </div>
                 </div>
-                
-                <button 
+
+                <button
                   onClick={() => { setIsDispatchModalOpen(false); setDispatchTargetJob(null); }}
                   className="w-8 h-8 rounded-full bg-slate-200/60 hover:bg-slate-200 flex items-center justify-center text-slate-500 hover:text-slate-900 transition-colors cursor-pointer"
                 >
@@ -9372,7 +9351,7 @@ export default function JobCardsPage() {
         <Portal>
           <div className="fixed inset-0 bg-slate-950/75 backdrop-blur-sm z-[9999] flex items-center justify-center p-3 sm:p-6 overflow-y-auto">
             <div className="bg-white border border-slate-200/90 rounded-3xl w-full max-w-lg shadow-2xl animate-in fade-in zoom-in-95 duration-200 text-slate-900 flex flex-col max-h-[92vh] overflow-hidden my-auto">
-              
+
               {/* Modal Header */}
               <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 bg-emerald-50/70 shrink-0">
                 <div className="flex items-center gap-3">
@@ -9388,8 +9367,8 @@ export default function JobCardsPage() {
                     </p>
                   </div>
                 </div>
-                
-                <button 
+
+                <button
                   onClick={() => { setIsDeliveryModalOpen(false); setSelectedDispatchForDelivery(null); }}
                   className="w-8 h-8 rounded-full bg-slate-200/60 hover:bg-slate-200 flex items-center justify-center text-slate-500 hover:text-slate-900 transition-colors cursor-pointer"
                 >
@@ -9599,11 +9578,11 @@ export default function JobCardsPage() {
       {/* MODAL 10: FULL-RESOLUTION PHOTO LIGHTBOX MODAL */}
       {podLightbox && (
         <Portal>
-          <div 
+          <div
             className="fixed inset-0 bg-slate-950/85 backdrop-blur-md z-[99999] flex items-center justify-center p-4 animate-in fade-in duration-200"
             onClick={() => setPodLightbox(null)}
           >
-            <div 
+            <div
               className="relative max-w-4xl max-h-[90vh] bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shadow-2xl flex flex-col"
               onClick={(e) => e.stopPropagation()}
             >
@@ -9633,9 +9612,9 @@ export default function JobCardsPage() {
                 </div>
               </div>
               <div className="p-4 overflow-auto flex items-center justify-center max-h-[calc(90vh-60px)] bg-slate-950/50">
-                <img 
-                  src={podLightbox} 
-                  alt="Delivery Proof Document" 
+                <img
+                  src={podLightbox}
+                  alt="Delivery Proof Document"
                   className="max-h-[75vh] w-auto max-w-full object-contain rounded-lg shadow-lg border border-slate-800"
                 />
               </div>

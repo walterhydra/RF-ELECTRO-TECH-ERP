@@ -419,7 +419,7 @@ export default function DepartmentProductionTimeAnalysisPage() {
 
           <div>
             <label className="block text-[11px] font-bold text-slate-500 mb-1">
-              Job Flow Category (D / S / M)
+              {lockedCategory ? 'Job Flow Category' : 'Job Flow Category (D / S / M)'}
             </label>
             <select
               value={selectedCategory}

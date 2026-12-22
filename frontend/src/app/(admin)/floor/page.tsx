@@ -97,9 +97,16 @@ export default function FloorMonitorPage() {
         if (activeCat) {
           const norm = (s: string) =>
             String(s || '').toLowerCase().replace(/^\d+[\.\s\-]+/, '').replace(/[^a-z0-9]/g, '').trim();
-          const flowStages = JOB_CATEGORY_META[activeCat]?.flows?.[0]?.stages || [];
           const orderMap = new Map<string, number>();
-          flowStages.forEach((st, idx) => orderMap.set(norm(st), idx));
+          let orderIdx = 0;
+          for (const fl of JOB_CATEGORY_META[activeCat]?.flows || []) {
+            for (const st of fl.stages) {
+              const slug = norm(st);
+              if (slug && !orderMap.has(slug)) {
+                orderMap.set(slug, orderIdx++);
+              }
+            }
+          }
           if (orderMap.size > 0) {
             activeStages = activeStages
               .filter((s) => orderMap.has(norm(s.name)))

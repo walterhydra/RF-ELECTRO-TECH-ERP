@@ -3,7 +3,9 @@ import { PrismaService } from '../../prisma/prisma.service';
 import {
   CATEGORY_FLOW_DEFINITIONS,
   detectCategoryFromPartCode,
+  getSFlowDefinition,
   normalizeCategory,
+  normalizeSFlowName,
   resolveEffectiveJobCategory,
 } from '../../common/utils/job-category.util';
 
@@ -24,12 +26,18 @@ export class ReportsService {
     filterCategory: 'D' | 'S' | 'M' | null,
   ): T[] {
     if (!filterCategory) return stages;
-    const flowStages = CATEGORY_FLOW_DEFINITIONS[filterCategory]?.[0]?.stageNames || [];
-    if (flowStages.length === 0) return stages;
+    const flowDefs = CATEGORY_FLOW_DEFINITIONS[filterCategory] || [];
     const orderMap = new Map<string, number>();
-    flowStages.forEach((s, idx) => {
-      orderMap.set(this.normalizeStageSlug(s), idx);
-    });
+    let orderIdx = 0;
+    for (const fl of flowDefs) {
+      for (const s of fl.stageNames) {
+        const slug = this.normalizeStageSlug(s);
+        if (slug && !orderMap.has(slug)) {
+          orderMap.set(slug, orderIdx++);
+        }
+      }
+    }
+    if (orderMap.size === 0) return stages;
     return stages
       .filter((st) => orderMap.has(this.normalizeStageSlug(st.name)))
       .sort(
@@ -951,9 +959,28 @@ export class ReportsService {
     };
   }
 
-  async getLiveProductionDashboard(shiftOverride?: string, category?: string) {
+  async getLiveProductionDashboard(shiftOverride?: string, category?: string, flowOverride?: string) {
     const filterCategory =
       category && category.toUpperCase() !== 'ALL' ? normalizeCategory(category) : null;
+    const rawFlowOverride = String(flowOverride || '').trim().toUpperCase();
+    const hasSFlowFilter =
+      filterCategory === 'S' &&
+      rawFlowOverride !== '' &&
+      rawFlowOverride !== 'ALL';
+    const selectedSFlowDef = hasSFlowFilter ? getSFlowDefinition(rawFlowOverride) : null;
+    const selectedFlowName = selectedSFlowDef ? selectedSFlowDef.name : null;
+
+    const matchesCategoryAndFlow = (jc: any): boolean => {
+      if (filterCategory && resolveEffectiveJobCategory(jc || {}) !== filterCategory) {
+        return false;
+      }
+      if (selectedFlowName) {
+        const cardFlowName = normalizeSFlowName(jc?.processFlowMaster?.name || '').toUpperCase();
+        const cardEffectiveFlow = getSFlowDefinition(cardFlowName).name;
+        return cardEffectiveFlow === selectedFlowName;
+      }
+      return true;
+    };
     // Use IST (UTC+05:30) day/month boundaries so "Today" & "This Month" match Indian shop floor time even on UTC servers
     const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
     const today = new Date();
@@ -1023,7 +1050,7 @@ export class ReportsService {
       orderBy: { createdAt: 'desc' },
     }).catch(() => []);
     const allJobCards = filterCategory
-      ? rawAllJobCards.filter((jc: any) => resolveEffectiveJobCategory(jc) === filterCategory)
+      ? rawAllJobCards.filter((jc: any) => matchesCategoryAndFlow(jc))
       : rawAllJobCards;
 
     const rawAllSubCards = await this.prisma.subJobCard.findMany({
@@ -1044,7 +1071,7 @@ export class ReportsService {
       }
     }).catch(() => []);
     const allSubCards = filterCategory
-      ? rawAllSubCards.filter((s: any) => resolveEffectiveJobCategory(s.jobCard || {}) === filterCategory)
+      ? rawAllSubCards.filter((s: any) => matchesCategoryAndFlow(s.jobCard))
       : rawAllSubCards;
 
     // 3. Month & Today Movements
@@ -1065,7 +1092,7 @@ export class ReportsService {
       }
     }).catch(() => []);
     const monthMovements = filterCategory
-      ? rawMonthMovements.filter((m: any) => resolveEffectiveJobCategory(m.subJobCard?.jobCard || {}) === filterCategory)
+      ? rawMonthMovements.filter((m: any) => matchesCategoryAndFlow(m.subJobCard?.jobCard))
       : rawMonthMovements;
 
     const rawTodayMovements = await this.prisma.stageMovementLog.findMany({
@@ -1088,7 +1115,7 @@ export class ReportsService {
       orderBy: { createdAt: 'desc' }
     }).catch(() => []);
     const todayMovements = filterCategory
-      ? rawTodayMovements.filter((m: any) => resolveEffectiveJobCategory(m.subJobCard?.jobCard || {}) === filterCategory)
+      ? rawTodayMovements.filter((m: any) => matchesCategoryAndFlow(m.subJobCard?.jobCard))
       : rawTodayMovements;
 
     // 4. Dispatches
@@ -1105,7 +1132,7 @@ export class ReportsService {
       orderBy: { createdAt: 'asc' },
     }).catch(() => []);
     const monthDispatches = filterCategory
-      ? rawMonthDispatches.filter((d: any) => resolveEffectiveJobCategory(d.jobCard || {}) === filterCategory)
+      ? rawMonthDispatches.filter((d: any) => matchesCategoryAndFlow(d.jobCard))
       : rawMonthDispatches;
 
     const rawTodayDispatches = await this.prisma.dispatch.findMany({
@@ -1120,7 +1147,7 @@ export class ReportsService {
       },
     }).catch(() => []);
     const todayDispatches = filterCategory
-      ? rawTodayDispatches.filter((d: any) => resolveEffectiveJobCategory(d.jobCard || {}) === filterCategory)
+      ? rawTodayDispatches.filter((d: any) => matchesCategoryAndFlow(d.jobCard))
       : rawTodayDispatches;
 
     // Helper: calculate canonical Area Sqm for a JobCard (prefer custPnlAreaSqm entered on Job Card over +10% prodPnlAreaSqm)
@@ -1270,8 +1297,8 @@ export class ReportsService {
       const rawQtyOut = Number(m.qtyForwarded ?? 0);
       if (rawQtyOut <= 0) return;
 
-      // Derive unit physical area from the immutable parent JobCard first so split/merged sub-lots stay consistent
-      const jcArea = Number(jc?.custPnlAreaSqm || jc?.prodPnlAreaSqm || 0);
+      // Derive unit physical area from the immutable parent JobCard first (falling back to panel-qty estimate if area was unset)
+      const jcArea = getJobCardAreaSqm(jc);
       const jcPcb = getMasterPcbQty(jc);
       const subArea = Number(sub?.custPnlAreaSqm || sub?.prodPnlAreaSqm || 0);
       const subPcb = Number(sub?.totalPcbQty || sub?.qty || sub?.custPnlQty || 0);
@@ -1428,6 +1455,16 @@ export class ReportsService {
       const clean = rawName.replace(/^\d+\.\s*/, '').trim();
       const upper = clean.toUpperCase();
       if (upper === 'SHEARING' || upper === 'SHR') return 'Shearing';
+      if (upper === 'CIRCUIT PRINT' || upper === 'CIR-PRT') return 'Circuit Print';
+      if (upper === 'CCD') return 'CCD';
+      if (upper === 'AVI / QC' || upper === 'AVI-QC') return 'AVI / QC';
+      if (upper === 'CIRCUIT PRINT & ETCH' || upper === 'CIR-ETC') return 'Circuit Print & Etch';
+      if (upper === 'QC' || upper === 'S-QC') return 'QC';
+      if (upper === 'MASKING PRINT' || upper === 'MSK-PRT') return 'Masking Print';
+      if (upper === 'TOOL / ROUTING' || upper === 'TL-RTE') return 'Tool / Routing';
+      if (upper === 'V-CUT' || upper === 'VCUT') return 'V-Cut';
+      if (upper === 'OSP / LACQUER' || upper === 'OSP-LAC') return 'OSP / Lacquer';
+      if (upper === 'DISPATCH' || upper === 'DSP') return 'Dispatch';
       if (upper === 'DRILLING' || upper === 'DRL') return 'Drilling';
       if (upper === 'DRL-QC') return 'Drill QC';
       if (upper === 'DML') return 'DML Line';
@@ -1497,6 +1534,25 @@ export class ReportsService {
       'PDI INSPECTION': 25,
       'PACKING': 30,
       'PKG': 30,
+      'CIRCUIT PRINT': 25,
+      'CIR-PRT': 25,
+      'CCD': 25,
+      'AVI / QC': 20,
+      'AVI-QC': 20,
+      'CIRCUIT PRINT & ETCH': 20,
+      'CIR-ETC': 20,
+      'QC': 20,
+      'S-QC': 20,
+      'MASKING PRINT': 25,
+      'MSK-PRT': 25,
+      'TOOL / ROUTING': 25,
+      'TL-RTE': 25,
+      'V-CUT': 20,
+      'VCUT': 20,
+      'OSP / LACQUER': 20,
+      'OSP-LAC': 20,
+      'DISPATCH': 30,
+      'DSP': 30,
     };
 
     const deptColors = ['#3B82F6', '#10B981', '#6366F1', '#F59E0B', '#EC4899', '#8B5CF6', '#14B8A6', '#F97316', '#06B6D4', '#84CC16', '#E11D48'];
@@ -1525,26 +1581,119 @@ export class ReportsService {
       return (stats.todaySqm || 0) > 0 || (stats.running || 0) > 0 || (stats.waiting || 0) > 0 || (stats.hold || 0) > 0;
     };
 
-    // Scope and order dashboard stage list to match the selected D / S / M flow (in ALL mode, keep standard 20 stages + any active M1 extra stage)
+    // Scope and order dashboard stage list to match the selected D / S (or S1 / S2) / M flow
     let activeStageList = baseStageList;
     if (filterCategory && CATEGORY_FLOW_DEFINITIONS[filterCategory]) {
+      const targetFlowDefs = selectedSFlowDef
+        ? [selectedSFlowDef]
+        : CATEGORY_FLOW_DEFINITIONS[filterCategory];
       const flowOrderMap = new Map<string, number>();
-      for (const flowDef of CATEGORY_FLOW_DEFINITIONS[filterCategory]) {
-        flowDef.stageNames.forEach((stName, idx) => {
+      if (targetFlowDefs.length === 1) {
+        const orderedNames = targetFlowDefs[0].stageNames;
+        orderedNames.forEach((stName, idx) => {
           const slug = cleanStageSlug(stName);
           if (slug && !flowOrderMap.has(slug)) {
             flowOrderMap.set(slug, idx + 1);
           }
         });
-      }
-      const matched = baseStageList.filter(
-        (s: any) =>
-          flowOrderMap.has(cleanStageSlug(s.name)) ||
-          flowOrderMap.has(cleanStageSlug(s.code)) ||
-          hasStageActivity(s),
-      );
-      if (matched.length > 0) {
-        activeStageList = [...matched].sort((a: any, b: any) => {
+        const matched = baseStageList.filter(
+          (s: any) =>
+            flowOrderMap.has(cleanStageSlug(s.name)) ||
+            flowOrderMap.has(cleanStageSlug(s.code)) ||
+            hasStageActivity(s),
+        );
+        // For S1/S2, guarantee every canonical stage appears even if DB process_stages row isn't seeded yet
+        if (filterCategory === 'S') {
+          const matchedSlugs = new Set<string>();
+          matched.forEach((s: any) => {
+            matchedSlugs.add(cleanStageSlug(s.name));
+            matchedSlugs.add(cleanStageSlug(s.code));
+          });
+          const canonicalMissing = orderedNames
+            .filter((stName) => !matchedSlugs.has(cleanStageSlug(stName)))
+            .map((stName, idx) => {
+              const cleanLabel = stName.replace(/^\d+[\.\s\-]+/, '').trim();
+              return {
+                id: `CANON_S_${cleanStageSlug(stName)}`,
+                name: stName,
+                code: cleanLabel.replace(/[^A-Za-z0-9]/g, '').slice(0, 8).toUpperCase(),
+                defaultOrder: 100 + idx,
+              };
+            });
+          activeStageList = [...matched, ...canonicalMissing].sort((a: any, b: any) => {
+            const ordA =
+              flowOrderMap.get(cleanStageSlug(a.name)) ??
+              flowOrderMap.get(cleanStageSlug(a.code)) ??
+              1000 + (a.defaultOrder || 0);
+            const ordB =
+              flowOrderMap.get(cleanStageSlug(b.name)) ??
+              flowOrderMap.get(cleanStageSlug(b.code)) ??
+              1000 + (b.defaultOrder || 0);
+            return ordA - ordB;
+          });
+        } else if (matched.length > 0) {
+          activeStageList = [...matched].sort((a: any, b: any) => {
+            const ordA =
+              flowOrderMap.get(cleanStageSlug(a.name)) ??
+              flowOrderMap.get(cleanStageSlug(a.code)) ??
+              1000 + (a.defaultOrder || 0);
+            const ordB =
+              flowOrderMap.get(cleanStageSlug(b.name)) ??
+              flowOrderMap.get(cleanStageSlug(b.code)) ??
+              1000 + (b.defaultOrder || 0);
+            return ordA - ordB;
+          });
+        }
+      } else {
+        // Combined S1 + S2 view: interleave flow-specific stages cleanly in sequence order
+        const combinedRank = (stName: string) => {
+          const slug = cleanStageSlug(stName);
+          const s1Idx = CATEGORY_FLOW_DEFINITIONS.S[0].stageNames.findIndex((n) => cleanStageSlug(n) === slug);
+          const s2Idx = CATEGORY_FLOW_DEFINITIONS.S[1].stageNames.findIndex((n) => cleanStageSlug(n) === slug);
+          if (s1Idx >= 0 && s2Idx >= 0) return (s1Idx + s2Idx) / 2;
+          if (s1Idx >= 0) return s1Idx;
+          if (s2Idx >= 0) return s2Idx + 0.1;
+          return 999;
+        };
+        const orderedUnique: string[] = [];
+        const seen = new Set<string>();
+        for (const flowDef of targetFlowDefs) {
+          for (const stName of flowDef.stageNames) {
+            const slug = cleanStageSlug(stName);
+            if (slug && !seen.has(slug)) {
+              seen.add(slug);
+              orderedUnique.push(stName);
+            }
+          }
+        }
+        orderedUnique
+          .sort((a, b) => combinedRank(a) - combinedRank(b))
+          .forEach((stName, idx) => {
+            flowOrderMap.set(cleanStageSlug(stName), idx + 1);
+          });
+        const matched = baseStageList.filter(
+          (s: any) =>
+            flowOrderMap.has(cleanStageSlug(s.name)) ||
+            flowOrderMap.has(cleanStageSlug(s.code)) ||
+            hasStageActivity(s),
+        );
+        const matchedSlugs = new Set<string>();
+        matched.forEach((s: any) => {
+          matchedSlugs.add(cleanStageSlug(s.name));
+          matchedSlugs.add(cleanStageSlug(s.code));
+        });
+        const canonicalMissing = orderedUnique
+          .filter((stName) => !matchedSlugs.has(cleanStageSlug(stName)))
+          .map((stName, idx) => {
+            const cleanLabel = stName.replace(/^\d+[\.\s\-]+/, '').trim();
+            return {
+              id: `CANON_S_${cleanStageSlug(stName)}`,
+              name: stName,
+              code: cleanLabel.replace(/[^A-Za-z0-9]/g, '').slice(0, 8).toUpperCase(),
+              defaultOrder: 100 + idx,
+            };
+          });
+        activeStageList = [...matched, ...canonicalMissing].sort((a: any, b: any) => {
           const ordA =
             flowOrderMap.get(cleanStageSlug(a.name)) ??
             flowOrderMap.get(cleanStageSlug(a.code)) ??
@@ -1604,38 +1753,57 @@ export class ReportsService {
       d.rank = i + 1;
     });
 
-    // 9. Bottom Visual Movement Pipeline with readable stage names
-    const pipelineStages = activeStageList.map((stage: any, idx: number) => {
-      const cleanName = formatStageDisplayName(stage.name);
-      const stageCodeUpper = (stage.code || '').toUpperCase().trim();
-      const stageNameUpper = (stage.name || '').toUpperCase().trim();
-      const stageStats = stageWipMap[stage.id] || stageWipMap[stageNameUpper] || stageWipMap[stageCodeUpper] || { running: 0, waiting: 0, hold: 0, todaySqm: 0 };
-      const todaySqm = Number((stageStats.todaySqm || 0).toFixed(1));
-      const outJobs = stageOutJobsMap[stage.id] || stageOutJobsMap[stageNameUpper] || stageOutJobsMap[stageCodeUpper] || [];
+    // 9. Bottom Visual Movement Pipeline with readable stage names (avoid duplicate DISPATCH node for S1/S2/M1)
+    const dispatchStageInList = activeStageList.find(
+      (s: any) =>
+        cleanStageSlug(s.name) === 'dispatch' ||
+        String(s.code || '').toUpperCase().trim() === 'DSP',
+    );
+    const pipelineStages = activeStageList
+      .filter(
+        (s: any) =>
+          !(
+            cleanStageSlug(s.name) === 'dispatch' ||
+            String(s.code || '').toUpperCase().trim() === 'DSP'
+          ),
+      )
+      .map((stage: any, idx: number) => {
+        const cleanName = formatStageDisplayName(stage.name);
+        const stageCodeUpper = (stage.code || '').toUpperCase().trim();
+        const stageNameUpper = (stage.name || '').toUpperCase().trim();
+        const stageStats = stageWipMap[stage.id] || stageWipMap[stageNameUpper] || stageWipMap[stageCodeUpper] || { running: 0, waiting: 0, hold: 0, todaySqm: 0 };
+        const todaySqm = Number((stageStats.todaySqm || 0).toFixed(1));
+        const outJobs = stageOutJobsMap[stage.id] || stageOutJobsMap[stageNameUpper] || stageOutJobsMap[stageCodeUpper] || [];
 
-      return {
-        name: cleanName,
-        shortCode: stage.code || cleanName.substring(0, 8).toUpperCase(),
-        color: deptColors[idx % deptColors.length],
-        todaySqm: todaySqm,
-        running: stageStats.running,
-        waiting: stageStats.waiting,
-        hold: stageStats.hold,
-        outJobsCount: outJobs.length,
-        outJobs: outJobs,
-        isDispatch: false,
-      };
-    });
+        return {
+          name: cleanName,
+          shortCode: stage.code || cleanName.substring(0, 8).toUpperCase(),
+          color: deptColors[idx % deptColors.length],
+          todaySqm: todaySqm,
+          running: stageStats.running,
+          waiting: stageStats.waiting,
+          hold: stageStats.hold,
+          outJobsCount: outJobs.length,
+          outJobs: outJobs,
+          isDispatch: false,
+        };
+      });
 
-    // Final Dispatch Node
+    // Final Dispatch Node (merges real DISPATCH stage WIP counts if present in the active flow)
+    const dispatchStageStats = dispatchStageInList
+      ? stageWipMap[dispatchStageInList.id] ||
+        stageWipMap[(dispatchStageInList.name || '').toUpperCase().trim()] ||
+        stageWipMap[(dispatchStageInList.code || '').toUpperCase().trim()] ||
+        { running: 0, waiting: 0, hold: 0, todaySqm: 0 }
+      : { running: 0, waiting: 0, hold: 0, todaySqm: 0 };
     pipelineStages.push({
-      name: 'Dispatch Ready',
+      name: 'Dispatch',
       shortCode: 'DSP',
       color: '#059669',
       todaySqm: todayDispatchedSqm,
-      running: 0,
-      waiting: 0,
-      hold: 0,
+      running: dispatchStageStats.running || 0,
+      waiting: dispatchStageStats.waiting || 0,
+      hold: dispatchStageStats.hold || 0,
       outJobsCount: todayDispatches.length,
       outJobs: [],
       isDispatch: true,
@@ -1668,7 +1836,7 @@ export class ReportsService {
     }).catch(() => []);
     const breakdownMovements = filterCategory
       ? rawBreakdownMovements.filter(
-        (bm: any) => resolveEffectiveJobCategory(bm.subJobCard?.jobCard || {}) === filterCategory,
+        (bm: any) => matchesCategoryAndFlow(bm.subJobCard?.jobCard),
       )
       : rawBreakdownMovements;
 
@@ -1708,7 +1876,7 @@ export class ReportsService {
         },
       }).catch(() => []);
       pendingQcReviews = pendingLogs.filter(
-        (l: any) => resolveEffectiveJobCategory(l.subJobCard?.jobCard || {}) === filterCategory,
+        (l: any) => matchesCategoryAndFlow(l.subJobCard?.jobCard),
       ).length;
     } else {
       pendingQcReviews = await this.prisma.stageMovementLog.count({
@@ -1728,6 +1896,8 @@ export class ReportsService {
 
     return {
       shift: activeShift,
+      activeCategory: filterCategory || 'ALL',
+      activeFlow: selectedFlowName || 'ALL',
       timestamp: new Date().toISOString(),
       kpis: {
         monthRejectionPercent: monthRejectionRate,

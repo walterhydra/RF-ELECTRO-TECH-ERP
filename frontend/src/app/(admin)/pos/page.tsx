@@ -462,7 +462,7 @@ export default function POsPage() {
                       <span className="font-semibold text-slate-900 text-xs truncate max-w-[160px]">{po.product?.name || '—'}</span>
                       <div className="flex items-center gap-1 mt-0.5 font-mono text-xs">
                         <span className="px-1.5 py-0.2 rounded bg-blue-50 border border-blue-200 text-blue-700 font-bold text-[11px]">
-                          {po.product?.specCardNo || 'D000'}
+                          {po.product?.specCardNo || '—'}
                         </span>
                         <span className="px-1.5 py-0.2 rounded bg-purple-50 border border-purple-200 text-purple-700 font-semibold text-[11px]">
                           {po.product?.layers || 2}L

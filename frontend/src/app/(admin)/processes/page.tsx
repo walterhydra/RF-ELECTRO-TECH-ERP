@@ -2,6 +2,8 @@
 
 import React, { useState, useEffect } from "react";
 import { getApiBaseUrl, fetchApi } from "@/lib/utils";
+import { getActiveCategoryOrNull } from "@/lib/active-module";
+import { getFlowDisplayLabel, JOB_CATEGORY_META, JobCategory } from "@/lib/job-category";
 import {
   Layers,
   Plus,
@@ -94,8 +96,20 @@ export default function ProcessesPage() {
 
   const [flowName, setFlowName] = useState("");
   const [flowCategory, setFlowCategory] = useState<"D" | "S" | "M">("D");
+  const [lockedCategory, setLockedCategory] = useState<JobCategory | null>(null);
   const [selectedStageIds, setSelectedStageIds] = useState<string[]>([]);
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    const syncModule = () => {
+      const cat = getActiveCategoryOrNull();
+      setLockedCategory(cat);
+      if (cat) setFlowCategory(cat);
+    };
+    syncModule();
+    window.addEventListener("erp-module-changed", syncModule);
+    return () => window.removeEventListener("erp-module-changed", syncModule);
+  }, []);
 
   useEffect(() => {
     fetchApi('/process-stages')
@@ -156,9 +170,10 @@ export default function ProcessesPage() {
   };
 
   const handleOpenAddFlow = () => {
+    const targetCat = lockedCategory || "D";
     setFlowName("");
-    setFlowCategory("D");
-    setSelectedStageIds(stages.map((s) => s.id));
+    setFlowCategory(targetCat);
+    setSelectedStageIds(categoryScopedStages.map((s) => s.id));
     setError("");
     setIsFlowModalOpen(true);
   };
@@ -277,8 +292,37 @@ export default function ProcessesPage() {
     }
   };
 
+  const normalizeStageSlug = (name?: string | null) =>
+    String(name || "")
+      .toLowerCase()
+      .replace(/^\d+[\.\s\-]+/, "")
+      .replace(/[^a-z0-9]/g, "")
+      .trim();
+
+  const categoryScopedStages = lockedCategory
+    ? (() => {
+        const orderMap = new Map<string, number>();
+        let orderIdx = 0;
+        for (const fl of JOB_CATEGORY_META[lockedCategory].flows) {
+          for (const st of fl.stages) {
+            const slug = normalizeStageSlug(st);
+            if (slug && !orderMap.has(slug)) {
+              orderMap.set(slug, orderIdx++);
+            }
+          }
+        }
+        return stages
+          .filter((s) => orderMap.has(normalizeStageSlug(s.name)))
+          .sort(
+            (a, b) =>
+              (orderMap.get(normalizeStageSlug(a.name)) ?? 999) -
+              (orderMap.get(normalizeStageSlug(b.name)) ?? 999),
+          );
+      })()
+    : stages;
+
   // Filtered list by Search and Department
-  const filteredStages = stages.filter((s) => {
+  const filteredStages = categoryScopedStages.filter((s) => {
     const matchesSearch =
       s.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
       (s.code && s.code.toLowerCase().includes(searchTerm.toLowerCase())) ||
@@ -289,9 +333,16 @@ export default function ProcessesPage() {
     return matchesSearch && matchesDept;
   });
 
-  const filteredFlows = flows.filter((f) =>
-    f.name.toLowerCase().includes(searchTerm.toLowerCase())
-  );
+  const filteredFlows = flows
+    .filter((f) =>
+      lockedCategory ? (f.category || "D") === lockedCategory : true,
+    )
+    .filter((f) =>
+      f.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      getFlowDisplayLabel(f.name, f.totalSteps || f.steps?.length || 0)
+        .toLowerCase()
+        .includes(searchTerm.toLowerCase()),
+    );
 
   return (
     <div className="space-y-6 p-6 max-w-[1400px] mx-auto pb-16 bg-slate-100 min-h-screen text-slate-900 font-sans">
@@ -308,7 +359,7 @@ export default function ProcessesPage() {
                 Process Master & Shop Floor Routing
               </h1>
               <span className="px-2.5 py-0.5 rounded-full text-[10px] font-mono bg-blue-50 text-blue-700 font-semibold border border-blue-200">
-                12 Master Stages
+                {categoryScopedStages.length} Master Stages
               </span>
             </div>
             <p className="text-xs text-slate-500 mt-0.5">
@@ -577,7 +628,7 @@ export default function ProcessesPage() {
                   <div>
                     <div className="flex items-center gap-2 flex-wrap">
                       <h3 className="text-base font-bold text-slate-900">
-                        {flow.name}
+                        {getFlowDisplayLabel(flow.name, flow.totalSteps || flow.steps?.length || 0)}
                       </h3>
                       <span className="px-2 py-0.5 rounded-md text-[10px] font-mono font-extrabold bg-slate-100 text-slate-700 border border-slate-200">
                         {flow.category || "D"} NUMBER FLOW
@@ -805,7 +856,7 @@ export default function ProcessesPage() {
                     required
                     value={flowName}
                     onChange={(e) => setFlowName(e.target.value)}
-                    placeholder="e.g. SF-03 Custom Flow"
+                    placeholder={lockedCategory === "S" ? "e.g. S3 Custom Flow" : lockedCategory === "M" ? "e.g. M2 Custom Flow" : "e.g. SF-03 Custom Flow"}
                     className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-slate-900 focus:bg-white focus:outline-none focus:border-amber-500 text-xs font-medium"
                   />
                 </div>
@@ -814,13 +865,21 @@ export default function ProcessesPage() {
                     JOB CATEGORY *
                   </label>
                   <select
-                    value={flowCategory}
-                    onChange={(e) => setFlowCategory(e.target.value as "D" | "S" | "M")}
-                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-slate-900 focus:bg-white focus:outline-none focus:border-amber-500 text-xs font-bold"
+                    value={lockedCategory || flowCategory}
+                    disabled={Boolean(lockedCategory)}
+                    onChange={(e) => {
+                      if (lockedCategory) return;
+                      setFlowCategory(e.target.value as "D" | "S" | "M");
+                    }}
+                    className={`w-full border border-slate-200 rounded-xl px-3.5 py-2 text-slate-900 focus:bg-white focus:outline-none focus:border-amber-500 text-xs font-bold ${
+                      lockedCategory ? "bg-slate-100 cursor-not-allowed opacity-90" : "bg-slate-50"
+                    }`}
                   >
-                    <option value="D">D Number</option>
-                    <option value="S">S Number</option>
-                    <option value="M">M Number</option>
+                    {(lockedCategory ? [lockedCategory] : (["D", "S", "M"] as const)).map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat} Number
+                      </option>
+                    ))}
                   </select>
                 </div>
               </div>
@@ -830,7 +889,7 @@ export default function ProcessesPage() {
                   <Layers className="w-4 h-4" /> Select Included Stages ({selectedStageIds.length} Stages)
                 </span>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-56 overflow-y-auto pr-1">
-                  {stages.map((stage) => {
+                  {categoryScopedStages.map((stage) => {
                     const isSelected = selectedStageIds.includes(stage.id);
                     return (
                       <button

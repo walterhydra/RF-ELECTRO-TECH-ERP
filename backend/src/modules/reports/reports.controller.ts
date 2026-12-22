@@ -17,9 +17,14 @@ export class ReportsController {
   getLiveProductionDashboard(
     @Query('shift') shift?: string,
     @Query('category') category?: string,
+    @Query('flow') flow?: string,
     @Req() req?: any,
   ) {
-    return this.reportsService.getLiveProductionDashboard(shift, resolveRequestCategory(category, req) || undefined);
+    return this.reportsService.getLiveProductionDashboard(
+      shift,
+      resolveRequestCategory(category, req) || undefined,
+      flow,
+    );
   }
 
   @Get('rejection-summary')

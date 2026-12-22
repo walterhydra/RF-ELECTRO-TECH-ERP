@@ -6,9 +6,10 @@ import { MachineBreakdownItem } from '@/services/dashboardService';
 
 interface MachineBreakdownTableProps {
   data: MachineBreakdownItem[];
+  scopeBadge?: string;
 }
 
-export const MachineBreakdownTable: React.FC<MachineBreakdownTableProps> = ({ data }) => {
+export const MachineBreakdownTable: React.FC<MachineBreakdownTableProps> = ({ data, scopeBadge }) => {
   return (
     <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm flex flex-col">
       {/* Header */}
@@ -18,13 +19,22 @@ export const MachineBreakdownTable: React.FC<MachineBreakdownTableProps> = ({ da
             <Wrench className="w-4 h-4" />
           </div>
           <div>
-            <h2 className="text-xs lg:text-sm font-bold text-slate-900 flex items-center gap-2">
-              Live Machine Breakdown
+            <h2 className="text-xs lg:text-sm font-bold text-slate-900 flex flex-wrap items-center gap-1.5">
+              <span>Live Machine Breakdown</span>
+              {scopeBadge && (
+                <span className="px-1.5 py-0.5 rounded text-[9.5px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 uppercase tracking-wide">
+                  {scopeBadge}
+                </span>
+              )}
             </h2>
             <p className="text-[11px] text-slate-500">Active maintenance tracking</p>
           </div>
         </div>
-        <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-rose-50 text-rose-700 border border-rose-200">
+        <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold border whitespace-nowrap shrink-0 ${
+          data.length > 0
+            ? 'bg-rose-50 text-rose-700 border-rose-200'
+            : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+        }`}>
           {data.length} Under Repair
         </span>
       </div>

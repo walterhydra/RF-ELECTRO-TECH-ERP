@@ -83,7 +83,9 @@ function StageUpdateContent() {
   const [qtyHold, setQtyHold] = useState(0);
   const [rejectionReason, setRejectionReason] = useState('');
   const [remarks, setRemarks] = useState('');
-  const [pendingWorkReason, setPendingWorkReason] = useState('Drilling & Hole Check Pending');
+  const [pendingWorkReason, setPendingWorkReason] = useState(
+    expectedCategory === 'S' ? 'Circuit Print Check Pending' : 'Drilling & Hole Check Pending',
+  );
   const [customPendingReason, setCustomPendingReason] = useState('');
 
   // Operator Stage Scoping state
@@ -395,14 +397,32 @@ function StageUpdateContent() {
                       onChange={(e) => setPendingWorkReason(e.target.value)}
                       className="w-full h-11 bg-slate-900 border border-amber-500/50 rounded-lg px-3 text-xs text-amber-200 font-mono focus:outline-none focus:ring-2 focus:ring-amber-400 font-bold"
                     >
-                      <option value="Drilling & Hole Check Pending">Drilling & Hole Check Pending</option>
-                      <option value="Solder Mask Touch-Up Required">Solder Mask Touch-Up Required</option>
-                      <option value="Legend Reprint Pending">Legend Reprint Pending</option>
-                      <option value="V-Cut / Edge Chamfer Pending">V-Cut / Edge Chamfer Pending</option>
-                      <option value="FQC AI Re-Inspection Required">FQC AI Re-Inspection Required</option>
-                      <option value="Copper Plating Thickness Check Pending">Copper Plating Thickness Check Pending</option>
-                      <option value="Etching / Track Touch-up Pending">Etching / Track Touch-up Pending</option>
-                      <option value="Other / Custom Pending Reason">Other / Custom Pending Reason</option>
+                      {expectedCategory === 'S' ? (
+                        <>
+                          <option value="Circuit Print Check Pending">Circuit Print Check Pending</option>
+                          <option value="CCD / Registration Check Pending">CCD / Registration Check Pending</option>
+                          <option value="AVI / QC Re-Inspection Pending">AVI / QC Re-Inspection Pending</option>
+                          <option value="Circuit Print & Etch Pending">Circuit Print & Etch Pending</option>
+                          <option value="Masking Print Touch-Up Required">Masking Print Touch-Up Required</option>
+                          <option value="Legend Reprint Pending">Legend Reprint Pending</option>
+                          <option value="Tool / Routing Pending">Tool / Routing Pending</option>
+                          <option value="V-Cut / Edge Chamfer Pending">V-Cut / Edge Chamfer Pending</option>
+                          <option value="OSP / Lacquer Touch-Up Pending">OSP / Lacquer Touch-Up Pending</option>
+                          <option value="FQC (AI) Re-Inspection Required">FQC (AI) Re-Inspection Required</option>
+                          <option value="Other / Custom Pending Reason">Other / Custom Pending Reason</option>
+                        </>
+                      ) : (
+                        <>
+                          <option value="Drilling & Hole Check Pending">Drilling & Hole Check Pending</option>
+                          <option value="Solder Mask Touch-Up Required">Solder Mask Touch-Up Required</option>
+                          <option value="Legend Reprint Pending">Legend Reprint Pending</option>
+                          <option value="V-Cut / Edge Chamfer Pending">V-Cut / Edge Chamfer Pending</option>
+                          <option value="FQC AI Re-Inspection Required">FQC AI Re-Inspection Required</option>
+                          <option value="Copper Plating Thickness Check Pending">Copper Plating Thickness Check Pending</option>
+                          <option value="Etching / Track Touch-up Pending">Etching / Track Touch-up Pending</option>
+                          <option value="Other / Custom Pending Reason">Other / Custom Pending Reason</option>
+                        </>
+                      )}
                     </select>
                   </div>
                   {pendingWorkReason === 'Other / Custom Pending Reason' && (
