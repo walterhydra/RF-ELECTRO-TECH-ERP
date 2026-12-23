@@ -378,7 +378,7 @@ export default function JobCardPdfPage() {
             </div>
             <div>
               <h2 className="text-lg sm:text-xl font-black text-slate-950 tracking-tight uppercase">
-                RF ELECTRO TECH (INDIA) PVT. LTD.
+                R.F. ELECTROTECH
               </h2>
               <p className="text-xs font-bold text-slate-700 uppercase tracking-wider mt-0.5">
                 PCB MANUFACTURING DIVISION • PRODUCTION ROUTE TRAVELER

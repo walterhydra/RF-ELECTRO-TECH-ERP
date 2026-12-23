@@ -235,7 +235,7 @@ const formatSStageName = (raw: string): string => {
   if (slug === 'toolrouting') return 'Tool / Routing';
   if (slug === 'vcut') return 'V-Cut';
   if (slug === 'bbt') return 'BBT';
-  if (slug === 'osplacquer') return 'OSP / Lacquer';
+  if (slug === 'osplacquer') return 'OSP / Lacquer / HAL';
   if (slug === 'fqcai') return 'FQC (AI)';
   if (slug === 'pdiaql') return 'PDI-AQL';
   if (slug === 'packing') return 'Packing';
@@ -342,7 +342,12 @@ function alignSDashboardToFlow(data: LiveDashboardData, flow?: string): LiveDash
     });
   }
 
-  const newBarChart: DeptBarChartItem[] = newOrderedRows.map((row) => ({
+  const hiddenDashSlugs = new Set(['qc', 'circuitprint']);
+  const visibleOrderedRows = newOrderedRows.filter(
+    (row) => !hiddenDashSlugs.has(cleanDashStageSlug(row.department)),
+  );
+
+  const newBarChart: DeptBarChartItem[] = visibleOrderedRows.map((row) => ({
     name: row.shortCode,
     fullName: row.department,
     sqm: row.todayProductionSqm,
@@ -351,18 +356,31 @@ function alignSDashboardToFlow(data: LiveDashboardData, flow?: string): LiveDash
   }));
 
   // Keep canonical S1/S2 stages ahead of legacy rows; sort active stages by SQM then canonical sequence
-  const newTable: DeptProductionRow[] = [...newOrderedRows]
+  const sortedTable: DeptProductionRow[] = [...visibleOrderedRows]
     .sort((a, b) => {
       const legacyDiff = Number(Boolean(a.isLegacyStage)) - Number(Boolean(b.isLegacyStage));
       if (legacyDiff !== 0) return legacyDiff;
       const sqmDiff = b.todayProductionSqm - a.todayProductionSqm;
       if (sqmDiff !== 0) return sqmDiff;
       return a.rank - b.rank;
-    })
-    .map((row, idx) => ({ ...row, rank: idx + 1 }));
+    });
+
+  // Place "Circuit Print & Etch" at #2 position (right after #1) in Dept Live Production table when present
+  const cpeIdx = sortedTable.findIndex(
+    (row) => cleanDashStageSlug(row.department) === 'circuitprintetch',
+  );
+  if (cpeIdx > 1) {
+    const [cpeRow] = sortedTable.splice(cpeIdx, 1);
+    sortedTable.splice(1, 0, cpeRow);
+  }
+
+  const newTable: DeptProductionRow[] = sortedTable.map((row, idx) => ({ ...row, rank: idx + 1 }));
 
   const dispatchExisting = existingPipeline.find((p) => p.isDispatch || matchDashboardStageSlug(p.name, p.shortCode, 'dispatch'));
-  const nonDispatchStages = canonicalStages.filter((s) => cleanDashStageSlug(s) !== 'dispatch');
+  const nonDispatchStages = canonicalStages.filter((s) => {
+    const slug = cleanDashStageSlug(s);
+    return slug !== 'dispatch' && !hiddenDashSlugs.has(slug);
+  });
 
   const newPipeline: PipelineStageItem[] = nonDispatchStages.map((stName, idx) => {
     const slug = cleanDashStageSlug(stName);
@@ -421,8 +439,26 @@ function alignSDashboardToFlow(data: LiveDashboardData, flow?: string): LiveDash
     return alert;
   });
 
+  const sTodayTargetMin = 300;
+  const sTodayTargetMax = 500;
+  const currentTodaySqm = Number(data.productionGauge?.currentSqm ?? data.kpis?.todayProductionSqm ?? 0);
+
   return {
     ...data,
+    kpis: {
+      ...data.kpis,
+      todayTargetMin: sTodayTargetMin,
+      todayTargetMax: sTodayTargetMax,
+    },
+    productionGauge: {
+      ...data.productionGauge,
+      currentSqm: currentTodaySqm,
+      targetSqm: sTodayTargetMin,
+      minTarget: sTodayTargetMin,
+      maxTarget: sTodayTargetMax,
+      progressPercent: sTodayTargetMin > 0 ? Math.min(100, Math.round((currentTodaySqm / sTodayTargetMin) * 100)) : 0,
+      requiredToAchieve: Math.max(0, Number((sTodayTargetMin - currentTodaySqm).toFixed(1))),
+    },
     deptProductionBarChart: newBarChart,
     deptProductionTable: newTable,
     pipelineStages: newPipeline,

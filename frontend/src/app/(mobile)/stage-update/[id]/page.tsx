@@ -161,9 +161,12 @@ function StageUpdateContent() {
     }
   }, [id, loadStageInfo, loadHistory]);
 
+  const isReadOnlyStageId = isOperator && !isSuperAdmin;
+
   // Validation logic
   const totalOut = qtyForwarded + qtyRejected + qtyHold;
   const isValid =
+    !isReadOnlyStageId &&
     stageMatches &&
     qtyReceived > 0 &&
     Boolean(stageInfo && qtyReceived <= stageInfo.wip.qtyTotal) &&
@@ -172,6 +175,7 @@ function StageUpdateContent() {
     (qtyRejected === 0 || rejectionReason.trim().length > 0);
 
   const validationIssues: string[] = [];
+  if (isReadOnlyStageId) validationIssues.push('Monitoring Access Only: Stage ID accounts cannot move or update job cards');
   if (!stageMatches) validationIssues.push(`Stage Mismatch: You are assigned to ${assignedStage}, not ${stageInfo?.currentStage?.name}`);
   if (qtyProcessed > qtyReceived) validationIssues.push('Processed cannot exceed received');
   if (totalOut > qtyProcessed) validationIssues.push('Forward + Reject + Hold cannot exceed processed');
@@ -531,6 +535,8 @@ function StageUpdateContent() {
                 <Loader2 className="w-5 h-5 animate-spin" />
                 <span>Submitting...</span>
               </>
+            ) : isReadOnlyStageId ? (
+              <span>Monitoring Access Only</span>
             ) : (
               <>
                 <CheckCircle2 className="w-5 h-5" />

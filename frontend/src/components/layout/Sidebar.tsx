@@ -4,7 +4,7 @@ import React from 'react';
 import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import Image from 'next/image';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { 
   LayoutDashboard, 
   Cpu, 
@@ -21,15 +21,17 @@ import {
   ArrowRight,
   X
 } from 'lucide-react';
-import { ERP_MODULE_META, ErpModuleMode, getActiveModule } from '@/lib/active-module';
+import { ERP_MODULE_META, ErpModuleMode, getActiveModule, setActiveModule } from '@/lib/active-module';
 
 export const Sidebar: React.FC = () => {
   const pathname = usePathname();
+  const router = useRouter();
   const [userRole, setUserRole] = React.useState('Super Admin');
   const [userEmail, setUserEmail] = React.useState('admin@rfelectro.com');
 
   const [isMobileOpen, setIsMobileOpen] = React.useState(false);
   const [isMobileScreen, setIsMobileScreen] = React.useState(false);
+  const [isSwitcherOpen, setIsSwitcherOpen] = React.useState(false);
 
   const [assignedStage, setAssignedStage] = React.useState<string | null>(null);
   const [activeModule, setActiveModuleState] = React.useState<ErpModuleMode>('ALL');
@@ -138,13 +140,62 @@ export const Sidebar: React.FC = () => {
         </div>
 
         {activeModule !== 'ALL' && (
-          <div className="px-4 pt-3 pb-1">
+          <div className="px-4 pt-3 pb-1 relative">
             <div className={`flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg border text-[10px] font-mono font-bold tracking-wider ${ERP_MODULE_META[activeModule].badgeClass}`}>
               <span>{ERP_MODULE_META[activeModule].shortLabel}</span>
-              <Link href="/" className="underline opacity-80 hover:opacity-100 whitespace-nowrap">
-                Switch
-              </Link>
+              <button
+                type="button"
+                onClick={() => setIsSwitcherOpen((prev) => !prev)}
+                className="underline opacity-85 hover:opacity-100 whitespace-nowrap cursor-pointer"
+              >
+                {isSwitcherOpen ? 'Close' : 'Switch'}
+              </button>
             </div>
+            {isSwitcherOpen && (
+              <div className="mt-1.5 bg-slate-900 border border-slate-700/90 rounded-xl p-1.5 shadow-xl space-y-1">
+                {(
+                  [
+                    { mode: 'S' as ErpModuleMode, label: 'S-JOB (Single Side)', dot: 'bg-emerald-400' },
+                    { mode: 'D' as ErpModuleMode, label: 'D-JOB (Double Side)', dot: 'bg-blue-400' },
+                    { mode: 'M' as ErpModuleMode, label: 'M-JOB (Multilayer)', dot: 'bg-purple-400' },
+                    { mode: 'QA' as ErpModuleMode, label: 'QA (Quality)', dot: 'bg-teal-400' },
+                    { mode: 'ALL' as ErpModuleMode, label: 'Full ERP (All)', dot: 'bg-slate-400' },
+                  ] as const
+                ).map((opt) => {
+                  const isCurrent = activeModule === opt.mode;
+                  return (
+                    <button
+                      key={opt.mode}
+                      type="button"
+                      onClick={() => {
+                        setActiveModule(opt.mode);
+                        setActiveModuleState(opt.mode);
+                        setIsSwitcherOpen(false);
+                        setIsMobileOpen(false);
+                        if (opt.mode === 'QA') {
+                          router.push('/rejections');
+                        } else if (activeModule === 'QA') {
+                          router.push('/dashboard');
+                        }
+                      }}
+                      className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ${
+                        isCurrent
+                          ? 'bg-slate-800 text-white border border-slate-600'
+                          : 'text-slate-300 hover:bg-slate-800/80 hover:text-white border border-transparent'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2 truncate">
+                        <span className={`w-2 h-2 rounded-full shrink-0 ${opt.dot}`} />
+                        <span className="truncate">{opt.label}</span>
+                      </span>
+                      {isCurrent && (
+                        <span className="text-[9px] font-mono text-emerald-400 shrink-0">ACTIVE</span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
 

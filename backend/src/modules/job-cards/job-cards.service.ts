@@ -1842,6 +1842,9 @@ export class JobCardsService {
 
     const realJobCardId = jobCard.id;
     assertCategoryMatches(body?.expectedCategory || body?.category, jobCard);
+    if (user) {
+      this.validateUserStagePermission(user, null);
+    }
     const launchCat = resolveEffectiveJobCategory(jobCard);
     let firstStageId = jobCard.processFlowMaster?.steps?.[0]?.stageId || null;
     if (launchCat === 'M' || launchCat === 'S') {
@@ -2314,54 +2317,37 @@ export class JobCardsService {
       roleName.includes('SUPER') ||
       roleName.includes('ADMIN') ||
       roleName.includes('PLANNER') ||
+      roleName.includes('MANAGER') ||
       roleName === 'MASTER' ||
       roleName === 'SUPER_ADMIN' ||
       roleName === 'SUPER ADMIN' ||
       roleName === 'SUPER_USER' ||
-      roleName === 'PRODUCTION_PLANNER';
+      roleName === 'PRODUCTION_PLANNER' ||
+      roleName === 'PRODUCTION_MANAGER';
 
     if (isMasterOrSuper) {
-      return; // Full access for Master & Super User
+      return; // Full access for Master, Admin, Manager & Planner
     }
 
-    const isNormalUser = roleName === 'NORMAL_USER' || roleName === 'PROCESS_OPERATOR' || roleName === 'NORMAL';
-    if (isNormalUser) {
-      const userAssignedStageId = user.assignedStageId;
-      const userAssignedStageName = String(user.assignedStageName || user.assignedStage?.name || '').toLowerCase();
-      const currentStageId = currentStage?.id;
-      const currentStageName = String(currentStage?.name || '').toLowerCase();
-      const allowedStages: string[] = Array.isArray(user.allowedStages)
-        ? user.allowedStages.map((s: string) => s.toLowerCase())
-        : [];
+    const userAssignedStageId = String(user.assignedStageId || '').trim();
+    const userAssignedStageName = String(user.assignedStageName || user.assignedStage?.name || '').trim();
+    const hasAssignedStage =
+      (Boolean(userAssignedStageId) && userAssignedStageId.toUpperCase() !== 'ALL') ||
+      (Boolean(userAssignedStageName) && userAssignedStageName.toUpperCase() !== 'ALL');
 
-      let isAllowed = false;
-      if (!currentStage && !currentStageId) {
-        const isShearingOrAll = userAssignedStageName.includes('shear') || userAssignedStageName.includes('1.') || userAssignedStageName === 'all' || !userAssignedStageName;
-        if (isShearingOrAll) isAllowed = true;
-      }
-      if (userAssignedStageId && currentStageId && userAssignedStageId === currentStageId) {
-        isAllowed = true;
-      }
-      if (userAssignedStageName && currentStageName && currentStageName.includes(userAssignedStageName)) {
-        isAllowed = true;
-      }
-      if (userAssignedStageName && currentStageName && userAssignedStageName.includes(currentStageName)) {
-        isAllowed = true;
-      }
-      const cleanUserStg = userAssignedStageName.replace(/^\d+[\.\s\-]+/, '').trim();
-      const cleanCurrStg = currentStageName.replace(/^\d+[\.\s\-]+/, '').trim();
-      if (cleanUserStg && cleanCurrStg && (cleanCurrStg === cleanUserStg || cleanCurrStg.includes(cleanUserStg) || cleanUserStg.includes(cleanCurrStg))) {
-        isAllowed = true;
-      }
-      if (allowedStages.length > 0 && (allowedStages.includes(currentStageId) || allowedStages.includes(currentStageName))) {
-        isAllowed = true;
-      }
+    const isStageIdAccount =
+      roleName === 'NORMAL_USER' ||
+      roleName === 'PROCESS_OPERATOR' ||
+      roleName === 'STAGE_OPERATOR' ||
+      roleName === 'PROCESS_USER' ||
+      roleName === 'NORMAL' ||
+      roleName.includes('OPERATOR') ||
+      hasAssignedStage;
 
-      if (!isAllowed) {
-        throw new ForbiddenException(
-          `Forbidden (403): Normal User assigned to stage "${user.assignedStageName || user.assignedStageId || 'assigned stage'}" cannot operate or move jobs out of stage "${currentStage?.name || 'different stage'}". Direct API call rejected.`,
-        );
-      }
+    if (isStageIdAccount) {
+      throw new ForbiddenException(
+        'Forbidden (403): Stage ID accounts have monitoring access only and are not permitted to move, launch, or update job cards.',
+      );
     }
   }
 

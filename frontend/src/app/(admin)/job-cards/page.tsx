@@ -485,7 +485,7 @@ const JobCardQrTag = ({ jobCard, onPrint, onClose, onOpenPdf, onViewPhoto }: { j
             </div>
             <div>
               <h2 className="text-lg sm:text-xl font-black text-slate-950 tracking-tight uppercase">
-                RF ELECTRO TECH (INDIA) PVT. LTD.
+                R.F. ELECTROTECH
               </h2>
               <p className="text-xs font-bold text-slate-700 uppercase tracking-wider mt-0.5">
                 PCB MANUFACTURING DIVISION • PRODUCTION ROUTE TRAVELER
@@ -2067,25 +2067,26 @@ export default function JobCardsPage() {
     }
   };
 
-  // Check stage permission for movements
-  const canUserMoveStage = (jobStageName: string) => {
+  // Check stage permission for movements — Stage IDs / Operators have monitoring access only
+  const canUserMoveStage = (_jobStageName: string) => {
     if (userRole === 'MASTER' || userRole === 'SUPER_USER' || isSuperAdmin) return true;
-    if (userRole === 'NORMAL') {
-      if (!assignedStage || assignedStage === 'ALL') return true;
-      const targetIdx = normalizeStageIndex(assignedStage);
-      const jobIdx = normalizeStageIndex(jobStageName);
-      const targetSlug = normalizeStageSlug(assignedStage);
-      const jobSlug = normalizeStageSlug(jobStageName);
-      return jobIdx === targetIdx || jobSlug === targetSlug;
-    }
+    const hasAssignedStage = Boolean(assignedStage && assignedStage.toUpperCase() !== 'ALL');
+    const roleUpper = String(userRole || '').toUpperCase();
+    const isStageIdAccount =
+      hasAssignedStage ||
+      roleUpper === 'NORMAL' ||
+      roleUpper === 'NORMAL_USER' ||
+      roleUpper === 'PROCESS_OPERATOR' ||
+      roleUpper === 'STAGE_OPERATOR' ||
+      roleUpper.includes('OPERATOR');
+    if (isStageIdAccount) return false;
     return true;
   };
 
   // Launch Existing Unlaunched Job Card
   const handleLaunchExistingJobCard = async (jobCardId: string) => {
-    const isShearingOp = normalizeStageIndex(assignedStage) === 0;
-    if (!isSuperAdmin && userRole === 'NORMAL' && !isShearingOp) {
-      showToast('Permission Denied: Only Shearing Operators or Management can launch Job Cards into Stage 1.', 'error');
+    if (!canUserMoveStage('1. SHEARING')) {
+      showToast('Monitoring Access Only: Stage ID accounts cannot launch or move job cards.', 'error');
       return;
     }
 
@@ -2771,6 +2772,10 @@ export default function JobCardsPage() {
 
     if (getCardCategory(selectedMovementJob) !== activeCategory) {
       showToast(CATEGORY_MISMATCH_ERROR, 'error');
+      return;
+    }
+    if (!canUserMoveStage(selectedMovementJob.currentStageName)) {
+      showToast('Monitoring Access Only: Stage ID accounts cannot move job cards.', 'error');
       return;
     }
     const selFlowStages = getFlowStagesForJob(selectedMovementJob);
@@ -3908,9 +3913,6 @@ export default function JobCardsPage() {
           <Workflow className="w-4 h-4 text-slate-700 shrink-0" />
           <span className="text-xs font-extrabold text-slate-800 uppercase tracking-wider">
             Job Card Category Workflow
-          </span>
-          <span className="hidden md:inline text-[11px] text-slate-500 font-medium">
-            • Strict Zero-Mixing Isolation (D / S / M)
           </span>
         </div>
         <div className="grid grid-cols-3 sm:flex sm:items-center gap-1.5 sm:gap-2">
@@ -5773,7 +5775,7 @@ export default function JobCardsPage() {
                       {editingCardId ? 'Edit Job Card Parameters' : 'Create New Job Card'}
                     </h3>
                     <p className="text-[11px] text-slate-400 mt-0.5 font-medium font-quicksand truncate">
-                      RF Electro Tech (India) Pvt. Ltd. • Traveler Control
+                      R.F. ELECTROTECH • Traveler Control
                     </p>
                   </div>
                 </div>
@@ -5799,7 +5801,7 @@ export default function JobCardsPage() {
                         </span>
                       </div>
                       <p className="text-xs sm:text-sm text-slate-400 mt-1 font-medium font-quicksand">
-                        RF Electro Tech (India) Pvt. Ltd. • IPC-A-600 Route Traveler Control
+                        R.F. ELECTROTECH • IPC-A-600 Route Traveler Control
                       </p>
                     </div>
                   </div>
@@ -8433,7 +8435,7 @@ export default function JobCardsPage() {
                         )}
                       </div>
                       <p className="text-xs sm:text-sm text-slate-400 mt-1 font-medium font-quicksand">
-                        RF Electro Tech (India) Pvt. Ltd. • Live Shopfloor Movement & Traceability Audit Ledger
+                        R.F. ELECTROTECH • Live Shopfloor Movement & Traceability Audit Ledger
                       </p>
                     </div>
                   </div>

@@ -1891,8 +1891,8 @@ export class ReportsService {
       { type: 'QA_HOLD', count: pendingQcReviews, label: 'Quality Review Pending', severity: 'blue' as const, icon: 'ShieldAlert' },
     ];
 
-    const todayTargetMin = 150;
-    const todayTargetMax = 170;
+    const todayTargetMin = filterCategory === 'S' ? 300 : 150;
+    const todayTargetMax = filterCategory === 'S' ? 500 : 170;
 
     return {
       shift: activeShift,

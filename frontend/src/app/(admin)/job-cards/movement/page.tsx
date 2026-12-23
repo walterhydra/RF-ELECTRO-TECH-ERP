@@ -461,14 +461,26 @@ export default function JobMovementUpdatePage() {
     return target < today;
   };
 
-  const canUserMoveStage = (jobStageName: string) => {
+  // Stage IDs / Operators have monitoring access only (no job movement permissions)
+  const canUserMoveStage = (_jobStageName: string) => {
+    const storedRole = typeof window !== 'undefined' ? (localStorage.getItem('userRole') || '') : '';
     const storedAssignedStage = typeof window !== 'undefined' ? localStorage.getItem('assignedStage') : null;
-    const isActualOperator = Boolean(storedAssignedStage && storedAssignedStage.toUpperCase() !== 'ALL') || userRole === 'NORMAL';
-    const isStageLocked = isActualOperator && Boolean(assignedStage && assignedStage.toUpperCase() !== 'ALL');
-    if (!isStageLocked) return true;
-    const assignedSlug = normalizeStageSlug(assignedStage);
-    const jobSlug = normalizeStageSlug(jobStageName);
-    return assignedSlug === jobSlug || jobStageName.trim().toLowerCase() === assignedStage.trim().toLowerCase();
+    const roleUpper = `${userRole} ${storedRole}`.toUpperCase();
+    const isMgmt =
+      roleUpper.includes('MASTER') ||
+      roleUpper.includes('SUPER') ||
+      roleUpper.includes('ADMIN') ||
+      roleUpper.includes('PLANNER') ||
+      roleUpper.includes('MANAGER');
+    if (isMgmt) return true;
+    const hasAssignedStage = Boolean(storedAssignedStage && storedAssignedStage.toUpperCase() !== 'ALL');
+    const isStageIdAccount =
+      hasAssignedStage ||
+      roleUpper.includes('OPERATOR') ||
+      userRole === 'NORMAL' ||
+      roleUpper.includes('NORMAL_USER');
+    if (isStageIdAccount) return false;
+    return true;
   };
 
   const handleAdvanceStage = (jobId: string) => {
@@ -476,6 +488,10 @@ export default function JobMovementUpdatePage() {
     if (targetJob) {
       if (getCardCategory(targetJob) !== activeCategory) {
         showToastMsg(CATEGORY_MISMATCH_ERROR);
+        return;
+      }
+      if (!canUserMoveStage(targetJob.currentStageName)) {
+        showToastMsg('Monitoring Access Only: Stage ID accounts cannot move job cards.');
         return;
       }
       const isUnlaunched = targetJob.status === 'UNLAUNCHED' || (targetJob.status as string) === 'CREATED' || (targetJob.status as string) === 'PENDING_LAUNCH';
@@ -634,6 +650,10 @@ export default function JobMovementUpdatePage() {
     if (!targetJob) return;
     if (getCardCategory(targetJob) !== activeCategory) {
       showToastMsg(CATEGORY_MISMATCH_ERROR);
+      return;
+    }
+    if (!canUserMoveStage(targetJob.currentStageName)) {
+      showToastMsg('Monitoring Access Only: Stage ID accounts cannot dispatch or move job cards.');
       return;
     }
 
@@ -1325,10 +1345,16 @@ export default function JobMovementUpdatePage() {
                     className="flex-1 py-2.5 px-3 bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs rounded-xl flex items-center justify-center gap-1.5 transition-all cursor-pointer active:scale-98 min-h-[40px] border border-slate-300/80"
                   >
                     <Eye className="w-4 h-4 text-blue-600 shrink-0" />
-                    <span className="text-xs truncate">View & Move Stage</span>
+                    <span className="text-xs truncate">
+                      {canUserMoveStage(j.currentStageName) ? 'View & Move Stage' : 'View Stage Status'}
+                    </span>
                   </button>
 
-                  {j.status === 'UNLAUNCHED' ? (
+                  {!canUserMoveStage(j.currentStageName) ? (
+                    <span className="py-2.5 px-3 bg-slate-100 text-slate-600 font-bold text-[11px] rounded-xl flex items-center gap-1 shrink-0 min-h-[40px] border border-slate-200">
+                      Monitoring Only
+                    </span>
+                  ) : j.status === 'UNLAUNCHED' ? (
                     <Link
                       href="/job-cards/launch"
                       className="py-2.5 px-3 bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs rounded-xl flex items-center gap-1 shadow-xs transition-all cursor-pointer shrink-0 active:scale-98 min-h-[40px]"

@@ -331,22 +331,33 @@ export class SubJobCardsService {
       }
     }
 
-    const roleName = user?.roleName || user?.role || user?.role?.name;
-    const isOperator = roleName === 'PROCESS_OPERATOR' || roleName === 'process_user';
+    const roleName = String(user?.roleName || user?.role || user?.role?.name || '').toUpperCase();
+    const isOperator =
+      roleName === 'PROCESS_OPERATOR' ||
+      roleName === 'STAGE_OPERATOR' ||
+      roleName === 'PROCESS_USER' ||
+      roleName === 'NORMAL_USER' ||
+      roleName === 'NORMAL' ||
+      roleName.includes('OPERATOR');
     const isAdminOrPlanner =
       roleName === 'SUPER_ADMIN' ||
       roleName === 'PRODUCTION_PLANNER' ||
-      roleName === 'admin' ||
-      roleName === 'production_manager';
-    const hasAssignedStage = Boolean(user?.assignedStageId && user?.assignedStageId !== 'ALL');
+      roleName === 'ADMIN' ||
+      roleName === 'PRODUCTION_MANAGER' ||
+      roleName.includes('SUPER') ||
+      roleName.includes('MASTER') ||
+      roleName.includes('ADMIN') ||
+      roleName.includes('PLANNER') ||
+      roleName.includes('MANAGER');
+    const hasAssignedStage = Boolean(user?.assignedStageId && String(user.assignedStageId).toUpperCase() !== 'ALL');
     const isRestrictedStageUser = (isOperator || hasAssignedStage) && !isAdminOrPlanner;
 
-    if (isRestrictedStageUser && subCard.currentStageId && user?.assignedStageId !== subCard.currentStageId) {
+    if (isRestrictedStageUser) {
       throw new HttpException(
         {
           statusCode: 403,
-          error: 'STAGE_MISMATCH',
-          message: `You are only authorized to log movements for your assigned process stage (ID: ${user?.assignedStageId}). This lot is currently at stage ID: ${subCard.currentStageId}.`,
+          error: 'STAGE_ID_READ_ONLY',
+          message: 'Stage ID accounts have monitoring access only. Job movement and stage updates are restricted to authorized management/admin users.',
         },
         403,
       );

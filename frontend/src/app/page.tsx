@@ -187,8 +187,14 @@ export default function LandingPage() {
                     const Icon = item.icon;
                     const isBlue = item.theme === 'blue';
                     const targetHref = item.moduleMode
-                      ? `/login?module=${item.moduleMode}`
-                      : '/login';
+                      ? isLoggedIn
+                        ? item.moduleMode === 'QA'
+                          ? '/rejections'
+                          : '/dashboard'
+                        : `/login?module=${item.moduleMode}`
+                      : isLoggedIn
+                        ? '/dashboard'
+                        : '/login';
                     const cardDelay = idx * 0.16;
                     const cardStyle: React.CSSProperties = isBlue
                       ? {

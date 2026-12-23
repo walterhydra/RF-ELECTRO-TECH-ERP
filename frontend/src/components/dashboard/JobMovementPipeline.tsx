@@ -29,6 +29,7 @@ const stageColorPalette: Record<string, string> = {
   'TOOL / ROUTING': '#475569', // Slate
   'V-CUT': '#9333EA', // Purple
   'OSP / LACQUER': '#E11D48', // Rose
+  'OSP / LACQUER / HAL': '#E11D48', // Rose
   'FQC (AI)': '#0EA5E9', // Sky
   'FINAL QC': '#0EA5E9', // Sky
   'PDI-AQL': '#4F46E5', // Indigo
