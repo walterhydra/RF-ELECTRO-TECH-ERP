@@ -1753,14 +1753,29 @@ export default function JobMovementUpdatePage() {
                             onChange={(e) => setPendingWorkReason(e.target.value)}
                             className="w-full bg-white border border-amber-300 rounded-xl px-3 py-2 text-xs font-bold text-slate-900 focus:outline-none focus:border-amber-500"
                           >
-                            <option value="Drilling & Hole Check Pending">Drilling & Hole Check Pending</option>
-                            <option value="Solder Mask Touch-Up Required">Solder Mask Touch-Up Required</option>
-                            <option value="Legend Reprint Pending">Legend Reprint Pending</option>
-                            <option value="V-Cut / Edge Chamfer Pending">V-Cut / Edge Chamfer Pending</option>
-                            <option value="FQC AI Re-Inspection Required">FQC AI Re-Inspection Required</option>
-                            <option value="Copper Plating Thickness Check Pending">Copper Plating Thickness Check Pending</option>
-                            <option value="Etching / Track Touch-up Pending">Etching / Track Touch-up Pending</option>
-                            <option value="Other / Custom Pending Reason">Other / Custom Pending Reason</option>
+                            {getCardCategory(selectedJob) === 'S' ? (
+                              <>
+                                <option value="Circuit Print Touch-Up Pending">Circuit Print Touch-Up Pending</option>
+                                <option value="CCD / AVI Inspection Pending">CCD / AVI Inspection Pending</option>
+                                <option value="Masking Print Touch-Up Required">Masking Print Touch-Up Required</option>
+                                <option value="Legend Reprint Pending">Legend Reprint Pending</option>
+                                <option value="Tool / Routing / V-Cut Pending">Tool / Routing / V-Cut Pending</option>
+                                <option value="OSP / Lacquer Coating Pending">OSP / Lacquer Coating Pending</option>
+                                <option value="FQC AI Re-Inspection Required">FQC AI Re-Inspection Required</option>
+                                <option value="Other / Custom Pending Reason">Other / Custom Pending Reason</option>
+                              </>
+                            ) : (
+                              <>
+                                <option value="Drilling & Hole Check Pending">Drilling & Hole Check Pending</option>
+                                <option value="Solder Mask Touch-Up Required">Solder Mask Touch-Up Required</option>
+                                <option value="Legend Reprint Pending">Legend Reprint Pending</option>
+                                <option value="V-Cut / Edge Chamfer Pending">V-Cut / Edge Chamfer Pending</option>
+                                <option value="FQC AI Re-Inspection Required">FQC AI Re-Inspection Required</option>
+                                <option value="Copper Plating Thickness Check Pending">Copper Plating Thickness Check Pending</option>
+                                <option value="Etching / Track Touch-up Pending">Etching / Track Touch-up Pending</option>
+                                <option value="Other / Custom Pending Reason">Other / Custom Pending Reason</option>
+                              </>
+                            )}
                           </select>
                         </div>
 

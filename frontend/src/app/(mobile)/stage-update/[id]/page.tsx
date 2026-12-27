@@ -401,7 +401,7 @@ function StageUpdateContent() {
                       onChange={(e) => setPendingWorkReason(e.target.value)}
                       className="w-full h-11 bg-slate-900 border border-amber-500/50 rounded-lg px-3 text-xs text-amber-200 font-mono focus:outline-none focus:ring-2 focus:ring-amber-400 font-bold"
                     >
-                      {expectedCategory === 'S' ? (
+                      {(expectedCategory || (stageInfo as any)?.category || (String((stageInfo as any)?.rfePartCode || '').trim().toUpperCase().startsWith('S') ? 'S' : '')) === 'S' ? (
                         <>
                           <option value="Circuit Print Check Pending">Circuit Print Check Pending</option>
                           <option value="CCD / Registration Check Pending">CCD / Registration Check Pending</option>

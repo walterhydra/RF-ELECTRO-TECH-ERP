@@ -176,7 +176,7 @@ export default function ProductsPage() {
       panelSize: "300x200 mm",
       qtyPerPanel: 6,
       specialInstructions: "",
-      processFlowId: flows[0]?.id || "",
+      processFlowId: (lockedCategory ? flows.find((f) => f.category === lockedCategory)?.id : flows[0]?.id) || "",
       isActive: true,
     });
     setError("");
@@ -200,7 +200,7 @@ export default function ProductsPage() {
       panelSize: product.panelSize || "",
       qtyPerPanel: product.qtyPerPanel,
       specialInstructions: product.specialInstructions || "",
-      processFlowId: product.processFlowId || flows[0]?.id || "",
+      processFlowId: product.processFlowId || (lockedCategory ? flows.find((f) => f.category === lockedCategory)?.id : flows[0]?.id) || "",
       isActive: product.isActive,
     });
     setError("");
@@ -246,7 +246,7 @@ export default function ProductsPage() {
       panelSize: product.panelSize || "",
       qtyPerPanel: product.qtyPerPanel,
       specialInstructions: product.specialInstructions || "",
-      processFlowId: product.processFlowId || flows[0]?.id || "",
+      processFlowId: product.processFlowId || (lockedCategory ? flows.find((f) => f.category === lockedCategory)?.id : flows[0]?.id) || "",
       isActive: true,
     });
     setNewRevReason("");

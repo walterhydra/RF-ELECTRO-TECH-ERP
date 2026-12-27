@@ -173,6 +173,7 @@ const REPORT_MODULES: ReportCardItem[] = [
 
 import { getApiBaseUrl, fetchApi } from '@/lib/utils';
 import { getActiveCategoryOrNull } from '@/lib/active-module';
+import { JOB_CATEGORY_META } from '@/lib/job-category';
 
 export default function ReportsPage() {
   const [selectedCategory, setSelectedCategory] = useState<'ALL' | 'QC' | 'FLOOR' | 'COMMERCIAL'>('ALL');
@@ -289,11 +290,21 @@ export default function ReportsPage() {
             });
           }
 
+          const normStage = (v: string) =>
+            String(v || '').toLowerCase().replace(/^\d+[\.\s\-]+/, '').replace(/[^a-z0-9]/g, '').trim();
+          const allowedStageSlugs = activeCat
+            ? new Set(
+                (JOB_CATEGORY_META[activeCat]?.flows || []).flatMap((fl) =>
+                  fl.stages.map((st) => normStage(st)),
+                ),
+              )
+            : null;
+          const scopedStages = stages
+            .filter((s: any) => s.isActive && (!allowedStageSlugs || allowedStageSlugs.has(normStage(s.name))))
+            .sort((a: any, b: any) => (a.defaultOrder || 0) - (b.defaultOrder || 0));
+
           setStagePerformance(
-            stages
-              .filter((s: any) => s.isActive)
-              .sort((a: any, b: any) => (a.defaultOrder || 0) - (b.defaultOrder || 0))
-              .map((s: any) => {
+            scopedStages.map((s: any) => {
                 const cleanName = s.name.replace(/^\d+\.\s*/, '').toLowerCase().trim();
                 const metrics = stageProdMap.get(cleanName) || stageProdMap.get(s.name.toLowerCase().trim()) || {
                   received: 0,

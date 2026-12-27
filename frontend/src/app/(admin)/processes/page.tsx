@@ -864,7 +864,7 @@ export default function ProcessesPage() {
                     required
                     value={flowName}
                     onChange={(e) => setFlowName(e.target.value)}
-                    placeholder={lockedCategory === "S" ? "e.g. S3 Custom Flow" : lockedCategory === "M" ? "e.g. M2 Custom Flow" : "e.g. SF-03 Custom Flow"}
+                    placeholder={lockedCategory === "S" ? "e.g. S3 Custom Flow" : lockedCategory === "M" ? "e.g. M2 Custom Flow" : "e.g. PF-02 Custom Flow"}
                     className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-slate-900 focus:bg-white focus:outline-none focus:border-amber-500 text-xs font-medium"
                   />
                 </div>

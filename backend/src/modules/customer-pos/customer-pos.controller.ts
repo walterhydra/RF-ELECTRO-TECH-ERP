@@ -61,14 +61,26 @@ export class CustomerPosController {
   @Patch(':id')
   @RequirePermissions('pos.manage', 'sales.manage')
   @ApiOperation({ summary: 'Update Customer PO details' })
-  async update(@Param('id') id: string, @Body() updateDto: any) {
+  async update(@Param('id') id: string, @Body() updateDto: any, @Req() req: any) {
+    const reqCategory = resolveRequestCategory(updateDto?.category, req);
+    if (reqCategory) {
+      const po = await this.customerPosService.findOne(id);
+      const prodCat = po ? detectCategoryFromPartCode(po.product?.specCardNo) : null;
+      if (prodCat) assertCategoryMatches(reqCategory, { category: prodCat, rfePartCode: po?.product?.specCardNo });
+    }
     return this.customerPosService.update(id, updateDto);
   }
 
   @Patch(':id/status')
   @RequirePermissions('pos.manage', 'sales.manage')
   @ApiOperation({ summary: 'Update Customer PO status' })
-  async updateStatus(@Param('id') id: string, @Body('status') status: POStatus) {
+  async updateStatus(@Param('id') id: string, @Body('status') status: POStatus, @Req() req: any) {
+    const reqCategory = resolveRequestCategory(undefined, req);
+    if (reqCategory) {
+      const po = await this.customerPosService.findOne(id);
+      const prodCat = po ? detectCategoryFromPartCode(po.product?.specCardNo) : null;
+      if (prodCat) assertCategoryMatches(reqCategory, { category: prodCat, rfePartCode: po?.product?.specCardNo });
+    }
     return this.customerPosService.updateStatus(id, status);
   }
 

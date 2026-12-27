@@ -3614,8 +3614,9 @@ export default function JobCardsPage() {
         ? jc.currentStageIndex
         : normalizeStageIndex(jc.currentStageName);
 
-      // Match exact stage index or slug to prevent substring collision
-      if (cardStageIdx === targetIdx || cardStageSlug === targetSlug) {
+      // Match exact stage slug first so S/M numeric indices never collide with PF-01 D-job indices
+      const isSameCatAsD = getCardCategory(jc) === 'D';
+      if (cardStageSlug === targetSlug || (isSameCatAsD && cardStageIdx === targetIdx)) {
         return true;
       }
       return false;
@@ -4875,7 +4876,7 @@ export default function JobCardsPage() {
                             ) : isCompleted ? (
                               <span className="px-2.5 py-1 rounded-lg text-[11px] font-extrabold bg-emerald-100 text-emerald-900 border border-emerald-300 font-mono inline-flex items-center gap-1.5 shadow-2xs">
                                 <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                                {jcCatRow === 'M' ? `${jcStages[jcStages.length - 1] || '28. DISPATCH'} (DONE)` : '20. PACKING (DONE)'}
+                                {jcCatRow === 'M' || jcCatRow === 'S' ? `${jcStages[jcStages.length - 1] || (jcCatRow === 'M' ? '28. DISPATCH' : '13. DISPATCH')} (DONE)` : '20. PACKING (DONE)'}
                               </span>
                             ) : (
                               <div className="flex flex-col gap-0.5">
@@ -5137,7 +5138,7 @@ export default function JobCardsPage() {
                             <div className="flex items-center gap-1.5 min-w-0">
                               <span className="text-[11px] font-semibold text-slate-500 shrink-0">Stage:</span>
                               <span className="font-bold text-xs text-slate-900 truncate">
-                                {isUnlaunched ? 'Unlaunched' : isCompleted ? (jcMobileCat === 'M' ? `${jcMobileStages[jcMobileStages.length - 1] || '28. DISPATCH'} (COMPLETED)` : '20. PACKING (COMPLETED)') : (jc.currentStageName || PF01_STAGES[0])}
+                                {isUnlaunched ? 'Unlaunched' : isCompleted ? (jcMobileCat === 'M' || jcMobileCat === 'S' ? `${jcMobileStages[jcMobileStages.length - 1] || (jcMobileCat === 'M' ? '28. DISPATCH' : '13. DISPATCH')} (COMPLETED)` : '20. PACKING (COMPLETED)') : (jc.currentStageName || PF01_STAGES[0])}
                               </span>
                             </div>
                             <span className="text-[11px] font-bold text-blue-600 shrink-0">
@@ -7678,14 +7679,29 @@ export default function JobCardsPage() {
                               onChange={(e) => setIncompletePendingReason(e.target.value)}
                               className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-semibold text-slate-900 focus:outline-none focus:border-blue-500"
                             >
-                              <option value="Drilling & Hole Check Pending">Drilling & Hole Check Pending</option>
-                              <option value="Solder Mask Touch-Up Required">Solder Mask Touch-Up Required</option>
-                              <option value="Legend Reprint Pending">Legend Reprint Pending</option>
-                              <option value="V-Cut / Edge Chamfer Pending">V-Cut / Edge Chamfer Pending</option>
-                              <option value="FQC AI Re-Inspection Required">FQC AI Re-Inspection Required</option>
-                              <option value="Copper Plating Thickness Check Pending">Copper Plating Thickness Check Pending</option>
-                              <option value="Etching / Track Touch-up Pending">Etching / Track Touch-up Pending</option>
-                              <option value="Other / Custom Pending Reason">Other / Custom Pending Reason</option>
+                              {getCardCategory(selectedMovementJob) === 'S' ? (
+                                <>
+                                  <option value="Circuit Print Touch-Up Pending">Circuit Print Touch-Up Pending</option>
+                                  <option value="CCD / AVI Inspection Pending">CCD / AVI Inspection Pending</option>
+                                  <option value="Masking Print Touch-Up Required">Masking Print Touch-Up Required</option>
+                                  <option value="Legend Reprint Pending">Legend Reprint Pending</option>
+                                  <option value="Tool / Routing / V-Cut Pending">Tool / Routing / V-Cut Pending</option>
+                                  <option value="OSP / Lacquer Coating Pending">OSP / Lacquer Coating Pending</option>
+                                  <option value="FQC AI Re-Inspection Required">FQC AI Re-Inspection Required</option>
+                                  <option value="Other / Custom Pending Reason">Other / Custom Pending Reason</option>
+                                </>
+                              ) : (
+                                <>
+                                  <option value="Drilling & Hole Check Pending">Drilling & Hole Check Pending</option>
+                                  <option value="Solder Mask Touch-Up Required">Solder Mask Touch-Up Required</option>
+                                  <option value="Legend Reprint Pending">Legend Reprint Pending</option>
+                                  <option value="V-Cut / Edge Chamfer Pending">V-Cut / Edge Chamfer Pending</option>
+                                  <option value="FQC AI Re-Inspection Required">FQC AI Re-Inspection Required</option>
+                                  <option value="Copper Plating Thickness Check Pending">Copper Plating Thickness Check Pending</option>
+                                  <option value="Etching / Track Touch-up Pending">Etching / Track Touch-up Pending</option>
+                                  <option value="Other / Custom Pending Reason">Other / Custom Pending Reason</option>
+                                </>
+                              )}
                             </select>
                           </div>
 
@@ -8601,7 +8617,7 @@ export default function JobCardsPage() {
                           {getFlowDisplayLabel((historyModalJob as any).processFlowMaster?.name || historyModalJob.jobFlowSelection || JOB_CATEGORY_META[getCardCategory(historyModalJob)].defaultFlow)}
                         </div>
                         <span className="text-[11px] sm:text-xs text-slate-500 block mt-1 font-medium truncate">
-                          {historyModalJob.product?.layers ? `${historyModalJob.product.layers} Layers` : '2 Layers'} • {historyModalJob.product?.surfaceFinish || 'HASL'}
+                          {historyModalJob.product?.layers ? `${historyModalJob.product.layers} Layers` : '—'} • {historyModalJob.product?.surfaceFinish || '—'}
                         </span>
                       </div>
                     </div>

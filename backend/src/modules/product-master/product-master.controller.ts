@@ -19,6 +19,11 @@ export class ProductMasterController {
   @ApiResponse({ status: 201, description: 'Product specification created successfully' })
   async create(@Body() createDto: any, @Request() req: any) {
     const createdById = req.user?.userId || req.user?.id || req.user?.sub;
+    const reqCategory = resolveRequestCategory(createDto?.category, req);
+    if (reqCategory && createDto?.specCardNo) {
+      const partCat = detectCategoryFromPartCode(createDto.specCardNo);
+      if (partCat) assertCategoryMatches(reqCategory, { category: partCat, rfePartCode: createDto.specCardNo });
+    }
     return this.productMasterService.create({ ...createDto, createdById });
   }
 
@@ -42,6 +47,14 @@ export class ProductMasterController {
   @ApiOperation({ summary: 'Create a new revision of an existing PCB Product Specification Card' })
   async createRevision(@Param('id') id: string, @Body() createDto: any, @Request() req: any) {
     const createdById = req.user?.userId || req.user?.id || req.user?.sub;
+    const reqCategory = resolveRequestCategory(createDto?.category, req);
+    if (reqCategory) {
+      const existing = await this.productMasterService.findOne(id);
+      if (existing) {
+        const prodCat = detectCategoryFromPartCode(existing.specCardNo) || normalizeCategory(existing.processFlow?.category) || detectCategoryFromFlowName(existing.processFlow?.name) || 'D';
+        assertCategoryMatches(reqCategory, { category: prodCat, rfePartCode: existing.specCardNo });
+      }
+    }
     return this.productMasterService.createRevision(id, { ...createDto, createdById });
   }
 
@@ -70,14 +83,30 @@ export class ProductMasterController {
   @Patch(':id')
   @RequirePermissions('master_data.manage', 'sales.po.manage')
   @ApiOperation({ summary: 'Update PCB product specification details' })
-  async update(@Param('id') id: string, @Body() updateDto: any) {
+  async update(@Param('id') id: string, @Body() updateDto: any, @Request() req: any) {
+    const reqCategory = resolveRequestCategory(updateDto?.category, req);
+    if (reqCategory) {
+      const existing = await this.productMasterService.findOne(id);
+      if (existing) {
+        const prodCat = detectCategoryFromPartCode(existing.specCardNo) || normalizeCategory(existing.processFlow?.category) || detectCategoryFromFlowName(existing.processFlow?.name) || 'D';
+        assertCategoryMatches(reqCategory, { category: prodCat, rfePartCode: existing.specCardNo });
+      }
+    }
     return this.productMasterService.update(id, updateDto);
   }
 
   @Patch(':id/status')
   @RequirePermissions('master_data.manage', 'sales.po.manage')
   @ApiOperation({ summary: 'Toggle PCB product active status' })
-  async toggleStatus(@Param('id') id: string) {
+  async toggleStatus(@Param('id') id: string, @Request() req: any) {
+    const reqCategory = resolveRequestCategory(undefined, req);
+    if (reqCategory) {
+      const existing = await this.productMasterService.findOne(id);
+      if (existing) {
+        const prodCat = detectCategoryFromPartCode(existing.specCardNo) || normalizeCategory(existing.processFlow?.category) || detectCategoryFromFlowName(existing.processFlow?.name) || 'D';
+        assertCategoryMatches(reqCategory, { category: prodCat, rfePartCode: existing.specCardNo });
+      }
+    }
     return this.productMasterService.toggleStatus(id);
   }
 }

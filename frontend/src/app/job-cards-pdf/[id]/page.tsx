@@ -227,7 +227,14 @@ export default function JobCardPdfPage() {
           createdDate: j.createdAt ? new Date(j.createdAt).toISOString().split('T')[0] : new Date().toISOString().split('T')[0],
           currentStage: topSub?.currentStage?.name || j.currentStageName || stagesList[0]?.name || DEFAULT_PF01_STAGES[0].name,
           status: j.status || 'IN_PROGRESS',
-          jobFlow: getFlowDisplayLabel(j.processFlowMaster?.name || 'PF-01 (Standard Rigid PCB)'),
+          jobFlow: getFlowDisplayLabel(
+            j.processFlowMaster?.name ||
+              (pdfCardCat === 'S'
+                ? 'SF-01 (Single Side)'
+                : pdfCardCat === 'M'
+                  ? 'MF-01 (Multilayer PCB)'
+                  : 'PF-01 (Standard Rigid PCB)'),
+          ),
           stages: stagesList,
           subJobCards: j.subJobCards || [],
           stageMovements: movements,

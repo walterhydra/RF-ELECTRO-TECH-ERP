@@ -674,6 +674,14 @@ export class JobCardsService {
     }
 
     const flowStepsForIdx = (jobCard as any).processFlowMaster?.steps || [];
+    const effectiveFindOneCat = resolveEffectiveJobCategory(jobCard as any);
+    (jobCard as any).category = effectiveFindOneCat;
+    const findOneCanonicalStages =
+      effectiveFindOneCat === 'S'
+        ? getSFlowDefinition((jobCard as any).processFlowMaster?.name).stageNames
+        : effectiveFindOneCat === 'M'
+          ? CATEGORY_FLOW_DEFINITIONS.M[0].stageNames
+          : CATEGORY_FLOW_DEFINITIONS.D[0].stageNames;
     const sortedSubCards = [...((jobCard as any).subJobCards || [])].sort((a: any, b: any) => {
       const orderA = flowStepsForIdx.length > 0
         ? flowStepsForIdx.findIndex((fs: any) => fs.stageId === a.currentStageId)
@@ -690,13 +698,20 @@ export class JobCardsService {
         ? flowStepsForIdx.findIndex((fs: any) => fs.stageId === topSub.currentStageId || fs.stage?.name === topSub.currentStage?.name)
         : -1;
       (jobCard as any).currentStageIndex = stepMatchIdx >= 0 ? stepMatchIdx : Math.max(0, (topSub.currentStage.defaultOrder || 1) - 1);
-    } else if (jobCard.status === JobCardStatus.COMPLETED) {
+    } else if (
+      jobCard.status === JobCardStatus.COMPLETED ||
+      jobCard.status === 'READY_FOR_DISPATCH' ||
+      jobCard.status === 'DISPATCHED' ||
+      jobCard.status === 'DELIVERED'
+    ) {
       const lastFlowStep = flowStepsForIdx.length > 0 ? flowStepsForIdx[flowStepsForIdx.length - 1] : null;
-      (jobCard as any).currentStageName = lastFlowStep?.stage?.name || '20. PACKING';
-      (jobCard as any).currentStageIndex = flowStepsForIdx.length > 0 ? flowStepsForIdx.length - 1 : 19;
+      (jobCard as any).currentStageName =
+        lastFlowStep?.stage?.name || findOneCanonicalStages[findOneCanonicalStages.length - 1] || '20. PACKING';
+      (jobCard as any).currentStageIndex =
+        flowStepsForIdx.length > 0 ? flowStepsForIdx.length - 1 : Math.max(0, findOneCanonicalStages.length - 1);
     } else {
       const firstFlowStep = flowStepsForIdx.length > 0 ? flowStepsForIdx[0] : null;
-      (jobCard as any).currentStageName = firstFlowStep?.stage?.name || '1. SHEARING';
+      (jobCard as any).currentStageName = firstFlowStep?.stage?.name || findOneCanonicalStages[0] || '1. SHEARING';
       (jobCard as any).currentStageIndex = 0;
     }
 
@@ -1550,6 +1565,7 @@ export class JobCardsService {
         },
       });
       if (existingJc) {
+        assertCategoryMatches(effectiveCategory, existingJc as any);
         return {
           ...existingJc,
           alreadyExists: true,
@@ -2132,13 +2148,16 @@ export class JobCardsService {
     };
 
     let jobCard: any = null;
+    const histJcInclude = {
+      subJobCards: { include: { currentStage: true } },
+      createdBy: userInclude,
+      processFlowMaster: { select: { name: true, category: true } },
+      product: { select: { specCardNo: true } },
+    };
     if (isUuid) {
       jobCard = await this.prisma.jobCard.findUnique({
         where: { id: rawId },
-        include: {
-          subJobCards: { include: { currentStage: true } },
-          createdBy: userInclude,
-        },
+        include: histJcInclude,
       }).catch(() => null);
     }
     if (!jobCard) {
@@ -2150,10 +2169,7 @@ export class JobCardsService {
             ...(isUuid ? [{ id: rawId }] : []),
           ],
         },
-        include: {
-          subJobCards: { include: { currentStage: true } },
-          createdBy: userInclude,
-        },
+        include: histJcInclude,
       }).catch(() => null);
     }
     if (!jobCard) {
@@ -2167,10 +2183,7 @@ export class JobCardsService {
         },
         include: {
           jobCard: {
-            include: {
-              subJobCards: { include: { currentStage: true } },
-              createdBy: userInclude,
-            },
+            include: histJcInclude,
           },
         },
       }).catch(() => null);
@@ -2184,7 +2197,10 @@ export class JobCardsService {
     }
 
     const effectiveHistCat = resolveEffectiveJobCategory(jobCard);
-    const defaultHistStages = CATEGORY_FLOW_DEFINITIONS[effectiveHistCat]?.[0]?.stageNames || CATEGORY_FLOW_DEFINITIONS.D[0].stageNames;
+    const defaultHistStages =
+      effectiveHistCat === 'S'
+        ? getSFlowDefinition(jobCard.processFlowMaster?.name).stageNames
+        : CATEGORY_FLOW_DEFINITIONS[effectiveHistCat]?.[0]?.stageNames || CATEGORY_FLOW_DEFINITIONS.D[0].stageNames;
     const histFirstStage = defaultHistStages[0] || '1. SHEARING';
     const histLastStage = defaultHistStages[defaultHistStages.length - 1] || '20. PACKING';
 
@@ -2810,6 +2826,7 @@ export class JobCardsService {
       currentStage: true,
       jobCard: {
         include: {
+          product: { select: { specCardNo: true } },
           processFlowMaster: {
             include: { steps: { include: { stage: true }, orderBy: { stepOrder: 'asc' as const } } },
           },
@@ -2888,6 +2905,9 @@ export class JobCardsService {
           }
           if (!subCard) {
             subCard = jc.subJobCards[0] as any;
+          }
+          if (subCard && !subCard.jobCard) {
+            subCard.jobCard = jc;
           }
         }
       }
@@ -3328,6 +3348,7 @@ export class JobCardsService {
         currentStage: true,
         jobCard: {
           include: {
+            product: { select: { specCardNo: true } },
             processFlowMaster: {
               include: { steps: { include: { stage: true }, orderBy: { stepOrder: 'asc' } } },
             },
@@ -3375,6 +3396,9 @@ export class JobCardsService {
         if (!subCard) {
           subCard = jc.subJobCards[0] as any;
         }
+        if (subCard && !subCard.jobCard) {
+          subCard.jobCard = jc;
+        }
       }
 
       if (!subCard) {
@@ -3400,6 +3424,7 @@ export class JobCardsService {
           },
           include: { currentStage: true },
         })) as any;
+        subCard.jobCard = jc;
       }
     } else {
       jobCardId = subCard.jobCardId;

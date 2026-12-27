@@ -96,7 +96,13 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
                 Live Shop Floor Operations
               </span>
               {scopeBadge && (
-                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] sm:text-[11px] font-bold bg-slate-900 text-white uppercase tracking-wide">
+                <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] sm:text-[11px] font-bold border uppercase tracking-wide ${
+                  scopeBadge.toUpperCase().startsWith('D ')
+                    ? 'bg-blue-50 text-blue-700 border-blue-200'
+                    : scopeBadge.toUpperCase().startsWith('M ')
+                      ? 'bg-purple-50 text-purple-700 border-purple-200'
+                      : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                }`}>
                   {scopeBadge}
                 </span>
               )}
