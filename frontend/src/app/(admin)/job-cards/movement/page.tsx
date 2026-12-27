@@ -441,8 +441,18 @@ export default function JobMovementUpdatePage() {
 
   useEffect(() => {
     fetchMovementJobs();
+    const handleModuleSwitch = () => {
+      inFlightMovements.current.clear();
+      setSelectedJob(null);
+      setJobs([]);
+      fetchMovementJobs();
+    };
+    window.addEventListener('erp-module-changed', handleModuleSwitch);
     const interval = setInterval(fetchMovementJobs, 5000);
-    return () => clearInterval(interval);
+    return () => {
+      window.removeEventListener('erp-module-changed', handleModuleSwitch);
+      clearInterval(interval);
+    };
   }, [fetchMovementJobs]);
 
   const toastTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);

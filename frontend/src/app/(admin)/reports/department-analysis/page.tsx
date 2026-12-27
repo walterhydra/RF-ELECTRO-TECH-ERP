@@ -93,7 +93,7 @@ export default function DepartmentProductionTimeAnalysisPage() {
     const syncLock = () => {
       const cat = getActiveCategoryOrNull();
       setLockedCategory(cat);
-      if (cat) setSelectedCategory(cat);
+      setSelectedCategory(cat || 'ALL');
     };
     syncLock();
     window.addEventListener('erp-module-changed', syncLock);

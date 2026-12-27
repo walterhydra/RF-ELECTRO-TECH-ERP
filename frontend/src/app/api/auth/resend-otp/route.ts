@@ -25,11 +25,11 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const tempToken = body.tempToken;
     let email = body.email;
-    let password = body.password || '';
+    let encPassword: string | undefined;
     let backendTempToken: string | undefined;
     let resolvedBackendUrl: string | undefined;
 
-    if (!tempToken || typeof tempToken !== 'string' || !tempToken.includes('::')) {
+    if (!tempToken || typeof tempToken !== 'string') {
       return NextResponse.json({ message: 'Valid verification session token is required.' }, { status: 401 });
     }
 
@@ -47,7 +47,7 @@ export async function POST(req: NextRequest) {
       }
       const payload = JSON.parse(payloadStr);
       if (payload.email) email = payload.email;
-      if (payload.password) password = payload.password;
+      encPassword = payload.encPassword;
       backendTempToken = payload.backendTempToken;
       resolvedBackendUrl = payload.resolvedBackendUrl;
     } catch {
@@ -68,7 +68,7 @@ export async function POST(req: NextRequest) {
 
     const freshPayloadStr = JSON.stringify({
       email,
-      password,
+      encPassword,
       otp: freshOtp,
       expiresAt: freshExpiresAt,
       backendTempToken,

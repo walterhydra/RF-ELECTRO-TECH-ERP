@@ -162,14 +162,8 @@ export class CustomersService {
       },
     });
 
-    // Simulate sending email
-    console.log(`\n=========================================`);
-    console.log(`[SIMULATED EMAIL] Customer Portal Access Provisioned`);
-    console.log(`To: ${access.email}`);
-    console.log(`Customer: ${customer.companyName}`);
-    console.log(`Temporary Password: ${tempPassword}`);
-    console.log(`Please login and change your password immediately.`);
-    console.log(`=========================================\n`);
+    // Log provisioning without exposing plaintext temporary password in stdout logs
+    console.log(`[SIMULATED EMAIL] Customer Portal Access Provisioned for ${access.email} (${customer.companyName})`);
 
     return {
       success: true,

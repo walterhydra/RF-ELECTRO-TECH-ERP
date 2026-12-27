@@ -2,6 +2,20 @@ import { NextRequest, NextResponse } from 'next/server';
 import crypto from 'crypto';
 
 const HMAC_SECRET = process.env.OTP_SECRET || 'rf-electro-erp-2fa-secret-key-2026';
+const decryptSecret = (enc?: string): string => {
+  if (!enc || !enc.includes('.')) return '';
+  try {
+    const [ivB64, tagB64, dataB64] = enc.split('.');
+    if (!ivB64 || !tagB64 || !dataB64) return '';
+    const key = crypto.createHash('sha256').update(HMAC_SECRET).digest();
+    const decipher = crypto.createDecipheriv('aes-256-gcm', key, Buffer.from(ivB64, 'base64url'));
+    decipher.setAuthTag(Buffer.from(tagB64, 'base64url'));
+    const decrypted = Buffer.concat([decipher.update(Buffer.from(dataB64, 'base64url')), decipher.final()]);
+    return decrypted.toString('utf8');
+  } catch {
+    return '';
+  }
+};
 
 export async function POST(req: NextRequest) {
   try {
@@ -63,16 +77,19 @@ export async function POST(req: NextRequest) {
           }
         }
 
-        // Also try direct /auth/login with credentials + user-supplied OTP
-        const lRes = await fetch(`${bUrl}/auth/login`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email: payload.email, password: payload.password, otp: otp.trim() }),
-        });
-        const lData = await lRes.json();
-        if (lRes.ok && lData.accessToken) {
-          loginData = lData;
-          break;
+        // Also try direct /auth/login if backend tempToken was not issued
+        const resolvedPassword = payload.encPassword ? decryptSecret(payload.encPassword) : (payload.password || '');
+        if (resolvedPassword) {
+          const lRes = await fetch(`${bUrl}/auth/login`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email: payload.email, password: resolvedPassword, otp: otp.trim() }),
+          });
+          const lData = await lRes.json();
+          if (lRes.ok && lData.accessToken) {
+            loginData = lData;
+            break;
+          }
         }
       } catch {
         // try next candidate

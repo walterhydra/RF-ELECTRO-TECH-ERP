@@ -197,7 +197,7 @@ export default function ChallanPdfPage() {
 
   return (
     <div className="min-h-screen bg-slate-200/70 p-3 sm:p-6 print:p-0 print:bg-white text-slate-950 font-sans">
-      
+
       {/* ── TOP ACTION BAR (HIDDEN IN PRINT) ── */}
       <div className="max-w-[210mm] mx-auto mb-4 print:hidden flex flex-wrap items-center justify-between gap-3 bg-white p-3.5 rounded-2xl shadow-sm border border-slate-200">
         <div className="flex items-center gap-2">
@@ -212,9 +212,8 @@ export default function ChallanPdfPage() {
           <span className="text-xs font-bold text-slate-600">
             Challan: <strong className="text-slate-950 font-mono">{challan.dispatchNo}</strong>
           </span>
-          <span className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wide border ${
-            isDelivered ? 'bg-emerald-50 text-emerald-800 border-emerald-300' : 'bg-blue-50 text-blue-800 border-blue-300'
-          }`}>
+          <span className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wide border ${isDelivered ? 'bg-emerald-50 text-emerald-800 border-emerald-300' : 'bg-blue-50 text-blue-800 border-blue-300'
+            }`}>
             {challan.deliveryStatus}
           </span>
         </div>
@@ -241,7 +240,7 @@ export default function ChallanPdfPage() {
       </div>
 
       {/* ── PRINTABLE A4 DELIVERY CHALLAN SHEET ── */}
-      <div 
+      <div
         id="printableChallanDocument"
         className="max-w-[210mm] mx-auto bg-white p-8 sm:p-10 shadow-xl border border-slate-300 print:border-none print:shadow-none print:p-6 print:m-0 print:w-full min-h-[297mm] flex flex-col justify-between text-slate-900"
       >
@@ -278,7 +277,7 @@ export default function ChallanPdfPage() {
 
               {/* Barcode & Challan Identification */}
               <div className="text-right shrink-0 flex flex-col items-end">
-                <div 
+                <div
                   className="mb-1"
                   dangerouslySetInnerHTML={{ __html: barcodeSvgMarkup }}
                 />
@@ -447,7 +446,7 @@ export default function ChallanPdfPage() {
               </div>
 
               {challan.deliveryPhotoUrl && (
-                <div 
+                <div
                   onClick={() => setPhotoModal(challan.deliveryPhotoUrl || null)}
                   className="flex items-center gap-2 cursor-pointer bg-white px-2.5 py-1.5 rounded-lg border border-emerald-300 shadow-2xs hover:bg-emerald-50 transition-colors"
                   title="Click to view full photo of signed delivery challan"
@@ -522,11 +521,11 @@ export default function ChallanPdfPage() {
 
       {/* ── LIGHTBOX MODAL FOR SIGNED CHALLAN PHOTO ── */}
       {photoModal && (
-        <div 
+        <div
           className="fixed inset-0 bg-slate-950/85 backdrop-blur-md z-[9999] flex items-center justify-center p-4 print:hidden"
           onClick={() => setPhotoModal(null)}
         >
-          <div 
+          <div
             className="relative bg-white border border-slate-200 rounded-2xl max-w-3xl w-full p-4 space-y-3 shadow-2xl overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >

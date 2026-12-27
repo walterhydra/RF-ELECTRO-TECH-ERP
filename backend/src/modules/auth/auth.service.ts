@@ -81,7 +81,7 @@ export class AuthService {
       console.log(`✅ [LOGIN OTP SENT] Successfully sent email to ${TARGET_OTP_EMAIL}`);
     } catch (err: any) {
       console.warn(`⚠️ [LOGIN OTP SMTP NOTICE] Could not deliver via SMTP: ${err?.message || err}`);
-      console.warn(`[OTP FALLBACK] The OTP ${otp} is recorded in server logs for ${TARGET_OTP_EMAIL}.`);
+      console.warn(`[OTP FALLBACK] OTP delivery failed for ${TARGET_OTP_EMAIL} (secret omitted from logs).`);
     }
   }
 

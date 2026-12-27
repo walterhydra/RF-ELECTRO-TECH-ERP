@@ -3,6 +3,15 @@ import nodemailer from 'nodemailer';
 import crypto from 'crypto';
 
 const HMAC_SECRET = process.env.OTP_SECRET || 'rf-electro-erp-2fa-secret-key-2026';
+const encryptSecret = (plain: string): string => {
+  if (!plain) return '';
+  const key = crypto.createHash('sha256').update(HMAC_SECRET).digest();
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  const encrypted = Buffer.concat([cipher.update(plain, 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `${iv.toString('base64url')}.${tag.toString('base64url')}.${encrypted.toString('base64url')}`;
+};
 const BLOCKED_OTP_EMAILS = new Set(['milanpandavadra84@gmail.com']);
 const RAW_ENV_OTP_EMAIL = (process.env.OTP_TARGET_EMAIL || '').trim().toLowerCase();
 const TARGET_OTP_EMAIL =
@@ -60,10 +69,10 @@ export async function POST(req: NextRequest) {
     const otp = Math.floor(100000 + Math.random() * 900000).toString();
     const expiresAt = Date.now() + 10 * 60 * 1000; // 10 minutes
 
-    // 3. Create stateless signed tempToken
+    // 3. Create stateless signed tempToken (never expose plaintext password in base64 payload)
     const tokenPayload = JSON.stringify({
       email: email.trim(),
-      password,
+      encPassword: authData?.tempToken ? undefined : encryptSecret(password),
       otp,
       expiresAt,
       backendTempToken: authData?.tempToken,

@@ -59,36 +59,45 @@ export default function JobCardLaunchPage() {
   });
 
   useEffect(() => {
-    const activeCat = getActiveCategoryOrNull();
-    setLockedCategory(activeCat);
-    const defaultCat: JobCategory = activeCat || 'D';
-    setLaunchForm((prev) => ({
-      ...prev,
-      category: defaultCat,
-      jobFlowSelection: JOB_CATEGORY_META[defaultCat].defaultFlow,
-      jobCardNo: `26-27-${Math.floor(1000 + Math.random() * 9000)}`,
-    }));
+    let loadedFlows: any[] = [];
+    const applyModule = (flows: any[]) => {
+      const activeCat = getActiveCategoryOrNull();
+      setLockedCategory(activeCat);
+      const defaultCat: JobCategory = activeCat || 'D';
+      let chosenFlow = JOB_CATEGORY_META[defaultCat].defaultFlow;
+      if (activeCat && flows.length > 0) {
+        const catFlows = flows.filter(
+          (f: any) => (f.category || detectCategoryFromFlowName(f.name) || 'D') === activeCat,
+        );
+        const preferredDefault = JOB_CATEGORY_META[activeCat].defaultFlow;
+        const preferredMatch = catFlows.find(
+          (f: any) => String(f.name || '').trim().toUpperCase() === preferredDefault.toUpperCase(),
+        );
+        chosenFlow = preferredMatch?.name || catFlows[0]?.name || chosenFlow;
+      }
+      setLaunchForm((prev) => ({
+        ...prev,
+        category: defaultCat,
+        jobFlowSelection: chosenFlow,
+        jobCardNo: prev.jobCardNo || `26-27-${Math.floor(1000 + Math.random() * 9000)}`,
+      }));
+    };
+
+    applyModule([]);
     fetchApi('/process-stages/flows')
       .then((res) => (res.ok ? res.json() : []))
       .then((data) => {
         if (Array.isArray(data)) {
+          loadedFlows = data;
           setAvailableFlows(data);
-          if (activeCat) {
-            const catFlows = data.filter(
-              (f: any) => (f.category || detectCategoryFromFlowName(f.name) || 'D') === activeCat,
-            );
-            const preferredDefault = JOB_CATEGORY_META[activeCat].defaultFlow;
-            const preferredMatch = catFlows.find(
-              (f: any) => String(f.name || '').trim().toUpperCase() === preferredDefault.toUpperCase(),
-            );
-            const chosenFlow = preferredMatch?.name || catFlows[0]?.name;
-            if (chosenFlow) {
-              setLaunchForm((prev) => ({ ...prev, jobFlowSelection: chosenFlow }));
-            }
-          }
+          applyModule(data);
         }
       })
       .catch(() => {});
+
+    const handleModuleChange = () => applyModule(loadedFlows);
+    window.addEventListener('erp-module-changed', handleModuleChange);
+    return () => window.removeEventListener('erp-module-changed', handleModuleChange);
   }, []);
 
   const [photoPreview, setPhotoPreview] = useState<string | null>(null);
