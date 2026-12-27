@@ -34,6 +34,9 @@ export default function RejectionsReportPage() {
 
   useEffect(() => {
     fetchReport();
+    const handleModuleChange = () => fetchReport();
+    window.addEventListener('erp-module-changed', handleModuleChange);
+    return () => window.removeEventListener('erp-module-changed', handleModuleChange);
   }, []);
 
   const getQtyRejected = (r: any) =>

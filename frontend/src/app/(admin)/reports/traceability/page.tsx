@@ -50,6 +50,9 @@ export default function TraceabilityReportPage() {
 
   useEffect(() => {
     fetchReport();
+    const handleModuleChange = () => fetchReport();
+    window.addEventListener('erp-module-changed', handleModuleChange);
+    return () => window.removeEventListener('erp-module-changed', handleModuleChange);
   }, []);
 
   const safeData = useMemo(() => (Array.isArray(data) ? data : []), [data]);

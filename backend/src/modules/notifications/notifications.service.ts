@@ -13,6 +13,7 @@ export class NotificationsService {
         { recipientUserId: null, recipientCustomerId: null },
       ];
     } else {
+      where.recipientUserId = null;
       where.recipientCustomerId = null;
     }
 

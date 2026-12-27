@@ -207,23 +207,56 @@ export class PortalService {
     const logs = await this.prisma.stageMovementLog.findMany({
       where: { subJobCard: { jobCardId: { in: jobCardIds } } },
       include: {
-        stage: { select: { name: true, defaultOrder: true } },
-        subJobCard: { select: { subJobCardNo: true, jobCard: { select: { jobCardNo: true, status: true, totalQty: true, launchedAt: true, createdAt: true } } } }
+        stage: { select: { id: true, name: true, defaultOrder: true } },
+        subJobCard: {
+          select: {
+            subJobCardNo: true,
+            jobCard: {
+              select: {
+                jobCardNo: true,
+                category: true,
+                rfePartCode: true,
+                status: true,
+                totalQty: true,
+                launchedAt: true,
+                createdAt: true,
+                processFlowMaster: {
+                  select: {
+                    steps: {
+                      select: { stageId: true, stepOrder: true, stage: { select: { name: true } } },
+                      orderBy: { stepOrder: 'asc' },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
       },
-      orderBy: { createdAt: 'asc' }
+      orderBy: { createdAt: 'asc' },
     });
 
-    const maskedLogs = logs.map(log => ({
-      id: log.id,
-      stageName: log.stage.name,
-      sequence: log.stage.defaultOrder,
-      subJobCardNo: log.subJobCard.subJobCardNo,
-      qtyReceived: log.qtyReceived,
-      qtyProcessed: log.qtyProcessed,
-      qtyForwarded: log.qtyForwarded,
-      scannedAt: log.createdAt,
-      // Intentionally omitting 'qtyRejected', 'qtyHold', 'remarks', 'rejectionReason', 'createdById', 'qcRemarks' for customer privacy
-    }));
+    const maskedLogs = logs.map((log) => {
+      const steps = log.subJobCard?.jobCard?.processFlowMaster?.steps || [];
+      const matchingStep = steps.find(
+        (s) =>
+          s.stageId === log.stageId ||
+          s.stage?.name?.toLowerCase() === log.stage?.name?.toLowerCase(),
+      );
+      return {
+        id: log.id,
+        jobCardNo: log.subJobCard?.jobCard?.jobCardNo || null,
+        category: log.subJobCard?.jobCard?.category || null,
+        stageName: log.stage.name,
+        sequence: matchingStep?.stepOrder ?? log.stage.defaultOrder,
+        subJobCardNo: log.subJobCard.subJobCardNo,
+        qtyReceived: log.qtyReceived,
+        qtyProcessed: log.qtyProcessed,
+        qtyForwarded: log.qtyForwarded,
+        scannedAt: log.createdAt,
+        // Intentionally omitting 'qtyRejected', 'qtyHold', 'remarks', 'rejectionReason', 'createdById', 'qcRemarks' for customer privacy
+      };
+    });
 
     return {
       orderId,

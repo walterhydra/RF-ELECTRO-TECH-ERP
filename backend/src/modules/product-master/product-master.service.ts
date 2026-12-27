@@ -43,12 +43,12 @@ export class ProductMasterService {
     // Wrap Spec Card creation in a transaction to safely auto-generate sequential specCardNo if not provided
     return this.prisma.$transaction(async (tx) => {
       let specCardNo = dto.specCardNo;
+      const flow = await tx.processFlowMaster
+        .findUnique({ where: { id: dto.processFlowId }, select: { name: true, category: true } })
+        .catch(() => null);
+      const flowCat = normalizeCategory(flow?.category) || detectCategoryFromFlowName(flow?.name);
       if (!specCardNo) {
-        const flow = await tx.processFlowMaster
-          .findUnique({ where: { id: dto.processFlowId }, select: { name: true, category: true } })
-          .catch(() => null);
-        const prefix =
-          normalizeCategory(flow?.category) || detectCategoryFromFlowName(flow?.name) || 'D';
+        const prefix = flowCat || 'D';
         const count = await tx.product.count({
           where: { isCurrentRevision: true, specCardNo: { startsWith: prefix } },
         });
@@ -58,6 +58,12 @@ export class ProductMasterService {
           specCardNo = `${prefix}${String(count + Math.floor(Math.random() * 900) + 100).padStart(3, '0')}`;
         }
       } else {
+        const specCat = detectCategoryFromPartCode(specCardNo);
+        if (specCat && flowCat && specCat !== flowCat) {
+          throw new BadRequestException(
+            `Spec Card "${specCardNo}" (${specCat}-Job) does not match selected process flow "${flow?.name || dto.processFlowId}" (${flowCat}-Job).`,
+          );
+        }
         const existingCard = await tx.product.findFirst({ where: { specCardNo } });
         if (existingCard) {
           throw new ConflictException(`Spec Card Number "${specCardNo}" is already registered`);
@@ -204,6 +210,21 @@ export class ProductMasterService {
     if (dto.processFlowId !== undefined) data.processFlowId = dto.processFlowId;
     if (dto.isActive !== undefined) data.isActive = dto.isActive;
 
+    if (data.specCardNo !== undefined || data.processFlowId !== undefined) {
+      const effectiveSpecCardNo = data.specCardNo ?? product.specCardNo;
+      const effectiveFlowId = data.processFlowId ?? product.processFlowId;
+      const flow = await this.prisma.processFlowMaster
+        .findUnique({ where: { id: effectiveFlowId }, select: { name: true, category: true } })
+        .catch(() => null);
+      const specCat = detectCategoryFromPartCode(effectiveSpecCardNo);
+      const flowCat = normalizeCategory(flow?.category) || detectCategoryFromFlowName(flow?.name);
+      if (specCat && flowCat && specCat !== flowCat) {
+        throw new BadRequestException(
+          `Spec Card "${effectiveSpecCardNo}" (${specCat}-Job) does not match process flow "${flow?.name || effectiveFlowId}" (${flowCat}-Job).`,
+        );
+      }
+    }
+
     return this.prisma.product.update({
       where: { id },
       data,
@@ -251,6 +272,19 @@ export class ProductMasterService {
     });
     if (existingRev) {
       throw new ConflictException(`Revision ${nextRevisionNo} already exists for Spec Card ${currentProduct.specCardNo}`);
+    }
+
+    if (dto.processFlowId && dto.processFlowId !== currentProduct.processFlowId) {
+      const flow = await this.prisma.processFlowMaster
+        .findUnique({ where: { id: dto.processFlowId }, select: { name: true, category: true } })
+        .catch(() => null);
+      const specCat = detectCategoryFromPartCode(currentProduct.specCardNo);
+      const flowCat = normalizeCategory(flow?.category) || detectCategoryFromFlowName(flow?.name);
+      if (specCat && flowCat && specCat !== flowCat) {
+        throw new BadRequestException(
+          `Spec Card "${currentProduct.specCardNo}" (${specCat}-Job) does not match process flow "${flow?.name || dto.processFlowId}" (${flowCat}-Job).`,
+        );
+      }
     }
 
     return this.prisma.$transaction(async (tx) => {

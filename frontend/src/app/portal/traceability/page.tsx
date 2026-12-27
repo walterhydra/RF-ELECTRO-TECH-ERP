@@ -96,7 +96,9 @@ export default function CustomerTraceability() {
               <div>
                 <p className="text-xs text-slate-500">Launched At</p>
                 <p className="font-bold text-white text-sm">
-                  {new Date(traceData.launchedAt).toLocaleString()}
+                  {traceData.launchedAt && !isNaN(new Date(traceData.launchedAt).getTime())
+                    ? new Date(traceData.launchedAt).toLocaleString()
+                    : 'Not Launched Yet'}
                 </p>
               </div>
             </div>

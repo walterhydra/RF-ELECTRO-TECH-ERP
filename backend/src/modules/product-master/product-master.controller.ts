@@ -60,8 +60,19 @@ export class ProductMasterController {
 
   @Get(':id/revisions')
   @ApiOperation({ summary: 'Get full revision history of a PCB Product Specification Card' })
-  async getRevisions(@Param('id') id: string) {
-    return this.productMasterService.getRevisions(id);
+  async getRevisions(@Param('id') id: string, @Query('category') category?: string, @Request() req?: any) {
+    const revisions = await this.productMasterService.getRevisions(id);
+    const reqCategory = resolveRequestCategory(category, req);
+    if (reqCategory && revisions.length > 0) {
+      const prod = revisions[0];
+      const prodCat =
+        detectCategoryFromPartCode(prod.specCardNo) ||
+        normalizeCategory(prod.processFlow?.category) ||
+        detectCategoryFromFlowName(prod.processFlow?.name) ||
+        'D';
+      assertCategoryMatches(reqCategory, { category: prodCat, rfePartCode: prod.specCardNo });
+    }
+    return revisions;
   }
 
   @Get(':id')

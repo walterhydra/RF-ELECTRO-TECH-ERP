@@ -91,7 +91,7 @@ export class AuthService {
     }
 
     const user = await this.prisma.user.findUnique({
-      where: { email: email.toLowerCase() },
+      where: { email: email.trim().toLowerCase() },
       include: {
         role: {
           include: {
@@ -330,6 +330,7 @@ export class AuthService {
           role: {
             include: { permissions: { include: { permission: true } } },
           },
+          assignedStage: true,
         },
       });
 
@@ -346,6 +347,7 @@ export class AuthService {
         roleId: user.roleId,
         departmentId: user.departmentId,
         assignedStageId: user.assignedStageId,
+        assignedStageName: user.assignedStage?.name || null,
         permissions,
       };
 
@@ -360,21 +362,17 @@ export class AuthService {
     if (!email) throw new BadRequestException('Email is required');
 
     const user = await this.prisma.user.findUnique({
-      where: { email: email.toLowerCase() },
+      where: { email: email.trim().toLowerCase() },
     });
 
     if (user && user.isActive) {
-      const resetToken = this.jwtService.sign(
+      this.jwtService.sign(
         { sub: user.id, type: 'reset' },
         { expiresIn: '1h' }
       );
       
-      // Simulate sending email
-      console.log(`\n=========================================`);
-      console.log(`[SIMULATED EMAIL] Password Reset Request`);
-      console.log(`To: ${user.email}`);
-      console.log(`Token: ${resetToken}`);
-      console.log(`=========================================\n`);
+      // Log request without exposing the reset token in stdout logs
+      console.log(`[SIMULATED EMAIL] Password reset requested for user: ${user.email}`);
     }
 
     // Always return success to prevent email enumeration

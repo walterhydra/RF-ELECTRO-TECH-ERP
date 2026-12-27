@@ -18,7 +18,7 @@ export default function WipReportPage() {
     const syncLock = () => {
       const cat = getActiveCategoryOrNull();
       setLockedCategory(cat);
-      if (cat) setCategory(cat);
+      setCategory(cat || 'ALL');
     };
     syncLock();
     window.addEventListener('erp-module-changed', syncLock);

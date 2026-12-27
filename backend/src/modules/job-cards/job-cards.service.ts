@@ -468,12 +468,18 @@ export class JobCardsService {
         roleName.includes('OPERATOR') ||
         roleName.includes('QC'));
 
-    const targetStageId = !isExplicitAll
-      ? (query?.stageId || query?.assignedStageId || (isOperator ? userStageId : null))
-      : null;
-    const targetStageRaw = !isExplicitAll
-      ? (queryStage || (isOperator ? userStageName : null))
-      : null;
+    const targetStageId =
+      isOperator && hasAssignedStage
+        ? (userStageId || null)
+        : !isExplicitAll
+          ? (query?.stageId || query?.assignedStageId || (isOperator ? userStageId : null))
+          : null;
+    const targetStageRaw =
+      isOperator && hasAssignedStage
+        ? (userStageName || null)
+        : !isExplicitAll
+          ? (queryStage || (isOperator ? userStageName : null))
+          : null;
     const targetStageSlug = targetStageRaw ? normalizeStageSlug(targetStageRaw) : null;
 
     // Apply strict stage isolation ONLY if an operator or a specific non-ALL stage was requested

@@ -1,7 +1,7 @@
 import { Injectable, NotFoundException, ConflictException, BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { POStatus } from '@prisma/client';
-import { detectCategoryFromPartCode, normalizeCategory, resolveEffectiveJobCategory } from '../../common/utils/job-category.util';
+import { assertCategoryMatches, detectCategoryFromFlowName, detectCategoryFromPartCode, normalizeCategory, resolveEffectiveJobCategory } from '../../common/utils/job-category.util';
 
 @Injectable()
 export class CustomerPosService {
@@ -17,7 +17,7 @@ export class CustomerPosService {
     status?: POStatus;
     attachmentUrl?: string;
     notes?: string;
-  }, createdById: string) {
+  }, createdById: string, expectedCategory?: string) {
     if (!dto.poNo || !dto.customerId || !dto.productId || !dto.orderQty || !dto.poDate) {
       throw new BadRequestException('poNo, customerId, productId, orderQty, and poDate are required');
     }
@@ -45,9 +45,26 @@ export class CustomerPosService {
 
     const product = await this.prisma.product.findUnique({
       where: { id: dto.productId },
+      include: { processFlow: { select: { name: true, category: true } } },
     });
     if (!product) {
       throw new NotFoundException(`Product Spec Card with ID "${dto.productId}" not found`);
+    }
+    if (product.isActive === false) {
+      throw new BadRequestException(`Product Spec Card "${product.specCardNo || product.name}" is currently inactive`);
+    }
+    if (product.isCurrentRevision === false) {
+      throw new BadRequestException(`Product Spec Card "${product.specCardNo || product.name}" is not the current revision`);
+    }
+    const reqCat = normalizeCategory(expectedCategory);
+    if (reqCat) {
+      const prodCat =
+        detectCategoryFromPartCode(product.specCardNo) ||
+        normalizeCategory(product.processFlow?.category) ||
+        detectCategoryFromFlowName(product.processFlow?.name);
+      if (prodCat) {
+        assertCategoryMatches(reqCat, { category: prodCat, rfePartCode: product.specCardNo });
+      }
     }
 
     const poDate = new Date(dto.poDate);
@@ -152,7 +169,8 @@ export class CustomerPosService {
       }
       const fromProduct =
         detectCategoryFromPartCode(po.product?.specCardNo) ||
-        normalizeCategory(po.product?.processFlow?.category);
+        normalizeCategory(po.product?.processFlow?.category) ||
+        detectCategoryFromFlowName(po.product?.processFlow?.name);
       return fromProduct === filterCategory;
     });
   }

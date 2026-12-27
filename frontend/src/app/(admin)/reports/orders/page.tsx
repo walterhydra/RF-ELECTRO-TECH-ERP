@@ -45,7 +45,16 @@ export default function OrdersReportPage() {
 
   useEffect(() => {
     fetchReport();
+    const handleModuleChange = () => fetchReport();
+    window.addEventListener('erp-module-changed', handleModuleChange);
+    return () => window.removeEventListener('erp-module-changed', handleModuleChange);
   }, []);
+
+  const safeFormatDate = (val: unknown) => {
+    if (!val) return '—';
+    const d = new Date(val as string);
+    return isNaN(d.getTime()) ? '—' : format(d, 'dd MMM yyyy');
+  };
 
   const exportCsv = () => {
     if (!Array.isArray(data) || data.length === 0) return;
@@ -192,14 +201,14 @@ export default function OrdersReportPage() {
 
                     {/* PO Date */}
                     <td className="py-3.5 px-4 font-mono text-slate-600 whitespace-nowrap">
-                      {row.poDate ? format(new Date(row.poDate), 'dd MMM yyyy') : '—'}
+                      {safeFormatDate(row.poDate)}
                     </td>
 
                     {/* Expected Delivery */}
                     <td className="py-3.5 px-4 font-mono text-slate-600 whitespace-nowrap">
                       <div className="flex items-center gap-1.5 text-amber-700 font-semibold">
                         <Calendar className="w-3 h-3 text-amber-500 shrink-0" />
-                        <span>{row.expectedDeliveryDate ? format(new Date(row.expectedDeliveryDate), 'dd MMM yyyy') : '—'}</span>
+                        <span>{safeFormatDate(row.expectedDeliveryDate)}</span>
                       </div>
                     </td>
 
@@ -223,13 +232,6 @@ export default function OrdersReportPage() {
           </table>
         </div>
       </div>
-
-      {errorMsg && (
-        <div className="bg-rose-50 border border-rose-200 text-rose-800 px-4 py-3 rounded-xl text-xs font-semibold flex items-center justify-between">
-          <span>{errorMsg}</span>
-          <button onClick={fetchReport} className="underline cursor-pointer">Retry</button>
-        </div>
-      )}
 
     </div>
   );

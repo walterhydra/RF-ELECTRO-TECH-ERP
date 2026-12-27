@@ -23,7 +23,8 @@ export class CustomerPosController {
   @ApiOperation({ summary: 'Create a new Customer Purchase Order' })
   @ApiResponse({ status: 201, description: 'PO created successfully' })
   async create(@Body() createDto: any, @Req() req: any) {
-    return this.customerPosService.create(createDto, req.user.sub || req.user.id);
+    const reqCategory = resolveRequestCategory(createDto?.category, req);
+    return this.customerPosService.create(createDto, req.user.sub || req.user.id, reqCategory || undefined);
   }
 
   @Get()

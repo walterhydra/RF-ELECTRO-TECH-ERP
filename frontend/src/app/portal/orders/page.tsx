@@ -29,42 +29,6 @@ interface PortalOrder {
   }[];
 }
 
-const FALLBACK_PORTAL_ORDERS: PortalOrder[] = [
-  {
-    id: '1',
-    poNo: 'PO-2026-001',
-    orderQty: 2500,
-    poDate: '2026-07-01',
-    expectedDeliveryDate: '2026-07-15',
-    status: 'IN_PRODUCTION',
-    attachmentUrl: 'https://storage.rfelectro.com/pos/PO-2026-001.pdf',
-    product: { name: 'Main Motherboard V2', code: 'PCB-MB-V2', specCardNo: 'D001', pcbSize: '150x100mm', layers: 4 },
-    jobCards: [{ id: 'jc-1', jobCardNo: 'JC-2026-001', status: 'IN_PROGRESS', totalQty: 2500 }]
-  },
-  {
-    id: '2',
-    poNo: 'PO-2026-002',
-    orderQty: 1000,
-    poDate: '2026-07-02',
-    expectedDeliveryDate: '2026-07-20',
-    status: 'OPEN',
-    attachmentUrl: null,
-    product: { name: 'RF Transceiver Board', code: 'PCB-RF-01', specCardNo: 'D002', pcbSize: '80x60mm', layers: 6 },
-    jobCards: []
-  },
-  {
-    id: '3',
-    poNo: 'PO-2026-003',
-    orderQty: 5000,
-    poDate: '2026-06-28',
-    expectedDeliveryDate: '2026-07-10',
-    status: 'READY',
-    attachmentUrl: 'https://storage.rfelectro.com/pos/PO-2026-003.pdf',
-    product: { name: 'Power Supply PCB', code: 'PCB-PSU-10', specCardNo: 'D003', pcbSize: '120x120mm', layers: 2 },
-    jobCards: [{ id: 'jc-2', jobCardNo: 'JC-2026-002', status: 'COMPLETED', totalQty: 5000, completedAt: '2026-07-03T10:00:00Z' }]
-  }
-];
-
 export default function PortalOrdersPage() {
   const [orders, setOrders] = useState<PortalOrder[]>([]);
   const [isLoading, setIsLoading] = useState(false);
@@ -103,17 +67,27 @@ export default function PortalOrdersPage() {
   }, []);
 
   const getStageInfo = (order: PortalOrder) => {
+    const specNo = String(order.product?.specCardNo || '').toUpperCase();
+    const isSingleSide = specNo.startsWith('S') || Number(order.product?.layers) === 1;
+    const isMultilayer = specNo.startsWith('M') || Number(order.product?.layers) >= 4;
+    const totalStages = isSingleSide ? 13 : isMultilayer ? 28 : 20;
+
     if (order.status === 'READY' || order.status === 'DISPATCHED') {
-      return { stage: 10, name: '10. Final QC & Dispatch Ready', status: 'COMPLETED' as const };
+      return { stage: totalStages, totalStages, name: 'Final QC & Dispatch Ready', status: 'COMPLETED' as const };
     }
     if (!order.jobCards || order.jobCards.length === 0) {
-      return { stage: 1, name: '1. Order Entry & CAM Engineering', status: 'IN_PROGRESS' as const };
+      return { stage: 1, totalStages, name: 'Order Entry & CAM Engineering', status: 'IN_PROGRESS' as const };
     }
     const hasCompleted = order.jobCards.some((jc) => jc.status === 'COMPLETED');
     if (hasCompleted) {
-      return { stage: 9, name: '9. Surface Finish & Final Inspection', status: 'IN_PROGRESS' as const };
+      return { stage: Math.max(1, totalStages - 2), totalStages, name: 'Surface Finish & Final Inspection', status: 'IN_PROGRESS' as const };
     }
-    return { stage: 5, name: '5. CNC Drilling & Plating', status: 'IN_PROGRESS' as const };
+    return {
+      stage: Math.max(2, Math.round(totalStages / 2)),
+      totalStages,
+      name: isSingleSide ? 'In Production (Single Side Flow)' : isMultilayer ? 'In Production (Multilayer Flow)' : 'In Production (Double Side Flow)',
+      status: 'IN_PROGRESS' as const,
+    };
   };
 
   const getStatusBadge = (status: string) => {
@@ -154,6 +128,13 @@ export default function PortalOrdersPage() {
         </button>
       </div>
 
+      {error && (
+        <div className="bg-rose-500/10 border border-rose-500/30 text-rose-300 px-4 py-3 rounded-xl text-xs font-semibold flex items-center justify-between gap-3">
+          <span>{error}</span>
+          <button onClick={fetchOrders} className="underline cursor-pointer">Retry</button>
+        </div>
+      )}
+
       <div className="space-y-4">
         {orders.length === 0 ? (
           <div className="bg-slate-900 border border-slate-800 rounded-xl p-12 text-center space-y-3">
@@ -188,11 +169,16 @@ export default function PortalOrdersPage() {
                   <div className="text-right font-mono text-xs space-y-1 bg-slate-950 px-4 py-2.5 rounded-lg border border-slate-800">
                     <div className="flex items-center justify-end gap-2 text-slate-300">
                       <span className="text-slate-500">ORDERED QTY:</span>
-                      <span className="font-bold text-white text-sm">{order.orderQty.toLocaleString()} PCS</span>
+                      <span className="font-bold text-white text-sm">{Number(order.orderQty ?? 0).toLocaleString()} PCS</span>
                     </div>
                     <div className="flex items-center justify-end gap-2 text-emerald-400">
                       <Clock className="w-3.5 h-3.5" />
-                      <span>EST. DELIVERY: {new Date(order.expectedDeliveryDate).toLocaleDateString().toUpperCase()}</span>
+                      <span>
+                        EST. DELIVERY:{' '}
+                        {order.expectedDeliveryDate && !isNaN(new Date(order.expectedDeliveryDate).getTime())
+                          ? new Date(order.expectedDeliveryDate).toLocaleDateString().toUpperCase()
+                          : 'TBD'}
+                      </span>
                     </div>
                   </div>
                 </div>
@@ -202,7 +188,7 @@ export default function PortalOrdersPage() {
                     <span className="text-slate-400">CURRENT MANUFACTURING STAGE:</span>
                     <span className="font-bold text-amber-400">{stageInfo.name}</span>
                   </div>
-                  <TraceLine currentStageOrder={stageInfo.stage} totalStages={10} status={stageInfo.status} />
+                  <TraceLine currentStageOrder={stageInfo.stage} totalStages={stageInfo.totalStages} status={stageInfo.status} />
                 </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-4 pt-1 text-xs">

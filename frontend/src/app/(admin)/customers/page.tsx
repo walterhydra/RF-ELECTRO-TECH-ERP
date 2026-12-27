@@ -147,7 +147,7 @@ export default function CustomersPage() {
 
   const filtered = customers.filter(
     (c) =>
-      c.companyName.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      (c.companyName || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
       (c.code && c.code.toLowerCase().includes(searchTerm.toLowerCase())) ||
       (c.contactPerson && c.contactPerson.toLowerCase().includes(searchTerm.toLowerCase())) ||
       (c.gstNo && c.gstNo.toLowerCase().includes(searchTerm.toLowerCase()))
@@ -269,7 +269,7 @@ export default function CustomersPage() {
                   <td className="py-3.5 px-5">
                     <div className="flex items-start gap-3">
                       <div className="w-9 h-9 rounded-xl bg-blue-50 border border-blue-200 flex items-center justify-center text-xs font-bold text-blue-700 shrink-0 mt-0.5">
-                        {customer.companyName.substring(0, 2).toUpperCase()}
+                        {(customer.companyName || 'NA').substring(0, 2).toUpperCase()}
                       </div>
                       <div className="flex flex-col">
                         <span className="font-semibold text-slate-900">{customer.companyName}</span>

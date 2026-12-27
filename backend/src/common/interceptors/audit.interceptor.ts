@@ -10,7 +10,14 @@ export class AuditInterceptor implements NestInterceptor {
   constructor(private readonly prisma: PrismaService) {}
 
   private redactSensitive(value: any): any {
-    if (value === null || value === undefined || typeof value !== 'object') return value;
+    if (value === null || value === undefined) return value;
+    if (typeof value === 'string') {
+      if (value.startsWith('data:image/') || value.length > 20000) {
+        return '[BASE64_OMITTED]';
+      }
+      return value;
+    }
+    if (typeof value !== 'object') return value;
     if (Array.isArray(value)) return value.map((item) => this.redactSensitive(item));
     const sensitiveKeys = new Set([
       'accessToken',
@@ -18,13 +25,20 @@ export class AuditInterceptor implements NestInterceptor {
       'tempToken',
       'password',
       'passwordHash',
+      'tempPassword',
+      'newPassword',
+      'currentPassword',
       'otp',
       'secret',
       'token',
+      'authorization',
+      'cookie',
     ]);
     const out: Record<string, any> = {};
     for (const [k, v] of Object.entries(value)) {
-      out[k] = sensitiveKeys.has(k) ? '[REDACTED]' : this.redactSensitive(v);
+      out[k] = sensitiveKeys.has(k) || sensitiveKeys.has(k.toLowerCase())
+        ? '[REDACTED]'
+        : this.redactSensitive(v);
     }
     return out;
   }

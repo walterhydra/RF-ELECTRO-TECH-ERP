@@ -91,6 +91,11 @@ export default function CustomerPODetailPage() {
 
   useEffect(() => {
     if (id) fetchPo();
+    const handleModuleChange = () => {
+      if (id) fetchPo();
+    };
+    window.addEventListener('erp-module-changed', handleModuleChange);
+    return () => window.removeEventListener('erp-module-changed', handleModuleChange);
   }, [id, fetchPo]);
 
   const handleGenerateJobCard = async () => {
@@ -341,7 +346,7 @@ export default function CustomerPODetailPage() {
                 <div className="space-y-1.5 text-xs font-mono">
                   <div className="flex justify-between">
                     <span className="text-slate-500">Batch Qty:</span>
-                    <span className="font-bold text-slate-900">{jc.totalQty.toLocaleString()} PCS</span>
+                    <span className="font-bold text-slate-900">{Number(jc.totalQty ?? 0).toLocaleString()} PCS</span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-slate-500">Sub-Lot Batches:</span>

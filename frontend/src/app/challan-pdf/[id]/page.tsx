@@ -53,6 +53,7 @@ interface DispatchChallanData {
   jobCard?: {
     id?: string;
     jobCardNo: string;
+    category?: string;
     customerPartNo?: string;
     rfePartCode?: string;
     targetDate?: string;
@@ -116,47 +117,7 @@ export default function ChallanPdfPage() {
         setLoading(false);
       })
       .catch((err) => {
-        console.warn('Backend fetch failed, checking local storage for dispatch:', err);
-        // Fallback to local storage job cards / dispatches if available
-        try {
-          const rawCards = localStorage.getItem(getJobCardsCacheKey()) || localStorage.getItem('rf_electro_job_cards_v3');
-          if (rawCards) {
-            const cards = JSON.parse(rawCards);
-            const foundCard = cards.find((c: any) => 
-              c.jobCardNo === id || 
-              c.id === id || 
-              (c.dispatches && c.dispatches.some((d: any) => d.id === id || d.dispatchNo === id))
-            );
-            if (foundCard) {
-              const matchedDispatch = foundCard.dispatches?.find((d: any) => d.id === id || d.dispatchNo === id) || {
-                id: `disp-${id}`,
-                dispatchNo: id.startsWith('DSP-') ? id : `DSP-2026-${id.slice(-4)}`,
-                dispatchedQty: foundCard.totalPcbQty || foundCard.custPnlQty || 1000,
-                destination: foundCard.customerCode ? `${foundCard.customerCode} Receiving Store` : 'Customer Factory Stores',
-                vehicleNo: 'MH-12-RN-4501',
-                courierName: 'Direct Express Logistics',
-                deliveryPartner: 'Dedicated Tempo',
-                driverName: 'Sanjay Shinde',
-                contactNumber: '+91 98221 44550',
-                trackingLrNo: `LR-${id.slice(-6)}`,
-                dispatchRemarks: 'Standard vacuum sealed ESD packaging. Fragile PCB boards.',
-                deliveryStatus: foundCard.status === 'DELIVERED' ? 'DELIVERED' : 'DISPATCHED',
-                deliveryPhotoUrl: foundCard.deliveryPhotoUrl || '',
-                receiverName: foundCard.receiverName || 'Store Incharge',
-                receiverMobile: foundCard.receiverMobile || '+91 98200 00000',
-                deliveredAt: new Date().toISOString(),
-                createdAt: foundCard.createdAt || new Date().toISOString(),
-                jobCard: foundCard
-              };
-              setChallan(matchedDispatch);
-              setLoading(false);
-              return;
-            }
-          }
-        } catch {
-          // ignore localStorage error
-        }
-
+        console.warn('Backend fetch failed for delivery challan:', err);
         setError(`Could not find Delivery Challan record for "${id}".`);
         setLoading(false);
       });
@@ -224,10 +185,13 @@ export default function ChallanPdfPage() {
   const customerPo = challan.jobCard?.customerPO?.poNo || 'As Per Order';
   const jobCardNo = challan.jobCard?.jobCardNo || 'JC-DIRECT';
   const partNo = challan.jobCard?.customerPartNo || challan.jobCard?.product?.code || 'PCB Board';
-  const prodDesc = challan.jobCard?.product?.name || 'Double Sided / Multilayer Professional Printed Circuit Board';
-  const layers = challan.jobCard?.product?.layers ? `${challan.jobCard.product.layers} Layers` : 'Double Sided';
-  const thickness = challan.jobCard?.product?.thicknessMm ? `${challan.jobCard.product.thicknessMm} mm` : '1.6 mm';
-  const finish = challan.jobCard?.product?.surfaceFinish || 'Lead Free HASL / ENIG';
+  const isSCard = String(challan.jobCard?.category || challan.jobCard?.rfePartCode || '').toUpperCase().startsWith('S');
+  const prodDesc = challan.jobCard?.product?.name || (isSCard ? 'Single Sided Printed Circuit Board' : 'Printed Circuit Board');
+  const layers = challan.jobCard?.product?.layers
+    ? `${challan.jobCard.product.layers} Layer${Number(challan.jobCard.product.layers) === 1 ? '' : 's'}`
+    : (isSCard ? 'Single Sided' : 'As per Spec');
+  const thickness = challan.jobCard?.product?.thicknessMm ? `${challan.jobCard.product.thicknessMm} mm` : 'As per Spec';
+  const finish = challan.jobCard?.product?.surfaceFinish || (isSCard ? 'OSP / Lacquer / HAL' : 'As per Spec');
 
   const isDelivered = challan.deliveryStatus === 'DELIVERED';
 
@@ -426,7 +390,7 @@ export default function ChallanPdfPage() {
                     {jobCardNo}
                   </td>
                   <td className="py-3 px-3 text-right font-mono font-black text-slate-950 text-xs border-r border-slate-300">
-                    {challan.dispatchedQty.toLocaleString('en-IN')}
+                    {Number(challan.dispatchedQty ?? 0).toLocaleString('en-IN')}
                   </td>
                   <td className="py-3 px-3 text-center font-bold text-slate-700">
                     PCBs
@@ -451,7 +415,7 @@ export default function ChallanPdfPage() {
                     Total Dispatched Volume:
                   </td>
                   <td className="py-2.5 px-3 text-right font-mono font-black text-slate-950 text-sm border-r border-slate-300">
-                    {challan.dispatchedQty.toLocaleString('en-IN')}
+                    {Number(challan.dispatchedQty ?? 0).toLocaleString('en-IN')}
                   </td>
                   <td className="py-2.5 px-3 text-center font-black text-slate-900">
                     PCBs

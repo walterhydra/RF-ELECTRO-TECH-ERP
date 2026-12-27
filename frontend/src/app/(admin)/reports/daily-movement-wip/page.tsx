@@ -98,6 +98,9 @@ export default function DailyJobMovementWipReportPage() {
 
   useEffect(() => {
     fetchReportData();
+    const handleModuleChange = () => fetchReportData();
+    window.addEventListener('erp-module-changed', handleModuleChange);
+    return () => window.removeEventListener('erp-module-changed', handleModuleChange);
   }, [selectedDate, overdelayDays]);
 
   const handlePrint = () => {
@@ -113,9 +116,9 @@ export default function DailyJobMovementWipReportPage() {
       csv += `${esc(row.stageName)},${row.totalJobs},${row.totalPnlQty},${row.totalSqm},${row.currentWipSqm}\n`;
     });
 
-    csv += '\nQuality & Loss Monitoring for Date: ' + report.selectedDate + '\n';
-    csv += `Total Rework Movements,${report.section3_qualityLossMonitoring.totalReworkCount},Qty,${report.section3_qualityLossMonitoring.totalReworkQty}\n`;
-    csv += `Total Rejection Movements,${report.section3_qualityLossMonitoring.totalRejectionCount},Qty,${report.section3_qualityLossMonitoring.totalRejectionQty}\n`;
+    csv += '\nQuality & Loss Monitoring for Date: ' + (report.selectedDate || '') + '\n';
+    csv += `Total Rework Movements,${report.section3_qualityLossMonitoring?.totalReworkCount ?? 0},Qty,${report.section3_qualityLossMonitoring?.totalReworkQty ?? 0}\n`;
+    csv += `Total Rejection Movements,${report.section3_qualityLossMonitoring?.totalRejectionCount ?? 0},Qty,${report.section3_qualityLossMonitoring?.totalRejectionQty ?? 0}\n`;
 
     const blob = new Blob([csv], { type: 'text/csv' });
     const url = window.URL.createObjectURL(blob);
@@ -226,11 +229,11 @@ export default function DailyJobMovementWipReportPage() {
             OVERDUE JOBS (&gt; TARGET DATE)
           </span>
           <h3 className="text-2xl font-black text-rose-400 font-mono flex items-center gap-2">
-            <span>{report?.section2_delayMonitoring.overdueJobsCount || 0}</span>
+            <span>{report?.section2_delayMonitoring?.overdueJobsCount || 0}</span>
             <AlertTriangle className="w-5 h-5 text-rose-500 animate-pulse" />
           </h3>
           <p className="text-[11px] text-rose-400/80 font-mono font-bold">
-            {report?.section2_delayMonitoring.overdelayedJobsCount || 0} Over-delayed (&gt;{' '}
+            {report?.section2_delayMonitoring?.overdelayedJobsCount || 0} Over-delayed (&gt;{' '}
             {overdelayDays} Days)
           </p>
         </div>
@@ -240,10 +243,10 @@ export default function DailyJobMovementWipReportPage() {
             TODAY'S REWORK MOVEMENTS
           </span>
           <h3 className="text-2xl font-black text-amber-400 font-mono">
-            {report?.section3_qualityLossMonitoring.totalReworkCount || 0} Logs
+            {report?.section3_qualityLossMonitoring?.totalReworkCount || 0} Logs
           </h3>
           <p className="text-[11px] text-amber-300/80 font-mono">
-            Total Qty Tagged: {report?.section3_qualityLossMonitoring.totalReworkQty || 0} PNL
+            Total Qty Tagged: {report?.section3_qualityLossMonitoring?.totalReworkQty || 0} PNL
           </p>
         </div>
 
@@ -252,10 +255,10 @@ export default function DailyJobMovementWipReportPage() {
             TODAY'S REJECTION LOSS
           </span>
           <h3 className="text-2xl font-black text-rose-500 font-mono">
-            {report?.section3_qualityLossMonitoring.totalRejectionCount || 0} Logs
+            {report?.section3_qualityLossMonitoring?.totalRejectionCount || 0} Logs
           </h3>
           <p className="text-[11px] text-rose-400/80 font-mono">
-            Total Rejected: {report?.section3_qualityLossMonitoring.totalRejectionQty || 0} PNL
+            Total Rejected: {report?.section3_qualityLossMonitoring?.totalRejectionQty || 0} PNL
           </p>
         </div>
       </div>

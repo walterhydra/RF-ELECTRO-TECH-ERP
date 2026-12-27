@@ -131,7 +131,11 @@ export default function CustomerDispatches() {
                           <Calendar className="w-4 h-4 text-slate-500 shrink-0 mt-0.5" />
                           <div>
                             <div className="text-slate-400 text-xs">Delivered At</div>
-                            <div className="text-white">{new Date(dispatch.deliveredAt).toLocaleString()}</div>
+                            <div className="text-white">
+                              {dispatch.deliveredAt && !isNaN(new Date(dispatch.deliveredAt).getTime())
+                                ? new Date(dispatch.deliveredAt).toLocaleString()
+                                : '—'}
+                            </div>
                           </div>
                         </div>
                       </>

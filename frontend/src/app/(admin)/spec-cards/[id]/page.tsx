@@ -96,6 +96,11 @@ export default function SpecCardDetailPage() {
 
   useEffect(() => {
     if (id) fetchProductSpec();
+    const handleModuleChange = () => {
+      if (id) fetchProductSpec();
+    };
+    window.addEventListener('erp-module-changed', handleModuleChange);
+    return () => window.removeEventListener('erp-module-changed', handleModuleChange);
   }, [id, fetchProductSpec]);
 
   if (loading) {
@@ -216,7 +221,9 @@ export default function SpecCardDetailPage() {
 
           <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-2">
             <span className="text-slate-500 text-xs font-medium block">Base Material Type</span>
-            <span className="text-sm font-bold text-slate-900 font-mono">{product.materialType || 'FR4 Standard'}</span>
+            <span className="text-sm font-bold text-slate-900 font-mono">
+              {product.materialType || (String(product.specCardNo || '').toUpperCase().startsWith('S') ? 'MCPCB / FR-4 / CEM-1' : 'As per Spec')}
+            </span>
           </div>
 
         </div>

@@ -15,7 +15,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
         ? exception.getStatus()
         : HttpStatus.INTERNAL_SERVER_ERROR;
 
-    const message =
+    const logMessage =
       exception instanceof HttpException
         ? exception.getResponse()
         : {
@@ -23,15 +23,20 @@ export class AllExceptionsFilter implements ExceptionFilter {
             details: String(exception),
           };
 
+    const clientMessage =
+      exception instanceof HttpException
+        ? exception.getResponse()
+        : { message: 'Internal server error occurred' };
+
     this.logger.error(
-      `HTTP Status ${status} Error on ${request.method} ${request.url} - ${JSON.stringify(message)}`,
+      `HTTP Status ${status} Error on ${request.method} ${request.url} - ${JSON.stringify(logMessage)}`,
     );
 
     response.status(status).json({
       statusCode: status,
       timestamp: new Date().toISOString(),
       path: request.url,
-      error: typeof message === 'string' ? { message } : message,
+      error: typeof clientMessage === 'string' ? { message: clientMessage } : clientMessage,
     });
   }
 }

@@ -15,9 +15,16 @@ export default function MobileScanPage() {
   const [activeCategory, setActiveCategory] = useState<JobCategory>('D');
 
   React.useEffect(() => {
-    const active = getActiveCategoryOrNull();
-    setLockedCategory(active);
-    if (active) setActiveCategory(active);
+    const syncModule = () => {
+      const active = getActiveCategoryOrNull();
+      setLockedCategory(active);
+      if (active) setActiveCategory(active);
+      setError('');
+      setLastResult(null);
+    };
+    syncModule();
+    window.addEventListener('erp-module-changed', syncModule);
+    return () => window.removeEventListener('erp-module-changed', syncModule);
   }, []);
   const [manualInput, setManualInput] = useState('');
   const [loading, setLoading] = useState(false);
@@ -56,7 +63,7 @@ export default function MobileScanPage() {
       let targetId = '';
       if (response.type === 'SUB_JOB_CARD' && resolvedItem.id) {
         targetId = resolvedItem.id;
-      } else if (response.type === 'JOB_CARD' && resolvedItem.subJobCards && resolvedItem.subJobCards.length > 0) {
+      } else if (response.type === 'JOB_CARD' && Array.isArray(resolvedItem.subJobCards) && resolvedItem.subJobCards.length > 0 && resolvedItem.subJobCards[0]?.id) {
         targetId = resolvedItem.subJobCards[0].id;
       } else if (resolvedItem.id) {
         targetId = resolvedItem.id;

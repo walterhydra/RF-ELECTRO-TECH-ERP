@@ -38,6 +38,7 @@ interface User {
 }
 
 const AVAILABLE_STAGES = [
+  // D-Job (PF-01) Stages
   '1. SHEARING',
   '2. DRILLING',
   '3. DRL-QC',
@@ -58,6 +59,15 @@ const AVAILABLE_STAGES = [
   '18. FQC (AI)',
   '19. PDI-AQL',
   '20. PACKING',
+  // S1 (MCPCB) & S2 (FR-4 & CEM-I) Stages
+  'CIRCUIT PRINT',
+  'CCD',
+  'AVI / QC',
+  'CIRCUIT PRINT & ETCH',
+  'QC',
+  'MASKING PRINT',
+  'TOOL / ROUTING',
+  'OSP / LACQUER',
   // M1 Multilayer PCB Extra Stages
   'IL SHEARING',
   'TOOLING HOLE DRILL',
@@ -180,7 +190,7 @@ export default function UsersPage() {
       userEmail.toLowerCase().includes(searchTerm.toLowerCase()) ||
       fullName.toLowerCase().includes(searchTerm.toLowerCase()) ||
       userRole.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      u.assignedStages?.some((s) => s.toLowerCase().includes(searchTerm.toLowerCase()));
+      u.assignedStages?.some((s) => (s || '').toLowerCase().includes(searchTerm.toLowerCase()));
     const matchesRole = selectedRoleFilter === 'ALL' || userRole === selectedRoleFilter;
     return matchesSearch && matchesRole;
   });
@@ -199,9 +209,9 @@ export default function UsersPage() {
       lastName: '',
       password: '',
       role: 'PROCESS_OPERATOR',
-      department: 'Wet Processing',
+      department: 'Production',
       phone: '',
-      assignedStages: ['Electroless Copper / Plating'],
+      assignedStages: ['1. SHEARING'],
       isActive: true,
     });
     setError('');
