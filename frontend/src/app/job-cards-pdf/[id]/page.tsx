@@ -42,6 +42,7 @@ interface JobCardPdfData {
   customerPartNo: string;
   rfePartCode: string;
   productName: string;
+  revisionNo: string;
   layers: number | string;
   thickness: string;
   copperWeight: string;
@@ -93,6 +94,7 @@ export default function JobCardPdfPage() {
   const id = (params?.id as string) || '';
 
   const [card, setCard] = useState<JobCardPdfData | null>(null);
+  const [qrDataUrl, setQrDataUrl] = useState<string>('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [photoModal, setPhotoModal] = useState<string | null>(null);
@@ -100,6 +102,18 @@ export default function JobCardPdfPage() {
   useEffect(() => {
     if (!id) return;
     setLoading(true);
+    const origin = typeof window !== 'undefined' && window.location.origin
+      ? window.location.origin
+      : 'https://rfgenix.com';
+    const targetPdfUrl = `${origin}/job-cards-pdf/${encodeURIComponent(id)}`;
+
+    fetchApi(`/job-cards/${encodeURIComponent(id)}/qr?url=${encodeURIComponent(targetPdfUrl)}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((qrJson) => {
+        if (qrJson?.dataUrl) setQrDataUrl(qrJson.dataUrl);
+      })
+      .catch(() => {});
+
     fetchApi(`/job-cards/${encodeURIComponent(id)}`)
       .then((res) => {
         if (!res.ok) throw new Error(`Server returned status ${res.status}`);
@@ -111,11 +125,11 @@ export default function JobCardPdfPage() {
         const rawCustomer = customerPO.customer || {};
         const topSub = (j.subJobCards && j.subJobCards.length > 0) ? j.subJobCards[0] : null;
 
-        // Prevent demo product leakage (e.g. Main Motherboard V2) onto custom job cards
+        // Prevent demo product / seed customer leakage onto custom job cards
         const isDemoProduct = rawProduct.name === 'Main Motherboard V2' && (!j.customerPartNo || j.customerPartNo !== 'PCB-MB-V2');
         const product = isDemoProduct ? {} : rawProduct;
         const isDemoCustName = (name?: string) => name === 'Acme Electronics Ltd' || name === 'Apex Electronics Ltd';
-        const customer = (isDemoProduct && isDemoCustName(rawCustomer.companyName) && !j.customerCode) ? {} : rawCustomer;
+        const customer = (isDemoCustName(rawCustomer.companyName) && (!j.customerCode || j.customerCode.trim() === '')) ? {} : rawCustomer;
 
         // Total PCB Quantity strictly from genuine data (prefer totalPcbQty/totalQty before panel count)
         const pcbQty = Number(j.totalPcbQty ?? j.totalQty ?? j.custPnlQty ?? 0);
@@ -160,11 +174,12 @@ export default function JobCardPdfPage() {
           ? product.name
           : (displayPartNo !== '—' ? displayPartNo : '—');
 
-        const displayLayers = product.layers ? Number(product.layers) : '—';
-        const displayThickness = product.thicknessMm ? `${product.thicknessMm} mm` : (product.thickness || '—');
-        const displayCopper = product.copperWeight || product.copper || '—';
-        const displayMask = product.solderMask || '—';
-        const displayFinish = product.surfaceFinish || '—';
+        const displayLayers = product.layers && Number(product.layers) > 0 ? Number(product.layers) : '—';
+        const displayThickness = product.thicknessMm && Number(product.thicknessMm) > 0 ? `${product.thicknessMm} mm` : (product.thickness && product.thickness !== '0' ? product.thickness : '—');
+        const displayCopper = (product.copperWeight || product.copper || '').trim() || '—';
+        const displayMask = (product.solderMask || '').trim() || '—';
+        const displayFinish = (product.surfaceFinish || '').trim() || '—';
+        const displayRevision = (product.revisionNo || '').trim() || '—';
         const displayPanelSize = product.panelSize || '—';
         const displayQtyPerPanel = product.qtyPerPanel ? Number(product.qtyPerPanel) : '—';
         const displayProdPnlQty = j.prodPnlQty ? Number(j.prodPnlQty) : '—';
@@ -212,6 +227,7 @@ export default function JobCardPdfPage() {
           customerPartNo: displayPartNo,
           rfePartCode: displayRfeCode,
           productName: displayProdName,
+          revisionNo: displayRevision,
           layers: displayLayers,
           thickness: displayThickness,
           copperWeight: displayCopper,
@@ -254,8 +270,7 @@ export default function JobCardPdfPage() {
     ? window.location.origin
     : 'https://rfgenix.com';
 
-  const qrDataPayload = `${liveOrigin}/job-cards-pdf/${encodeURIComponent(id)}`;
-  const qrImageUrl = `https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=${encodeURIComponent(qrDataPayload)}`;
+  const qrImageUrl = qrDataUrl;
 
   const barcodeSvgMarkup = useMemo(() => {
     if (!card?.jobCardNo) return '';
@@ -405,7 +420,7 @@ export default function JobCardPdfPage() {
           <div className="border border-slate-300 rounded overflow-hidden text-xs shrink-0 min-w-[240px]">
             <div className="bg-slate-100 px-3 py-1 border-b border-slate-300 flex items-center justify-between">
               <span className="text-[10px] font-bold text-slate-600 uppercase tracking-wider">TRAVELER NO</span>
-              <span className="text-[10px] font-mono text-slate-500">REV: 02</span>
+              <span className="text-[10px] font-mono text-slate-500">REV: {card.revisionNo}</span>
             </div>
             <div className="px-3 py-1.5 bg-white border-b border-slate-200">
               <span className="font-mono font-black text-base sm:text-lg text-slate-950 tracking-tight block select-all">
@@ -484,7 +499,7 @@ export default function JobCardPdfPage() {
                 <tr>
                   <td className="py-1.5 px-3 bg-slate-50 text-slate-600 font-semibold border-r border-slate-200 text-[11px]">Layer Count & Thickness</td>
                   <td className="py-1.5 px-3 font-semibold text-slate-900 text-[11px]">
-                    {card.layers !== '—' ? `${card.layers} Layers` : '—'}{card.thickness !== '—' ? ` • ${card.thickness}` : ''}
+                    {card.layers !== '—' ? `${card.layers} ${Number(card.layers) === 1 ? 'Layer' : 'Layers'}` : '—'}{card.thickness !== '—' ? ` • ${card.thickness}` : ''}
                   </td>
                 </tr>
                 <tr>
@@ -519,15 +534,15 @@ export default function JobCardPdfPage() {
           {/* QR Code & Mobile Document Tracking */}
           <div className="flex items-center gap-3">
             <div className="w-16 h-16 bg-white p-1 rounded border border-slate-300 shrink-0 flex items-center justify-center">
-              <img
-                src={qrImageUrl}
-                alt="Verification QR Code"
-                className="w-full h-full object-contain"
-                onError={(e) => {
-                  e.currentTarget.onerror = null;
-                  e.currentTarget.src = `https://quickchart.io/qr?text=${encodeURIComponent(qrDataPayload)}&size=300`;
-                }}
-              />
+              {qrImageUrl ? (
+                <img
+                  src={qrImageUrl}
+                  alt="Verification QR Code"
+                  className="w-full h-full object-contain"
+                />
+              ) : (
+                <QrCode className="w-7 h-7 text-slate-300 animate-pulse" />
+              )}
             </div>
             <div>
               <div className="flex items-center gap-1.5">

@@ -254,26 +254,14 @@ interface JobCard {
 }
 
 
-// Client-Side Safe Code128 Barcode Display with Vector SVG Fallback
-const BarcodeDisplay = ({ text, barcodeImageUrl }: { text: string; barcodeImageUrl: string }) => {
-  const [hasError, setHasError] = useState(false);
+// Client-Side Self-Hosted Vector Code128 Barcode Display (no external API dependency)
+const BarcodeDisplay = ({ text }: { text: string; barcodeImageUrl?: string }) => {
   const svgMarkup = useMemo(() => generateCode128Svg(text, 44, 2), [text]);
 
-  if (hasError || !barcodeImageUrl) {
-    return (
-      <div
-        className="w-full flex items-center justify-center max-w-[280px] mx-auto overflow-hidden py-0.5"
-        dangerouslySetInnerHTML={{ __html: svgMarkup }}
-      />
-    );
-  }
-
   return (
-    <img
-      src={barcodeImageUrl}
-      alt={`Barcode for ${text}`}
-      className="w-full h-11 object-contain mx-auto"
-      onError={() => setHasError(true)}
+    <div
+      className="w-full flex items-center justify-center max-w-[280px] mx-auto overflow-hidden py-0.5"
+      dangerouslySetInnerHTML={{ __html: svgMarkup }}
     />
   );
 };
@@ -283,10 +271,13 @@ const JobCardQrTag = ({ jobCard, onPrint, onClose, onOpenPdf, onViewPhoto }: { j
   const [liveDetails, setLiveDetails] = useState<{
     product?: any;
     customerPO?: any;
+    createdAt?: string;
+    launchedAt?: string;
   } | null>(null);
+  const [qrDataUrl, setQrDataUrl] = useState<string>('');
   const [isFetchingSpecs, setIsFetchingSpecs] = useState(false);
 
-  // Fetch 100% Live DB specs and customer PO directly from API
+  // Fetch 100% Live DB specs, customer PO, and self-hosted QR image directly from API
   useEffect(() => {
     let isMounted = true;
     const fetchFreshData = async () => {
@@ -299,14 +290,32 @@ const JobCardQrTag = ({ jobCard, onPrint, onClose, onOpenPdf, onViewPhoto }: { j
         };
 
         const targetId = jobCard.id || jobCard.jobCardNo;
+        const origin = typeof window !== 'undefined' && window.location.origin
+          ? window.location.origin
+          : 'https://rfgenix.com';
+        const targetPdfUrl = `${origin}/job-cards-pdf/${encodeURIComponent(targetId)}`;
+
         if (targetId) {
-          const res = await fetch(`${getApiBaseUrl()}/job-cards/${encodeURIComponent(targetId)}`, { headers });
-          if (res.ok) {
-            const data = await res.json();
+          const [cardRes, qrRes] = await Promise.all([
+            fetch(`${getApiBaseUrl()}/job-cards/${encodeURIComponent(targetId)}`, { headers }).catch(() => null),
+            fetch(`${getApiBaseUrl()}/job-cards/${encodeURIComponent(targetId)}/qr?url=${encodeURIComponent(targetPdfUrl)}`, { headers }).catch(() => null),
+          ]);
+
+          if (qrRes && qrRes.ok) {
+            const qrJson = await qrRes.json().catch(() => null);
+            if (isMounted && qrJson?.dataUrl) {
+              setQrDataUrl(qrJson.dataUrl);
+            }
+          }
+
+          if (cardRes && cardRes.ok) {
+            const data = await cardRes.json();
             if (isMounted && data) {
               setLiveDetails({
                 product: data.product,
                 customerPO: data.customerPO,
+                createdAt: data.createdAt,
+                launchedAt: data.launchedAt,
               });
               setIsFetchingSpecs(false);
               return;
@@ -341,46 +350,65 @@ const JobCardQrTag = ({ jobCard, onPrint, onClose, onOpenPdf, onViewPhoto }: { j
   // Dynamic live origin determination (auto-adapts to local dev, custom domain, or live production VPS)
   const currentOrigin = typeof window !== 'undefined' && window.location.origin
     ? window.location.origin
-    : 'https://api.rfgenix.com';
+    : 'https://rfgenix.com';
 
   const targetJobNo = jobCard.subJobCardNo || jobCard.jobCardNo;
   const pdfDocumentUrl = `${currentOrigin}/job-cards-pdf/${encodeURIComponent(jobCard.id || jobCard.jobCardNo)}`;
 
-  // Live merged Product & PO Data (Prioritize live DB record, fallback to attached jobCard fields, NEVER mock strings)
+  // Live merged Product & PO Data (Prioritize live DB record, fallback to attached jobCard fields, NEVER mock/seed strings)
   const rawProduct = liveDetails?.product || jobCard.product;
   const rawCustomerPO = liveDetails?.customerPO || jobCard.customerPO;
 
-  // Protect against demo product leakage (e.g. Main Motherboard V2) when job card has empty part numbers
+  // Protect against demo product / seed customer / seed PO leakage on user-created job cards
   const isDemoProduct = rawProduct?.name === 'Main Motherboard V2' && (!jobCard.customerPartNo || jobCard.customerPartNo !== 'PCB-MB-V2');
   const product = isDemoProduct ? undefined : rawProduct;
   const isDemoCustomer = (name?: string) => name === 'Acme Electronics Ltd' || name === 'Apex Electronics Ltd';
-  const customerPO = (isDemoProduct && isDemoCustomer(rawCustomerPO?.customer?.companyName) && !jobCard.customerCode) ? undefined : rawCustomerPO;
+  const hasRealCustomerCode = Boolean(jobCard.customerCode && jobCard.customerCode.trim() !== '');
+  const isSeedPo = rawCustomerPO?.poNo === 'PO-2026-001' && !hasRealCustomerCode;
+  const isSeedCustomer = isDemoCustomer(rawCustomerPO?.customer?.companyName) && !hasRealCustomerCode;
+  const customerPO = (isSeedPo || isSeedCustomer) ? undefined : rawCustomerPO;
 
-  // Display fields
+  // Display fields (strictly genuine values, clean dashes when unset)
   const displayRfePart = jobCard.rfePartCode || product?.specCardNo || '—';
-  const displayCustCode = jobCard.customerCode || customerPO?.customer?.code || customerPO?.customer?.companyName || '—';
+  const displayCustCode = (hasRealCustomerCode ? jobCard.customerCode : '') || customerPO?.customer?.code || (!isDemoCustomer(customerPO?.customer?.companyName) ? customerPO?.customer?.companyName : '') || '—';
+  const displayCustName = (!isDemoCustomer(customerPO?.customer?.companyName) ? customerPO?.customer?.companyName : '') || (hasRealCustomerCode ? jobCard.customerCode : '') || '—';
   const displayCustPart = jobCard.customerPartNo || product?.code || '—';
-  const displayProdName = (product?.name && product.name !== displayCustPart ? product.name : (displayCustPart !== '—' ? displayCustPart : '')) || '—';
+  const displayProdName = (product?.name && product.name !== displayCustPart && product.name !== 'Main Motherboard V2' ? product.name : (displayCustPart !== '—' ? displayCustPart : '')) || '—';
+  const displayPoNo = (!isSeedPo && customerPO?.poNo) ? customerPO.poNo : (jobCard.poNumber && jobCard.poNumber !== 'PO-2026-001' ? jobCard.poNumber : '—');
+  const displayRev = product?.revisionNo ? String(product.revisionNo).trim() : '—';
+  const rawIssueDate = liveDetails?.createdAt || liveDetails?.launchedAt || (jobCard as any).createdAt || jobCard.launchedAt;
+  const displayIssueDate = rawIssueDate && !isNaN(new Date(rawIssueDate).getTime())
+    ? new Date(rawIssueDate).toISOString().split('T')[0]
+    : '—';
 
   // Accurate Numeric Calculations & Clean Formatting
   const totalPcbs = jobCard.totalPcbQty || (jobCard.custPnlQty && jobCard.custPnlQty > 0 ? jobCard.custPnlQty : (jobCard.prodPnlQty ? jobCard.prodPnlQty * 4 : 0));
   const rawAreaSqm = Number(jobCard.custPnlAreaSqm || jobCard.prodPnlAreaSqm || 0);
   const formattedArea = rawAreaSqm > 0 ? `${rawAreaSqm.toFixed(2)} SQM` : '— SQM';
 
-  // Live Product Specs Extraction
-  const specLayers = product?.layers ? `${product.layers} Layers` : (jobCard.product?.layers && !isDemoProduct ? `${jobCard.product.layers} Layers` : '—');
-  const specThickness = product?.thicknessMm
-    ? `${product.thicknessMm} mm`
-    : (product?.thickness ? (String(product.thickness).includes('mm') ? product.thickness : `${product.thickness} mm`) : (jobCard.product?.thicknessMm && !isDemoProduct ? `${jobCard.product.thicknessMm} mm` : (jobCard.product?.thickness && !isDemoProduct ? jobCard.product.thickness : '—')));
-  const specCopper = product?.copperWeight || product?.copper || (!isDemoProduct && (jobCard.product?.copperWeight || jobCard.product?.copper)) || '—';
-  const specFinish = product?.surfaceFinish || (!isDemoProduct && jobCard.product?.surfaceFinish) || '—';
-  const specMask = product?.solderMask || (!isDemoProduct && jobCard.product?.solderMask) || '—';
-  const specMaterial = product?.materialType || product?.material || (!isDemoProduct && jobCard.product?.materialType) || '—';
+  // Live Product Specs Extraction (hide empty/zero/placeholder values cleanly)
+  const cleanSpec = (val: unknown): string => {
+    const s = String(val ?? '').trim();
+    return (!s || s === '—' || s === '-' || s === '0' || s === '0 mm') ? '—' : s;
+  };
+  const specLayers = product?.layers && Number(product.layers) > 0
+    ? `${product.layers} ${Number(product.layers) === 1 ? 'Layer' : 'Layers'}`
+    : (jobCard.product?.layers && !isDemoProduct && Number(jobCard.product.layers) > 0
+      ? `${jobCard.product.layers} ${Number(jobCard.product.layers) === 1 ? 'Layer' : 'Layers'}`
+      : '—');
+  const rawThick = product?.thicknessMm ?? product?.thickness ?? (!isDemoProduct ? (jobCard.product?.thicknessMm ?? jobCard.product?.thickness) : undefined);
+  const specThickness = rawThick !== undefined && rawThick !== null && Number(rawThick) > 0
+    ? (String(rawThick).includes('mm') ? String(rawThick) : `${rawThick} mm`)
+    : '—';
+  const specCopper = cleanSpec(product?.copperWeight || product?.copper || (!isDemoProduct && (jobCard.product?.copperWeight || jobCard.product?.copper)));
+  const specFinish = cleanSpec(product?.surfaceFinish || (!isDemoProduct && jobCard.product?.surfaceFinish));
+  const specMask = cleanSpec(product?.solderMask || (!isDemoProduct && jobCard.product?.solderMask));
+  const specMaterial = cleanSpec(product?.materialType || product?.material || (!isDemoProduct && jobCard.product?.materialType));
 
-  // Real live QR and Barcode data payloads
+  // Self-hosted backend-generated QR data URL (no external qrserver/quickchart dependency)
   const qrDataPayload = pdfDocumentUrl;
-  const qrImageUrl = `https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=${encodeURIComponent(qrDataPayload)}`;
-  const barcodeImageUrl = `https://bwipjs-api.metafloor.com/?bcid=code128&text=${encodeURIComponent(targetJobNo)}&scale=3&rotate=N`;
+  const qrImageUrl = qrDataUrl;
+  const barcodeImageUrl = '';
 
   const priorityBadgeStyle =
     jobCard.priority === 'MOST URGENT' ? 'bg-rose-500 text-white border-rose-600 animate-pulse' :
@@ -501,7 +529,7 @@ const JobCardQrTag = ({ jobCard, onPrint, onClose, onOpenPdf, onViewPhoto }: { j
           <div className="border border-slate-300 rounded overflow-hidden text-xs shrink-0 min-w-[240px]">
             <div className="bg-slate-100 px-3 py-1 border-b border-slate-300 flex items-center justify-between">
               <span className="text-[10px] font-bold text-slate-600 uppercase tracking-wider">TRAVELER NO</span>
-              <span className="text-[10px] font-mono text-slate-500">REV: 02</span>
+              <span className="text-[10px] font-mono text-slate-500">REV: {displayRev}</span>
             </div>
             <div className="px-3 py-1.5 bg-white border-b border-slate-200">
               <span className="font-mono font-black text-base sm:text-lg text-slate-950 tracking-tight block select-all">
@@ -509,7 +537,7 @@ const JobCardQrTag = ({ jobCard, onPrint, onClose, onOpenPdf, onViewPhoto }: { j
               </span>
             </div>
             <div className="px-3 py-1 bg-slate-50 flex items-center justify-between text-[11px]">
-              <span className="text-slate-600">Issue Date: <strong>{jobCard.targetDate || '—'}</strong></span>
+              <span className="text-slate-600">Issue Date: <strong>{displayIssueDate}</strong></span>
               <span className={`px-2 py-0.5 rounded font-bold uppercase text-[9px] border ${isUrgent ? 'border-red-400 bg-red-50 text-red-800' : 'border-slate-300 bg-white text-slate-800'}`}>
                 {jobCard.priority || 'NORMAL'}
               </span>
@@ -535,7 +563,7 @@ const JobCardQrTag = ({ jobCard, onPrint, onClose, onOpenPdf, onViewPhoto }: { j
               <tbody className="divide-y divide-slate-200">
                 <tr>
                   <td className="py-1.5 px-3 bg-slate-50 text-slate-600 font-semibold w-40 border-r border-slate-200 text-[11px]">Customer Name</td>
-                  <td className="py-1.5 px-3 font-semibold text-slate-900 truncate max-w-[220px] text-[11px]">{customerPO?.customer?.companyName || displayCustCode}</td>
+                  <td className="py-1.5 px-3 font-semibold text-slate-900 truncate max-w-[220px] text-[11px]">{displayCustName}</td>
                 </tr>
                 <tr>
                   <td className="py-1.5 px-3 bg-slate-50 text-slate-600 font-semibold border-r border-slate-200 text-[11px]">Customer Code</td>
@@ -543,7 +571,7 @@ const JobCardQrTag = ({ jobCard, onPrint, onClose, onOpenPdf, onViewPhoto }: { j
                 </tr>
                 <tr>
                   <td className="py-1.5 px-3 bg-slate-50 text-slate-600 font-semibold border-r border-slate-200 text-[11px]">Purchase Order (PO) #</td>
-                  <td className="py-1.5 px-3 font-semibold text-slate-900 font-mono text-[11px]">{customerPO?.poNo || jobCard.poNumber || '—'}</td>
+                  <td className="py-1.5 px-3 font-semibold text-slate-900 font-mono text-[11px]">{displayPoNo}</td>
                 </tr>
                 <tr>
                   <td className="py-1.5 px-3 bg-slate-50 text-slate-600 font-semibold border-r border-slate-200 text-[11px]">Customer Part No</td>
@@ -617,14 +645,15 @@ const JobCardQrTag = ({ jobCard, onPrint, onClose, onOpenPdf, onViewPhoto }: { j
           {/* QR Code & Mobile Document Tracking */}
           <div className="flex items-center gap-3">
             <div className="w-16 h-16 bg-white p-1 rounded border border-slate-300 shrink-0 flex items-center justify-center">
-              <img
-                src={qrImageUrl}
-                alt="Verification QR Code"
-                className="w-full h-full object-contain"
-                onError={(e) => {
-                  (e.currentTarget as HTMLImageElement).src = `https://quickchart.io/qr?text=${encodeURIComponent(qrDataPayload)}&size=300`;
-                }}
-              />
+              {qrImageUrl ? (
+                <img
+                  src={qrImageUrl}
+                  alt="Verification QR Code"
+                  className="w-full h-full object-contain"
+                />
+              ) : (
+                <QrCode className="w-7 h-7 text-slate-300 animate-pulse" />
+              )}
             </div>
             <div>
               <div className="flex items-center gap-1.5">

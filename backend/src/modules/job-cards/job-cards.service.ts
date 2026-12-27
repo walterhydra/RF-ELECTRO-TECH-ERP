@@ -1446,6 +1446,8 @@ export class JobCardsService {
     if (!product && data.rfePartCode && String(data.rfePartCode).trim()) {
       const specNo = String(data.rfePartCode).trim();
       const partCode = String(data.customerPartNo || specNo).trim();
+      const specPrefixCat = detectCategoryFromPartCode(specNo) || normalizeCategory(data.category || data.expectedCategory) || 'D';
+      const defaultLayers = specPrefixCat === 'S' ? 1 : specPrefixCat === 'M' ? 4 : 2;
       try {
         product = await this.prisma.product.create({
           data: {
@@ -1453,14 +1455,14 @@ export class JobCardsService {
             revisionNo: 'Rev-00',
             name: partCode,
             code: partCode,
-            layers: Number(data.layers) || 2,
-            thicknessMm: Number(data.thicknessMm) || 1.6,
-            copperWeight: data.copperWeight ? String(data.copperWeight) : '1oz',
-            surfaceFinish: data.surfaceFinish ? String(data.surfaceFinish) : 'HASL Lead-Free',
-            solderMask: data.solderMask ? String(data.solderMask) : 'Green',
-            legend: data.legend ? String(data.legend) : 'White',
-            materialType: data.materialType ? String(data.materialType) : 'FR4',
-            pcbSize: data.pcbSize ? String(data.pcbSize) : '100x100mm',
+            layers: Number(data.layers) || defaultLayers,
+            thicknessMm: data.thicknessMm !== undefined && data.thicknessMm !== null && String(data.thicknessMm).trim() !== '' ? (Number(data.thicknessMm) || 0) : 0,
+            copperWeight: data.copperWeight ? String(data.copperWeight) : '—',
+            surfaceFinish: data.surfaceFinish ? String(data.surfaceFinish) : '—',
+            solderMask: data.solderMask ? String(data.solderMask) : '—',
+            legend: data.legend ? String(data.legend) : '—',
+            materialType: data.materialType ? String(data.materialType) : (specPrefixCat === 'S' ? 'MCPCB / FR-4 / CEM-1' : '—'),
+            pcbSize: data.pcbSize ? String(data.pcbSize) : '—',
             processFlowId: processFlow.id,
             createdById: finalUserId,
           },
@@ -1492,6 +1494,8 @@ export class JobCardsService {
     if (!product) {
       const partName = data.customerPartNo?.trim() || `JC-${jobCardNo}`;
       const specNo = data.rfePartCode?.trim() || `SPEC-${jobCardNo}`;
+      const specPrefixCat = detectCategoryFromPartCode(specNo) || normalizeCategory(data.category || data.expectedCategory) || 'D';
+      const defaultLayers = specPrefixCat === 'S' ? 1 : specPrefixCat === 'M' ? 4 : 2;
       try {
         product = await this.prisma.product.create({
           data: {
@@ -1499,14 +1503,14 @@ export class JobCardsService {
             revisionNo: 'Rev-00',
             name: partName,
             code: data.customerPartNo?.trim() || partName,
-            layers: Number(data.layers) || 2,
-            thicknessMm: Number(data.thicknessMm) || 1.6,
-            copperWeight: data.copperWeight ? String(data.copperWeight) : '1oz',
-            surfaceFinish: data.surfaceFinish ? String(data.surfaceFinish) : 'HASL',
-            solderMask: data.solderMask ? String(data.solderMask) : 'Green',
-            legend: data.legend ? String(data.legend) : 'White',
-            materialType: data.materialType ? String(data.materialType) : 'FR4',
-            pcbSize: data.pcbSize ? String(data.pcbSize) : 'Standard',
+            layers: Number(data.layers) || defaultLayers,
+            thicknessMm: data.thicknessMm !== undefined && data.thicknessMm !== null && String(data.thicknessMm).trim() !== '' ? (Number(data.thicknessMm) || 0) : 0,
+            copperWeight: data.copperWeight ? String(data.copperWeight) : '—',
+            surfaceFinish: data.surfaceFinish ? String(data.surfaceFinish) : '—',
+            solderMask: data.solderMask ? String(data.solderMask) : '—',
+            legend: data.legend ? String(data.legend) : '—',
+            materialType: data.materialType ? String(data.materialType) : (specPrefixCat === 'S' ? 'MCPCB / FR-4 / CEM-1' : '—'),
+            pcbSize: data.pcbSize ? String(data.pcbSize) : '—',
             processFlowId: processFlow?.id || deps.processFlow?.id,
             createdById: finalUserId,
           },
@@ -2106,7 +2110,7 @@ export class JobCardsService {
   }
 
 
-  async getQrCodeImage(id: string) {
+  async getQrCodeImage(id: string, qrUrl?: string) {
     const jobCard = await this.findOne(id);
 
     const payload = {
@@ -2118,7 +2122,11 @@ export class JobCardsService {
       qrCodeValue: jobCard.qrCodeValue,
     };
 
-    const dataUrl = await qrcode.toDataURL(JSON.stringify(payload), {
+    const trimmedUrl = typeof qrUrl === 'string' ? qrUrl.trim() : '';
+    const isSafeHttpUrl = /^https?:\/\/[^\s]+$/i.test(trimmedUrl);
+    const qrContent = isSafeHttpUrl ? trimmedUrl : JSON.stringify(payload);
+
+    const dataUrl = await qrcode.toDataURL(qrContent, {
       width: 300,
       margin: 2,
       color: {
@@ -2133,6 +2141,7 @@ export class JobCardsService {
       qrCodeValue: jobCard.qrCodeValue,
       dataUrl,
       payload,
+      encodedText: qrContent,
     };
   }
 

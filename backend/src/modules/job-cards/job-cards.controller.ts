@@ -160,13 +160,18 @@ export class JobCardsController {
   @Get(':id/qr')
   @Public()
   @ApiOperation({ summary: 'Get high-resolution PNG QR Code data URL for Job Card sticker printing' })
-  async getQrCodeImage(@Param('id') id: string, @Query('category') category?: string, @Req() req?: any) {
+  async getQrCodeImage(
+    @Param('id') id: string,
+    @Query('category') category?: string,
+    @Query('url') qrUrl?: string,
+    @Req() req?: any,
+  ) {
     const reqCategory = resolveRequestCategory(category, req);
     if (reqCategory) {
       const card = await this.jobCardsService.findOne(id);
       if (card) assertCategoryMatches(reqCategory, card);
     }
-    return this.jobCardsService.getQrCodeImage(id);
+    return this.jobCardsService.getQrCodeImage(id, qrUrl);
   }
 
   @Get(':id/history')
