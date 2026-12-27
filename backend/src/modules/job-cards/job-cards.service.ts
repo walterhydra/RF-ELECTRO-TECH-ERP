@@ -488,7 +488,11 @@ export class JobCardsService {
         const cardStageSlug = normalizeStageSlug(jc.currentStageName);
         const cardMatches = (targetStageId && jc.currentStageId === targetStageId) || (targetStageSlug && cardStageSlug === targetStageSlug);
 
-        const isShearingTarget = targetStageSlug === 'shearing' || targetStageSlug === '1shearing';
+        const cardCatForLaunch = resolveEffectiveJobCategory(jc);
+        const isShearingTarget =
+          cardCatForLaunch === 'M'
+            ? (targetStageSlug === 'ilshearing' || targetStageSlug === '1ilshearing')
+            : (targetStageSlug === 'shearing' || targetStageSlug === '1shearing');
         const isCardUnlaunched =
           jc.status === 'CREATED' ||
           jc.status === 'PENDING_LAUNCH' ||
@@ -2564,7 +2568,10 @@ export class JobCardsService {
 
       // If current stage wasn't in flowSteps (e.g. S-flow card sitting at skipped stage like DML/PLATING),
       // advance forward to the next step after its defaultOrder instead of resetting back to step 0
-      if (currentCleanName.includes('pack')) {
+      const hasTrailingDispatchStep = sortedSteps.some((s) =>
+        String(s.stage?.name || '').trim().toLowerCase().includes('dispatch'),
+      );
+      if (currentCleanName.includes('pack') && !hasTrailingDispatchStep) {
         return { targetNextStageId: null, isLastStage: true };
       }
       const currentOrder = Number(currentStage?.defaultOrder || 0);

@@ -19,6 +19,16 @@ interface JobMovementPipelineProps {
 // Fixed standard stage color map matching user's design
 const stageColorPalette: Record<string, string> = {
   'SHEARING': '#2563EB', // Blue
+  'IL SHEARING': '#6D28D9', // Deep Purple
+  'TOOLING HOLE DRILL': '#4338CA', // Indigo
+  'IL PIT': '#7E22CE', // Purple
+  'IL ETCHING': '#A21CAF', // Fuchsia
+  'IL AOI': '#0F766E', // Deep Teal
+  'IL BROWN OXIDE': '#9A3412', // Oxide Brown
+  'MULTILAYER PRESS': '#4F46E5', // Indigo Dark
+  'DESMEAR': '#0369A1', // Deep Sky
+  'PREMASK-QC': '#0D9488', // Teal
+  'PREMASK QC': '#0D9488', // Teal
   'CIRCUIT PRINT': '#0891B2', // Cyan
   'CCD': '#7C3AED', // Violet
   'AVI / QC': '#0D9488', // Teal

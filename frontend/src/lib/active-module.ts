@@ -56,7 +56,7 @@ export const ERP_MODULE_META: Record<ErpModuleMode, ErpModuleMeta> = {
   },
   M: {
     code: 'M',
-    label: 'M-JOB (Metal Core / Multilayer)',
+    label: 'M-JOB (Multilayer PCB)',
     shortLabel: 'M-JOB MODE',
     badgeClass: 'bg-purple-500/20 text-purple-200 border-purple-400/40',
     landingRoute: '/dashboard',

@@ -84,7 +84,11 @@ function StageUpdateContent() {
   const [rejectionReason, setRejectionReason] = useState('');
   const [remarks, setRemarks] = useState('');
   const [pendingWorkReason, setPendingWorkReason] = useState(
-    expectedCategory === 'S' ? 'Circuit Print Check Pending' : 'Drilling & Hole Check Pending',
+    expectedCategory === 'S'
+      ? 'Circuit Print Check Pending'
+      : expectedCategory === 'M'
+        ? 'IL Brown Oxide / Press Check Pending'
+        : 'Drilling & Hole Check Pending',
   );
   const [customPendingReason, setCustomPendingReason] = useState('');
 
@@ -401,32 +405,62 @@ function StageUpdateContent() {
                       onChange={(e) => setPendingWorkReason(e.target.value)}
                       className="w-full h-11 bg-slate-900 border border-amber-500/50 rounded-lg px-3 text-xs text-amber-200 font-mono focus:outline-none focus:ring-2 focus:ring-amber-400 font-bold"
                     >
-                      {(expectedCategory || (stageInfo as any)?.category || (String((stageInfo as any)?.rfePartCode || '').trim().toUpperCase().startsWith('S') ? 'S' : '')) === 'S' ? (
-                        <>
-                          <option value="Circuit Print Check Pending">Circuit Print Check Pending</option>
-                          <option value="CCD / Registration Check Pending">CCD / Registration Check Pending</option>
-                          <option value="AVI / QC Re-Inspection Pending">AVI / QC Re-Inspection Pending</option>
-                          <option value="Circuit Print & Etch Pending">Circuit Print & Etch Pending</option>
-                          <option value="Masking Print Touch-Up Required">Masking Print Touch-Up Required</option>
-                          <option value="Legend Reprint Pending">Legend Reprint Pending</option>
-                          <option value="Tool / Routing Pending">Tool / Routing Pending</option>
-                          <option value="V-Cut / Edge Chamfer Pending">V-Cut / Edge Chamfer Pending</option>
-                          <option value="OSP / Lacquer Touch-Up Pending">OSP / Lacquer Touch-Up Pending</option>
-                          <option value="FQC (AI) Re-Inspection Required">FQC (AI) Re-Inspection Required</option>
-                          <option value="Other / Custom Pending Reason">Other / Custom Pending Reason</option>
-                        </>
-                      ) : (
-                        <>
-                          <option value="Drilling & Hole Check Pending">Drilling & Hole Check Pending</option>
-                          <option value="Solder Mask Touch-Up Required">Solder Mask Touch-Up Required</option>
-                          <option value="Legend Reprint Pending">Legend Reprint Pending</option>
-                          <option value="V-Cut / Edge Chamfer Pending">V-Cut / Edge Chamfer Pending</option>
-                          <option value="FQC AI Re-Inspection Required">FQC AI Re-Inspection Required</option>
-                          <option value="Copper Plating Thickness Check Pending">Copper Plating Thickness Check Pending</option>
-                          <option value="Etching / Track Touch-up Pending">Etching / Track Touch-up Pending</option>
-                          <option value="Other / Custom Pending Reason">Other / Custom Pending Reason</option>
-                        </>
-                      )}
+                      {(() => {
+                        const effCat =
+                          expectedCategory ||
+                          (stageInfo as any)?.category ||
+                          (String((stageInfo as any)?.rfePartCode || '').trim().toUpperCase().startsWith('S')
+                            ? 'S'
+                            : String((stageInfo as any)?.rfePartCode || '').trim().toUpperCase().startsWith('M')
+                              ? 'M'
+                              : 'D');
+                        if (effCat === 'S') {
+                          return (
+                            <>
+                              <option value="Circuit Print Check Pending">Circuit Print Check Pending</option>
+                              <option value="CCD / Registration Check Pending">CCD / Registration Check Pending</option>
+                              <option value="AVI / QC Re-Inspection Pending">AVI / QC Re-Inspection Pending</option>
+                              <option value="Circuit Print & Etch Pending">Circuit Print & Etch Pending</option>
+                              <option value="Masking Print Touch-Up Required">Masking Print Touch-Up Required</option>
+                              <option value="Legend Reprint Pending">Legend Reprint Pending</option>
+                              <option value="Tool / Routing Pending">Tool / Routing Pending</option>
+                              <option value="V-Cut / Edge Chamfer Pending">V-Cut / Edge Chamfer Pending</option>
+                              <option value="OSP / Lacquer Touch-Up Pending">OSP / Lacquer Touch-Up Pending</option>
+                              <option value="FQC (AI) Re-Inspection Required">FQC (AI) Re-Inspection Required</option>
+                              <option value="Other / Custom Pending Reason">Other / Custom Pending Reason</option>
+                            </>
+                          );
+                        }
+                        if (effCat === 'M') {
+                          return (
+                            <>
+                              <option value="IL Shearing / Tooling Hole Pending">IL Shearing / Tooling Hole Pending</option>
+                              <option value="IL PIT / IL Etching Pending">IL PIT / IL Etching Pending</option>
+                              <option value="IL AOI Re-Inspection Pending">IL AOI Re-Inspection Pending</option>
+                              <option value="IL Brown Oxide / Press Check Pending">IL Brown Oxide / Press Check Pending</option>
+                              <option value="Desmear / Drilling Hole Check Pending">Desmear / Drilling Hole Check Pending</option>
+                              <option value="Copper Plating Thickness Check Pending">Copper Plating Thickness Check Pending</option>
+                              <option value="Premask-QC Re-Inspection Pending">Premask-QC Re-Inspection Pending</option>
+                              <option value="PISM / Legend Touch-Up Required">PISM / Legend Touch-Up Required</option>
+                              <option value="HASL / Routing / V-Cut Pending">HASL / Routing / V-Cut Pending</option>
+                              <option value="BBT / FQC (AI) Re-Inspection Required">BBT / FQC (AI) Re-Inspection Required</option>
+                              <option value="Other / Custom Pending Reason">Other / Custom Pending Reason</option>
+                            </>
+                          );
+                        }
+                        return (
+                          <>
+                            <option value="Drilling & Hole Check Pending">Drilling & Hole Check Pending</option>
+                            <option value="Solder Mask Touch-Up Required">Solder Mask Touch-Up Required</option>
+                            <option value="Legend Reprint Pending">Legend Reprint Pending</option>
+                            <option value="V-Cut / Edge Chamfer Pending">V-Cut / Edge Chamfer Pending</option>
+                            <option value="FQC AI Re-Inspection Required">FQC AI Re-Inspection Required</option>
+                            <option value="Copper Plating Thickness Check Pending">Copper Plating Thickness Check Pending</option>
+                            <option value="Etching / Track Touch-up Pending">Etching / Track Touch-up Pending</option>
+                            <option value="Other / Custom Pending Reason">Other / Custom Pending Reason</option>
+                          </>
+                        );
+                      })()}
                     </select>
                   </div>
                   {pendingWorkReason === 'Other / Custom Pending Reason' && (

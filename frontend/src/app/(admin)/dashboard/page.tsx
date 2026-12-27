@@ -144,7 +144,7 @@ export default function LiveProductionDashboardPage() {
       : activeModule === 'D'
         ? 'D Job Card'
         : activeModule === 'M'
-          ? 'M Job Card'
+          ? 'M Job Card • Multilayer'
           : undefined;
   const gaugeSubtitle =
     activeModule === 'S'
@@ -153,7 +153,9 @@ export default function LiveProductionDashboardPage() {
         : selectedSFlow === 'S2'
           ? 'Single Side (FR-4 & CEM-I) • 14-stage live throughput'
           : 'S1 (MCPCB) + S2 (FR-4 & CEM-I) live throughput'
-      : undefined;
+      : activeModule === 'M'
+        ? 'Multilayer PCB (FR-4) • 28-stage live throughput'
+        : undefined;
   const chartSubtitle =
     activeModule === 'S'
       ? selectedSFlow === 'S1'
@@ -161,7 +163,9 @@ export default function LiveProductionDashboardPage() {
         : selectedSFlow === 'S2'
           ? 'Live sqm output across S2 (FR-4 & CEM-I) 14 stages'
           : 'Live sqm output across S1 & S2 stages'
-      : undefined;
+      : activeModule === 'M'
+        ? 'Live sqm output across MF-01 (Multilayer) 28 stages'
+        : undefined;
 
   return (
     <div className="p-4 lg:p-6 space-y-4 max-w-[1720px] mx-auto">
@@ -275,7 +279,9 @@ export default function LiveProductionDashboardPage() {
                   : selectedSFlow === 'S2'
                     ? 'S2 (FR-4 & CEM-I) 14-stage notifications'
                     : 'S1 & S2 floor notifications'
-                : undefined
+                : activeModule === 'M'
+                  ? 'MF-01 (Multilayer) 28-stage notifications'
+                  : undefined
             }
           />
         </div>
@@ -293,7 +299,9 @@ export default function LiveProductionDashboardPage() {
               : selectedSFlow === 'S2'
                 ? 'Single Side (FR-4 & CEM-I) — 14-stage live movement flow'
                 : 'Combined S1 (MCPCB) & S2 (FR-4 & CEM-I) live movement flow'
-            : undefined
+            : activeModule === 'M'
+              ? 'Multilayer PCB (FR-4) — 28-stage live movement flow (MF-01)'
+              : undefined
         }
       />
     </div>

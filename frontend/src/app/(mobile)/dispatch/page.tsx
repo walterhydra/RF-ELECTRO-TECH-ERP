@@ -133,7 +133,7 @@ export default function MobileDispatchPage() {
             </h2>
             {catReady.length === 0 ? (
               <div className="bg-slate-900 border border-slate-800 rounded-xl p-4 text-center text-xs text-slate-400">
-                No {activeCategory} Number job cards currently awaiting dispatch in Packing.
+                No {activeCategory} Number job cards currently awaiting dispatch.
               </div>
             ) : (
               <div className="space-y-2">

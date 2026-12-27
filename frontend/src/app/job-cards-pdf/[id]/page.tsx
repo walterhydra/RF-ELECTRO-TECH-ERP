@@ -196,6 +196,14 @@ export default function JobCardPdfPage() {
             name,
             department: 'Production',
           }));
+        } else if (pdfCardCat === 'M') {
+          const mFlowNames = getFlowStagesForJob(j);
+          stagesList = mFlowNames.map((name, idx) => ({
+            id: idx + 1,
+            code: name.replace(/^\d+[\.\s\-]+/, '').slice(0, 6).toUpperCase(),
+            name,
+            department: idx < 7 ? 'Inner Layer' : 'Production',
+          }));
         } else if (pdfCardCat === 'D' && (!pdfFlowName || pdfFlowName.startsWith('PF-01') || pdfFlowName === 'PF01')) {
           stagesList = DEFAULT_PF01_STAGES;
         } else if (j.processFlowMaster?.steps && Array.isArray(j.processFlowMaster.steps) && j.processFlowMaster.steps.length > 0) {

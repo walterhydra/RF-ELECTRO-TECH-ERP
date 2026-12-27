@@ -157,7 +157,7 @@ export default function LandingPage() {
                     },
                     {
                       title: 'M-JOB',
-                      subtitle: 'Metal Core Job (MCPCB)',
+                      subtitle: 'Multilayer PCB Job (FR-4)',
                       icon: Cpu,
                       theme: 'blue' as const,
                       moduleMode: 'M' as ErpModuleMode,

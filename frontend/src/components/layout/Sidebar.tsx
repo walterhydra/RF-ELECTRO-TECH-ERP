@@ -156,7 +156,7 @@ export const Sidebar: React.FC = () => {
                   [
                     { mode: 'S' as ErpModuleMode, label: 'S-JOB (Single Side)', dot: 'bg-emerald-400' },
                     { mode: 'D' as ErpModuleMode, label: 'D-JOB (Double Side)', dot: 'bg-blue-400' },
-                    { mode: 'M' as ErpModuleMode, label: 'M-JOB (Metal Core / Multilayer)', dot: 'bg-purple-400' },
+                    { mode: 'M' as ErpModuleMode, label: 'M-JOB (Multilayer PCB)', dot: 'bg-purple-400' },
                     { mode: 'QA' as ErpModuleMode, label: 'QA (Quality)', dot: 'bg-teal-400' },
                     { mode: 'ALL' as ErpModuleMode, label: 'Full ERP (All)', dot: 'bg-slate-400' },
                   ] as const

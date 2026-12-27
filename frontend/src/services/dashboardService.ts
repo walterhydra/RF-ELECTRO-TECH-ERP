@@ -1,6 +1,6 @@
 import { getApiBaseUrl, fetchApi } from '@/lib/utils';
 import { getActiveCategoryOrNull } from '@/lib/active-module';
-import { PF01_DEFAULT_STAGES, SF01_DEFAULT_STAGES, SF02_DEFAULT_STAGES } from '@/lib/job-category';
+import { MF01_DEFAULT_STAGES, PF01_DEFAULT_STAGES, SF01_DEFAULT_STAGES, SF02_DEFAULT_STAGES } from '@/lib/job-category';
 
 export interface KpiMetrics {
   monthRejectionPercent: number;
@@ -545,6 +545,76 @@ const dFallbackDashboardData: LiveDashboardData = {
   ],
 };
 
+const M_STAGE_COLORS = ['#6D28D9', '#4338CA', '#7E22CE', '#A21CAF', '#0F766E', '#9A3412', '#4F46E5', '#10B981', '#059669', '#0369A1', '#F59E0B', '#6366F1', '#8B5CF6', '#EC4899', '#14B8A6', '#0D9488', '#D97706', '#EA580C', '#7C3AED', '#9333EA', '#0284C7', '#475569', '#6B21A8', '#78350F', '#0EA5E9', '#4F46E5', '#059669', '#15803D'];
+
+const formatMStageName = (raw: string): string => {
+  const clean = String(raw || '').replace(/^\d+[\.\s\-]+/, '').trim();
+  const upper = clean.toUpperCase();
+  if (upper === 'IL SHEARING') return 'IL Shearing';
+  if (upper === 'TOOLING HOLE DRILL') return 'Tooling Hole Drill';
+  if (upper === 'IL PIT') return 'IL PIT';
+  if (upper === 'IL ETCHING') return 'IL Etching';
+  if (upper === 'IL AOI') return 'IL AOI';
+  if (upper === 'IL BROWN OXIDE') return 'IL Brown Oxide';
+  if (upper === 'MULTILAYER PRESS') return 'Multilayer Press';
+  if (upper === 'DESMEAR') return 'Desmear';
+  if (upper === 'PREMASK-QC') return 'Premask QC';
+  if (upper === 'V-CUT') return 'V-Cut';
+  if (upper === 'DISPATCH') return 'Dispatch';
+  return formatDStageName(raw);
+};
+
+const defaultM28Stages: DeptProductionRow[] = MF01_DEFAULT_STAGES.map((st, idx) => {
+  const deptName = formatMStageName(st);
+  const shortCode = st.replace(/^\d+[\.\s\-]+/, '').replace(/[^A-Za-z0-9]/g, '').toUpperCase().slice(0, 8);
+  return {
+    rank: idx + 1,
+    department: deptName,
+    shortCode,
+    color: M_STAGE_COLORS[idx % M_STAGE_COLORS.length],
+    targetSqm: 15,
+    todayProductionSqm: 0,
+    achievementPercent: 0,
+    runningJobs: 0,
+    waitingJobs: 0,
+    holdJobs: 0,
+  };
+});
+
+const mFallbackDashboardData: LiveDashboardData = {
+  ...fallbackDashboardData,
+  kpis: {
+    ...fallbackDashboardData.kpis,
+    todayTargetMin: 50,
+    todayTargetMax: 80,
+  },
+  productionGauge: {
+    ...fallbackDashboardData.productionGauge,
+    targetSqm: 50,
+    minTarget: 50,
+    maxTarget: 80,
+    requiredToAchieve: 50,
+  },
+  deptProductionBarChart: defaultM28Stages.map((d) => ({
+    name: d.shortCode,
+    fullName: d.department,
+    sqm: d.todayProductionSqm,
+    target: d.targetSqm,
+    color: d.color,
+  })),
+  deptProductionTable: defaultM28Stages,
+  pipelineStages: defaultM28Stages.map((d, idx) => ({
+    name: d.department,
+    shortCode: d.shortCode,
+    color: d.color,
+    todaySqm: 0,
+    running: 0,
+    waiting: 0,
+    hold: 0,
+    isDispatch: idx === defaultM28Stages.length - 1,
+  })),
+};
+
 export async function fetchLiveProductionDashboard(shift?: string, flow?: string): Promise<LiveDashboardData & { isFallback?: boolean }> {
   const activeCat = getActiveCategoryOrNull();
   try {
@@ -569,8 +639,10 @@ export async function fetchLiveProductionDashboard(shift?: string, flow?: string
   const fb =
     activeCat === 'S'
       ? alignSDashboardToFlow(fallbackDashboardData, flow)
-      : activeCat === 'D'
-        ? dFallbackDashboardData
-        : fallbackDashboardData;
+      : activeCat === 'M'
+        ? mFallbackDashboardData
+        : activeCat === 'D'
+          ? dFallbackDashboardData
+          : fallbackDashboardData;
   return { ...fb, isFallback: true };
 }

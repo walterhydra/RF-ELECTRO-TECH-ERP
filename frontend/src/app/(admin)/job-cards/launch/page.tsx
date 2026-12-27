@@ -248,7 +248,7 @@ export default function JobCardLaunchPage() {
             </span>
             <h2 className="text-3xl font-black tracking-tight">NEW JOB CARD LAUNCH</h2>
             <p className="text-sm text-slate-900 font-medium">
-              Click the button below to launch a new PCB Job Card into Production Stage 1 (1. SHEARING) with full 13-field specifications.
+              Click the button below to launch a new PCB Job Card into Production Stage 1 ({launchForm.category === 'M' ? '1. IL SHEARING' : '1. SHEARING'}) with full 13-field specifications.
             </p>
           </div>
 

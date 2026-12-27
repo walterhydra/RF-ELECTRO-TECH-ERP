@@ -105,12 +105,12 @@ const normalizeStageIndex = (stageName?: string | null): number => {
   if (!stageName) return 0;
   const s = stageName.trim().toLowerCase();
 
-  // First try numeric prefix match (e.g. "5. PTH" -> index 4)
+  // First try numeric prefix match (e.g. "5. PTH" -> index 4, "28. DISPATCH" -> index 27)
   const numMatch = s.match(/^(\d+)\./);
   if (numMatch) {
     const num = parseInt(numMatch[1], 10);
-    if (num >= 1 && num <= 20) return num - 1;
-    if (num > 20) return 19; // PACKING
+    if (num >= 1 && num <= 28) return num - 1;
+    if (num > 28) return 27;
   }
 
   // Fallback name-based matching for the 20-stage PF-OI flow
@@ -2127,12 +2127,13 @@ export default function JobCardsPage() {
 
   // Launch Existing Unlaunched Job Card
   const handleLaunchExistingJobCard = async (jobCardId: string) => {
-    if (!canUserMoveStage('1. SHEARING')) {
+    const targetJob = jobCards.find((j) => j.id === jobCardId || j.jobCardNo === jobCardId);
+    const launchFirstStage = getFlowStagesForJob(targetJob)[0] || (activeCategory === 'M' ? '1. IL SHEARING' : '1. SHEARING');
+    if (!canUserMoveStage(launchFirstStage)) {
       showToast('Monitoring Access Only: Stage ID accounts cannot launch or move job cards.', 'error');
       return;
     }
 
-    const targetJob = jobCards.find((j) => j.id === jobCardId || j.jobCardNo === jobCardId);
     if (targetJob && getCardCategory(targetJob) !== activeCategory) {
       showToast(CATEGORY_MISMATCH_ERROR, 'error');
       return;
@@ -3146,7 +3147,7 @@ export default function JobCardsPage() {
         : normalizeStageIndex(selectedMovementJob.currentStageName);
     const nextIndex = currentIdx + 1;
     if (nextIndex >= partialFlowStages.length) {
-      showToast('Job has reached the final PACKING stage!', 'info');
+      showToast(`Job has reached the final ${partialFlowStages[partialFlowStages.length - 1] || 'PACKING'} stage!`, 'info');
       return;
     }
     const nextStage = partialFlowStages[nextIndex];
@@ -3595,7 +3596,7 @@ export default function JobCardsPage() {
   // Helper to identify 100% completed or dispatched job cards
   const isCardCompleted = useCallback((jc: JobCard) => {
     const jcCat = getCardCategory(jc);
-    const isLegacyPackStage = jcCat !== 'S' && (jc.currentStage === 'PF01-PACK' || jc.currentStage === 'PACKING');
+    const isLegacyPackStage = jcCat === 'D' && (jc.currentStage === 'PF01-PACK' || jc.currentStage === 'PACKING');
     return (
       jc.status === 'COMPLETED' ||
       jc.status === 'DISPATCHED' ||
@@ -3633,7 +3634,10 @@ export default function JobCardsPage() {
 
     const targetSlug = normalizeStageSlug(effectiveAssignedStage);
     const targetIdx = normalizeStageIndex(effectiveAssignedStage);
-    const isShearingTarget = targetSlug === 'shearing' || targetSlug === '1shearing' || targetIdx === 0;
+    const isShearingTarget =
+      activeCategory === 'M'
+        ? (targetSlug === 'ilshearing' || targetSlug === '1ilshearing')
+        : (targetSlug === 'shearing' || targetSlug === '1shearing' || targetIdx === 0);
 
     return activeOnly.filter((jc) => {
       const isCardUnlaunched = jc.status === 'UNLAUNCHED' || jc.status === 'CREATED' || (jc.status as string) === 'PENDING_LAUNCH';
@@ -3666,7 +3670,10 @@ export default function JobCardsPage() {
     let matchesStage = true;
     if (effectiveStageFilter) {
       const targetSlug = normalizeStageSlug(effectiveStageFilter);
-      const isShearingTarget = targetSlug === 'shearing' || targetSlug === '1shearing' || targetSlug.includes('shear');
+      const isShearingTarget =
+        activeCategory === 'M'
+          ? (targetSlug === 'ilshearing' || targetSlug === '1ilshearing' || targetSlug.includes('ilshear'))
+          : (targetSlug === 'shearing' || targetSlug === '1shearing' || targetSlug.includes('shear'));
       const isCardUnlaunched = jc.status === 'UNLAUNCHED' || jc.status === 'CREATED' || (jc.status as string) === 'PENDING_LAUNCH' || (jc.status as string) === 'NOT_LAUNCHED';
 
       if (isCardUnlaunched) {
@@ -3934,7 +3941,7 @@ export default function JobCardsPage() {
                 </span>
               </div>
               <p className="hidden md:block text-xs text-slate-500 font-medium mt-0.5">
-                Track PCB Job Cards, scan barcodes, execute full or split stage movement from Launch to Packing.
+                Track PCB Job Cards, scan barcodes, execute full or split stage movement from {activeCategory === 'M' ? 'IL Shearing to Dispatch' : activeCategory === 'S' ? 'Shearing to Dispatch' : 'Launch to Packing'}.
               </p>
             </div>
           </div>
@@ -5553,7 +5560,11 @@ export default function JobCardsPage() {
                           <p className="text-xs text-slate-400 max-w-sm">
                             {dispatchSearchQuery
                               ? 'No completed cards match your current search query.'
-                              : 'Job cards that reach Packing stage (Stage 20) or are marked Completed will appear here ready for dispatch.'}
+                              : activeCategory === 'M'
+                                ? 'Job cards that reach Dispatch stage (Stage 28) or are marked Completed will appear here ready for dispatch.'
+                                : activeCategory === 'S'
+                                  ? 'Job cards that reach Dispatch stage (Stage 13/14) or are marked Completed will appear here ready for dispatch.'
+                                  : 'Job cards that reach Packing stage (Stage 20) or are marked Completed will appear here ready for dispatch.'}
                           </p>
                         </div>
                       </td>
@@ -6513,7 +6524,7 @@ export default function JobCardsPage() {
                       />
                       <div>
                         <span className="font-bold text-slate-900 text-xs sm:text-sm block">
-                          Immediately dispatch traveler to Stage 1 Production (1. SHEARING)
+                          Immediately dispatch traveler to Stage 1 Production ({launchForm.category === 'M' ? '1. IL SHEARING' : '1. SHEARING'})
                         </span>
                         <span className="text-slate-500 text-[11px] sm:text-xs block mt-0.5 font-medium">
                           Marks job card as IN_PROGRESS and makes it available to the cutting floor right away.
@@ -7275,7 +7286,13 @@ export default function JobCardsPage() {
                             className="w-full py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold rounded-xl text-xs flex items-center justify-center gap-2 cursor-pointer shadow-xs transition-all active:scale-98 border border-emerald-500/30"
                           >
                             <CheckCircle2 className="w-4 h-4" />
-                            <span>MARK JOB CARD AS COMPLETED (Stage 20 PACKING)</span>
+                            <span>
+                              MARK JOB CARD AS COMPLETED ({(() => {
+                                const movStages = getFlowStagesForJob(selectedMovementJob);
+                                const lastSt = movStages[movStages.length - 1];
+                                return lastSt || (getCardCategory(selectedMovementJob) === 'M' ? '28. DISPATCH' : getCardCategory(selectedMovementJob) === 'S' ? '13. DISPATCH' : '20. PACKING');
+                              })()})
+                            </span>
                           </button>
                         )}
 
@@ -7711,29 +7728,52 @@ export default function JobCardsPage() {
                               onChange={(e) => setIncompletePendingReason(e.target.value)}
                               className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-semibold text-slate-900 focus:outline-none focus:border-blue-500"
                             >
-                              {getCardCategory(selectedMovementJob) === 'S' ? (
-                                <>
-                                  <option value="Circuit Print Touch-Up Pending">Circuit Print Touch-Up Pending</option>
-                                  <option value="CCD / AVI Inspection Pending">CCD / AVI Inspection Pending</option>
-                                  <option value="Masking Print Touch-Up Required">Masking Print Touch-Up Required</option>
-                                  <option value="Legend Reprint Pending">Legend Reprint Pending</option>
-                                  <option value="Tool / Routing / V-Cut Pending">Tool / Routing / V-Cut Pending</option>
-                                  <option value="OSP / Lacquer Coating Pending">OSP / Lacquer Coating Pending</option>
-                                  <option value="FQC AI Re-Inspection Required">FQC AI Re-Inspection Required</option>
-                                  <option value="Other / Custom Pending Reason">Other / Custom Pending Reason</option>
-                                </>
-                              ) : (
-                                <>
-                                  <option value="Drilling & Hole Check Pending">Drilling & Hole Check Pending</option>
-                                  <option value="Solder Mask Touch-Up Required">Solder Mask Touch-Up Required</option>
-                                  <option value="Legend Reprint Pending">Legend Reprint Pending</option>
-                                  <option value="V-Cut / Edge Chamfer Pending">V-Cut / Edge Chamfer Pending</option>
-                                  <option value="FQC AI Re-Inspection Required">FQC AI Re-Inspection Required</option>
-                                  <option value="Copper Plating Thickness Check Pending">Copper Plating Thickness Check Pending</option>
-                                  <option value="Etching / Track Touch-up Pending">Etching / Track Touch-up Pending</option>
-                                  <option value="Other / Custom Pending Reason">Other / Custom Pending Reason</option>
-                                </>
-                              )}
+                              {(() => {
+                                const cat = getCardCategory(selectedMovementJob);
+                                if (cat === 'S') {
+                                  return (
+                                    <>
+                                      <option value="Circuit Print Touch-Up Pending">Circuit Print Touch-Up Pending</option>
+                                      <option value="CCD / AVI Inspection Pending">CCD / AVI Inspection Pending</option>
+                                      <option value="Masking Print Touch-Up Required">Masking Print Touch-Up Required</option>
+                                      <option value="Legend Reprint Pending">Legend Reprint Pending</option>
+                                      <option value="Tool / Routing / V-Cut Pending">Tool / Routing / V-Cut Pending</option>
+                                      <option value="OSP / Lacquer Coating Pending">OSP / Lacquer Coating Pending</option>
+                                      <option value="FQC AI Re-Inspection Required">FQC AI Re-Inspection Required</option>
+                                      <option value="Other / Custom Pending Reason">Other / Custom Pending Reason</option>
+                                    </>
+                                  );
+                                }
+                                if (cat === 'M') {
+                                  return (
+                                    <>
+                                      <option value="IL Shearing / Tooling Hole Pending">IL Shearing / Tooling Hole Pending</option>
+                                      <option value="IL PIT / IL Etching Pending">IL PIT / IL Etching Pending</option>
+                                      <option value="IL AOI Re-Inspection Pending">IL AOI Re-Inspection Pending</option>
+                                      <option value="IL Brown Oxide / Press Check Pending">IL Brown Oxide / Press Check Pending</option>
+                                      <option value="Desmear / Drilling Hole Check Pending">Desmear / Drilling Hole Check Pending</option>
+                                      <option value="Copper Plating Thickness Check Pending">Copper Plating Thickness Check Pending</option>
+                                      <option value="Premask-QC Re-Inspection Pending">Premask-QC Re-Inspection Pending</option>
+                                      <option value="PISM / Legend Touch-Up Required">PISM / Legend Touch-Up Required</option>
+                                      <option value="HASL / Routing / V-Cut Pending">HASL / Routing / V-Cut Pending</option>
+                                      <option value="BBT / FQC (AI) Re-Inspection Required">BBT / FQC (AI) Re-Inspection Required</option>
+                                      <option value="Other / Custom Pending Reason">Other / Custom Pending Reason</option>
+                                    </>
+                                  );
+                                }
+                                return (
+                                  <>
+                                    <option value="Drilling & Hole Check Pending">Drilling & Hole Check Pending</option>
+                                    <option value="Solder Mask Touch-Up Required">Solder Mask Touch-Up Required</option>
+                                    <option value="Legend Reprint Pending">Legend Reprint Pending</option>
+                                    <option value="V-Cut / Edge Chamfer Pending">V-Cut / Edge Chamfer Pending</option>
+                                    <option value="FQC AI Re-Inspection Required">FQC AI Re-Inspection Required</option>
+                                    <option value="Copper Plating Thickness Check Pending">Copper Plating Thickness Check Pending</option>
+                                    <option value="Etching / Track Touch-up Pending">Etching / Track Touch-up Pending</option>
+                                    <option value="Other / Custom Pending Reason">Other / Custom Pending Reason</option>
+                                  </>
+                                );
+                              })()}
                             </select>
                           </div>
 

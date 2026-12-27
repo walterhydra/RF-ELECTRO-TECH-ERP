@@ -891,7 +891,8 @@ export class ReportsService {
       const targetDateObj = new Date(jc.targetDate!);
       const diffMs = today.getTime() - targetDateObj.getTime();
       const daysOverdue = Math.max(1, Math.floor(diffMs / (1000 * 60 * 60 * 24)));
-      const currentStage = jc.subJobCards?.[0]?.currentStage?.name || '1. SHEARING';
+      const jcCatOverdue = resolveEffectiveJobCategory(jc);
+      const currentStage = jc.subJobCards?.[0]?.currentStage?.name || (jcCatOverdue === 'M' ? '1. IL SHEARING' : '1. SHEARING');
 
       return {
         id: jc.id,
@@ -1243,7 +1244,9 @@ export class ReportsService {
           jcActiveSubArea += subArea;
 
           const stageKey = sub.currentStageId || firstStageId;
-          const stageName = sub.currentStage?.name || stages[0]?.name || '1. SHEARING';
+          const jcCat = resolveEffectiveJobCategory(jc);
+          const defaultFirstStageName = jcCat === 'M' ? '1. IL SHEARING' : (stages[0]?.name || '1. SHEARING');
+          const stageName = sub.currentStage?.name || defaultFirstStageName;
 
           if (!stageWipMap[stageKey]) {
             stageWipMap[stageKey] = { running: 0, waiting: 0, hold: 0, todaySqm: 0 };
@@ -1498,7 +1501,14 @@ export class ReportsService {
       if (upper === 'PIT-QC') return 'PIT QC';
       if (upper === 'PLATING' || upper === 'PLT' || upper === 'EPL') return 'Plating';
       if (upper === 'ETCHING' || upper === 'ETC' || upper === 'SES') return 'Etching';
-      if (upper === 'IL AOI') return 'IL AOI';
+      if (upper === 'IL SHEARING' || upper === 'IL-SHR') return 'IL Shearing';
+      if (upper === 'TOOLING HOLE DRILL' || upper === 'THD') return 'Tooling Hole Drill';
+      if (upper === 'IL PIT' || upper === 'IL-PIT') return 'IL PIT';
+      if (upper === 'IL ETCHING' || upper === 'IL-ETC') return 'IL Etching';
+      if (upper === 'IL AOI' || upper === 'IL-AOI') return 'IL AOI';
+      if (upper === 'IL BROWN OXIDE' || upper === 'IL-BO') return 'IL Brown Oxide';
+      if (upper === 'MULTILAYER PRESS' || upper === 'ML-PRS') return 'Multilayer Press';
+      if (upper === 'DESMEAR' || upper === 'DSM') return 'Desmear';
       if (upper === 'PREMASK-QC') return 'Premask QC';
       if (upper.includes('AOI') || upper.includes('PREMASK')) return 'AOI / Inspection';
       if (upper === 'PISM') return 'Solder Mask';
@@ -1579,6 +1589,25 @@ export class ReportsService {
       'OSP-LAC': 20,
       'DISPATCH': 30,
       'DSP': 30,
+      'IL SHEARING': 15,
+      'IL-SHR': 15,
+      'TOOLING HOLE DRILL': 15,
+      'THD': 15,
+      'IL PIT': 12,
+      'IL-PIT': 12,
+      'IL ETCHING': 12,
+      'IL-ETC': 12,
+      'IL AOI': 12,
+      'IL-AOI': 12,
+      'IL BROWN OXIDE': 12,
+      'IL-BO': 12,
+      'MULTILAYER PRESS': 10,
+      'ML-PRS': 10,
+      'DESMEAR': 12,
+      'DSM': 12,
+      'PREMASK-QC': 15,
+      'PM-QC-M': 15,
+      'PREMASK QC': 15,
     };
 
     const deptColors = ['#3B82F6', '#10B981', '#6366F1', '#F59E0B', '#EC4899', '#8B5CF6', '#14B8A6', '#F97316', '#06B6D4', '#84CC16', '#E11D48'];
@@ -1917,8 +1946,8 @@ export class ReportsService {
       { type: 'QA_HOLD', count: pendingQcReviews, label: 'Quality Review Pending', severity: 'blue' as const, icon: 'ShieldAlert' },
     ];
 
-    const todayTargetMin = filterCategory === 'S' ? 300 : 150;
-    const todayTargetMax = filterCategory === 'S' ? 500 : 170;
+    const todayTargetMin = filterCategory === 'S' ? 300 : filterCategory === 'M' ? 50 : 150;
+    const todayTargetMax = filterCategory === 'S' ? 500 : filterCategory === 'M' ? 80 : 170;
 
     return {
       shift: activeShift,

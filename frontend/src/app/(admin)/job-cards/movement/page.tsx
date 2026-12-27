@@ -890,10 +890,11 @@ export default function JobMovementUpdatePage() {
 
     if (assignedStage && assignedStage.toUpperCase() !== 'ALL') {
       const assignedSlug = normalizeStageSlug(assignedStage);
+      const cardCatStage = getCardCategory(j);
       const isShearingAssigned =
-        assignedSlug === 'shearing' ||
-        assignedSlug === '1shearing' ||
-        assignedSlug.includes('shear');
+        cardCatStage === 'M'
+          ? (assignedSlug === 'ilshearing' || assignedSlug === '1ilshearing' || assignedSlug.includes('ilshear'))
+          : (assignedSlug === 'shearing' || assignedSlug === '1shearing' || assignedSlug.includes('shear'));
 
       // CRITICAL: Unlaunched cards must NEVER show up in any stage other than Shearing!
       if (isUnlaunched && !isShearingAssigned) return false;
@@ -1560,7 +1561,7 @@ export default function JobMovementUpdatePage() {
                         <AlertCircle className="w-9 h-9 text-amber-600 mx-auto" />
                         <h4 className="font-black text-slate-900 text-sm">Job Card Not Yet Launched</h4>
                         <p className="text-xs text-slate-600 max-w-md mx-auto">
-                          Job Card <strong className="font-mono">{selectedJob.jobCardNo}</strong> is currently unlaunched. It must be released into Stage 1 (Shearing) before it can move into subsequent manufacturing stages.
+                          Job Card <strong className="font-mono">{selectedJob.jobCardNo}</strong> is currently unlaunched. It must be released into Stage 1 ({getCardCategory(selectedJob) === 'M' ? 'IL Shearing' : 'Shearing'}) before it can move into subsequent manufacturing stages.
                         </p>
                         <Link
                           href="/job-cards/launch"
@@ -1767,29 +1768,52 @@ export default function JobMovementUpdatePage() {
                             onChange={(e) => setPendingWorkReason(e.target.value)}
                             className="w-full bg-white border border-amber-300 rounded-xl px-3 py-2 text-xs font-bold text-slate-900 focus:outline-none focus:border-amber-500"
                           >
-                            {getCardCategory(selectedJob) === 'S' ? (
-                              <>
-                                <option value="Circuit Print Touch-Up Pending">Circuit Print Touch-Up Pending</option>
-                                <option value="CCD / AVI Inspection Pending">CCD / AVI Inspection Pending</option>
-                                <option value="Masking Print Touch-Up Required">Masking Print Touch-Up Required</option>
-                                <option value="Legend Reprint Pending">Legend Reprint Pending</option>
-                                <option value="Tool / Routing / V-Cut Pending">Tool / Routing / V-Cut Pending</option>
-                                <option value="OSP / Lacquer Coating Pending">OSP / Lacquer Coating Pending</option>
-                                <option value="FQC AI Re-Inspection Required">FQC AI Re-Inspection Required</option>
-                                <option value="Other / Custom Pending Reason">Other / Custom Pending Reason</option>
-                              </>
-                            ) : (
-                              <>
-                                <option value="Drilling & Hole Check Pending">Drilling & Hole Check Pending</option>
-                                <option value="Solder Mask Touch-Up Required">Solder Mask Touch-Up Required</option>
-                                <option value="Legend Reprint Pending">Legend Reprint Pending</option>
-                                <option value="V-Cut / Edge Chamfer Pending">V-Cut / Edge Chamfer Pending</option>
-                                <option value="FQC AI Re-Inspection Required">FQC AI Re-Inspection Required</option>
-                                <option value="Copper Plating Thickness Check Pending">Copper Plating Thickness Check Pending</option>
-                                <option value="Etching / Track Touch-up Pending">Etching / Track Touch-up Pending</option>
-                                <option value="Other / Custom Pending Reason">Other / Custom Pending Reason</option>
-                              </>
-                            )}
+                            {(() => {
+                              const cat = getCardCategory(selectedJob);
+                              if (cat === 'S') {
+                                return (
+                                  <>
+                                    <option value="Circuit Print Touch-Up Pending">Circuit Print Touch-Up Pending</option>
+                                    <option value="CCD / AVI Inspection Pending">CCD / AVI Inspection Pending</option>
+                                    <option value="Masking Print Touch-Up Required">Masking Print Touch-Up Required</option>
+                                    <option value="Legend Reprint Pending">Legend Reprint Pending</option>
+                                    <option value="Tool / Routing / V-Cut Pending">Tool / Routing / V-Cut Pending</option>
+                                    <option value="OSP / Lacquer Coating Pending">OSP / Lacquer Coating Pending</option>
+                                    <option value="FQC AI Re-Inspection Required">FQC AI Re-Inspection Required</option>
+                                    <option value="Other / Custom Pending Reason">Other / Custom Pending Reason</option>
+                                  </>
+                                );
+                              }
+                              if (cat === 'M') {
+                                return (
+                                  <>
+                                    <option value="IL Shearing / Tooling Hole Pending">IL Shearing / Tooling Hole Pending</option>
+                                    <option value="IL PIT / IL Etching Pending">IL PIT / IL Etching Pending</option>
+                                    <option value="IL AOI Re-Inspection Pending">IL AOI Re-Inspection Pending</option>
+                                    <option value="IL Brown Oxide / Press Check Pending">IL Brown Oxide / Press Check Pending</option>
+                                    <option value="Desmear / Drilling Hole Check Pending">Desmear / Drilling Hole Check Pending</option>
+                                    <option value="Copper Plating Thickness Check Pending">Copper Plating Thickness Check Pending</option>
+                                    <option value="Premask-QC Re-Inspection Pending">Premask-QC Re-Inspection Pending</option>
+                                    <option value="PISM / Legend Touch-Up Required">PISM / Legend Touch-Up Required</option>
+                                    <option value="HASL / Routing / V-Cut Pending">HASL / Routing / V-Cut Pending</option>
+                                    <option value="BBT / FQC (AI) Re-Inspection Required">BBT / FQC (AI) Re-Inspection Required</option>
+                                    <option value="Other / Custom Pending Reason">Other / Custom Pending Reason</option>
+                                  </>
+                                );
+                              }
+                              return (
+                                <>
+                                  <option value="Drilling & Hole Check Pending">Drilling & Hole Check Pending</option>
+                                  <option value="Solder Mask Touch-Up Required">Solder Mask Touch-Up Required</option>
+                                  <option value="Legend Reprint Pending">Legend Reprint Pending</option>
+                                  <option value="V-Cut / Edge Chamfer Pending">V-Cut / Edge Chamfer Pending</option>
+                                  <option value="FQC AI Re-Inspection Required">FQC AI Re-Inspection Required</option>
+                                  <option value="Copper Plating Thickness Check Pending">Copper Plating Thickness Check Pending</option>
+                                  <option value="Etching / Track Touch-up Pending">Etching / Track Touch-up Pending</option>
+                                  <option value="Other / Custom Pending Reason">Other / Custom Pending Reason</option>
+                                </>
+                              );
+                            })()}
                           </select>
                         </div>
 
