@@ -456,6 +456,19 @@ export class ReportsService {
         ],
       });
     }
+    if (filterCategory) {
+      andConditions.push({
+        subJobCard: {
+          jobCard: {
+            OR: [
+              { category: filterCategory },
+              { rfePartCode: { startsWith: filterCategory, mode: 'insensitive' as const } },
+              { processFlowMaster: { category: filterCategory } },
+            ],
+          },
+        },
+      });
+    }
     const where: any = andConditions.length > 0 ? { AND: andConditions } : {};
 
     const parsedLimit = Number(query?.limit);
@@ -481,22 +494,6 @@ export class ReportsService {
         },
       },
       orderBy: { createdAt: 'desc' },
-      // Filter at DB level first so heavy D-card volume can never crowd out S/M logs
-      ...(filterCategory
-        ? {
-            where: {
-              subJobCard: {
-                jobCard: {
-                  OR: [
-                    { category: filterCategory },
-                    { rfePartCode: { startsWith: filterCategory, mode: 'insensitive' as const } },
-                    { processFlowMaster: { category: filterCategory } },
-                  ],
-                },
-              },
-            },
-          }
-        : {}),
       take: filterCategory ? Math.max(limitNum * 3, 250) : limitNum,
     });
 
