@@ -70,7 +70,13 @@ export const JobMovementPipeline: React.FC<JobMovementPipelineProps> = ({
             <h2 className="text-sm lg:text-base font-bold text-slate-900 flex flex-wrap items-center gap-2">
               <span>Job Movement – Live Status</span>
               {scopeBadge && (
-                <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 uppercase tracking-wide">
+                <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold border uppercase tracking-wide ${
+                  scopeBadge.toUpperCase().startsWith('D ')
+                    ? 'bg-blue-50 text-blue-700 border-blue-200'
+                    : scopeBadge.toUpperCase().startsWith('M ')
+                      ? 'bg-purple-50 text-purple-700 border-purple-200'
+                      : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                }`}>
                   {scopeBadge}
                 </span>
               )}
@@ -117,11 +123,11 @@ export const JobMovementPipeline: React.FC<JobMovementPipelineProps> = ({
                     <div className="text-sm lg:text-base font-extrabold text-slate-900 font-mono">
                       {stage.todaySqm || 0} <span className="text-[11px] font-bold text-slate-600">Sqm</span>
                     </div>
-                    {stage.outJobsCount && stage.outJobsCount > 0 ? (
+                    {Boolean(stage.outJobsCount && stage.outJobsCount > 0) && (
                       <div className="text-[10px] font-bold text-emerald-600 font-mono">
                         {stage.outJobsCount} out today
                       </div>
-                    ) : null}
+                    )}
 
                     {/* Stats */}
                     <div className="mt-1.5 space-y-0.5 text-[11px] font-medium text-slate-600">

@@ -77,8 +77,13 @@ export default function JobCardLaunchPage() {
             const catFlows = data.filter(
               (f: any) => (f.category || detectCategoryFromFlowName(f.name) || 'D') === activeCat,
             );
-            if (catFlows[0]?.name) {
-              setLaunchForm((prev) => ({ ...prev, jobFlowSelection: catFlows[0].name }));
+            const preferredDefault = JOB_CATEGORY_META[activeCat].defaultFlow;
+            const preferredMatch = catFlows.find(
+              (f: any) => String(f.name || '').trim().toUpperCase() === preferredDefault.toUpperCase(),
+            );
+            const chosenFlow = preferredMatch?.name || catFlows[0]?.name;
+            if (chosenFlow) {
+              setLaunchForm((prev) => ({ ...prev, jobFlowSelection: chosenFlow }));
             }
           }
         }
@@ -375,7 +380,10 @@ export default function JobCardLaunchPage() {
                           const catFlows = availableFlows.filter(
                             (f) => (f.category || detectCategoryFromFlowName(f.name) || 'D') === cat,
                           );
-                          const defaultFlowName = catFlows[0]?.name || meta.defaultFlow;
+                          const preferredFlow = catFlows.find(
+                            (f) => String(f.name || '').trim().toUpperCase() === meta.defaultFlow.toUpperCase(),
+                          );
+                          const defaultFlowName = preferredFlow?.name || catFlows[0]?.name || meta.defaultFlow;
                           setLaunchForm({
                             ...launchForm,
                             category: cat,
@@ -504,12 +512,11 @@ export default function JobCardLaunchPage() {
                     value={launchForm.totalPcbQty || ''}
                     onChange={(e) => {
                       const q = Number(e.target.value) || 0;
-                      const pnl = Math.ceil(q / 4) || 10;
                       const calculatedArea = Number((q * unitPcbAreaSqm).toFixed(2));
                       setLaunchForm({
                         ...launchForm,
                         totalPcbQty: q,
-                        prodPnlAreaSqm: Number((calculatedArea * 1.1).toFixed(2)),
+                        prodPnlAreaSqm: calculatedArea,
                       });
                     }}
                     className="w-full bg-amber-500/10 border-2 border-amber-400 rounded-xl px-3.5 py-2.5 font-black text-amber-300 text-sm focus:outline-none font-mono"

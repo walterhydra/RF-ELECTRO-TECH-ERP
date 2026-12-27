@@ -111,8 +111,7 @@ export default function POsPage() {
   const [successMsg, setSuccessMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
 
-  // Fetch live authenticated POs, customers & products from database
-  useEffect(() => {
+  const loadPosData = () => {
     setLoading(true);
     Promise.all([
       fetchApi('/customer-pos').then(res => res.ok ? res.json() : []).catch(() => []),
@@ -125,6 +124,14 @@ export default function POsPage() {
       if (Array.isArray(prodData)) setProducts(prodData);
     })
     .finally(() => setLoading(false));
+  };
+
+  // Fetch live authenticated POs, customers & products from database
+  useEffect(() => {
+    loadPosData();
+    const onModuleChange = () => loadPosData();
+    window.addEventListener('erp-module-changed', onModuleChange);
+    return () => window.removeEventListener('erp-module-changed', onModuleChange);
   }, []);
 
   const handleOpenAdd = () => {
@@ -229,11 +236,12 @@ export default function POsPage() {
 
   // Filtered list
   const filteredPos = pos.filter((p) => {
+    const q = searchTerm.toLowerCase();
     const matchesSearch =
-      p.poNo.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      p.customer?.companyName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      p.product?.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      p.product?.specCardNo.toLowerCase().includes(searchTerm.toLowerCase());
+      String(p.poNo || '').toLowerCase().includes(q) ||
+      String(p.customer?.companyName || '').toLowerCase().includes(q) ||
+      String(p.product?.name || '').toLowerCase().includes(q) ||
+      String(p.product?.specCardNo || '').toLowerCase().includes(q);
     
     const matchesStatus = statusFilter === 'ALL' || p.status === statusFilter;
     const matchesCustomer = customerFilter === 'ALL' || p.customerId === customerFilter;
@@ -445,7 +453,7 @@ export default function POsPage() {
                   <td className="py-3 px-3">
                     <div className="flex items-center gap-2">
                       <div className="w-7 h-7 rounded-lg bg-blue-50 border border-blue-200 flex items-center justify-center text-[11px] font-bold text-blue-700 shrink-0">
-                        {po.customer?.companyName.substring(0, 2).toUpperCase()}
+                        {(po.customer?.companyName || 'NA').substring(0, 2).toUpperCase()}
                       </div>
                       <div className="flex flex-col">
                         <span className="font-semibold text-slate-900 text-xs truncate max-w-[140px]">{po.customer?.companyName || 'Unknown Customer'}</span>

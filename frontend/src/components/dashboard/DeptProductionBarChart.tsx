@@ -69,7 +69,13 @@ export const DeptProductionBarChart: React.FC<DeptProductionBarChartProps> = ({
             <h2 className="text-sm lg:text-base font-bold text-slate-900 flex flex-wrap items-center gap-2">
               <span>Dept-wise Production Output</span>
               {scopeBadge && (
-                <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 uppercase tracking-wide">
+                <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold border uppercase tracking-wide ${
+                  scopeBadge.toUpperCase().startsWith('D ')
+                    ? 'bg-blue-50 text-blue-700 border-blue-200'
+                    : scopeBadge.toUpperCase().startsWith('M ')
+                      ? 'bg-purple-50 text-purple-700 border-purple-200'
+                      : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                }`}>
                   {scopeBadge}
                 </span>
               )}

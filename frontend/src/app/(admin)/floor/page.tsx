@@ -60,6 +60,7 @@ interface StageMetrics {
 export default function FloorMonitorPage() {
   const [stageMetrics, setStageMetrics] = useState<StageMetrics[]>([]);
   const [loading, setLoading] = useState(true);
+  const [floorError, setFloorError] = useState<string>("");
   const [lastRefresh, setLastRefresh] = useState<string>("");
   const [expandedStage, setExpandedStage] = useState<string | null>(null);
 
@@ -74,13 +75,22 @@ export default function FloorMonitorPage() {
       // Fetch all job cards (category-scoped if session module is S/D/M)
       const activeCat = getActiveCategoryOrNull();
       const jobCardsRes = await fetchApi(`/job-cards${activeCat ? `?category=${activeCat}` : ''}`);
+      if (!stagesRes.ok || !jobCardsRes.ok) {
+        setFloorError(`Unable to load live shop-floor data (${!stagesRes.ok ? stagesRes.status : jobCardsRes.status}).`);
+      } else {
+        setFloorError("");
+      }
       const jobCardsData = jobCardsRes.ok ? await jobCardsRes.json() : [];
       let allSubJobCards: SubJobCardWip[] = [];
 
       const items = Array.isArray(jobCardsData) ? jobCardsData : jobCardsData?.data || [];
       items.forEach((jc: any) => {
+        const jcStatus = String(jc.status || '').toUpperCase();
+        if (['COMPLETED', 'DISPATCHED', 'DELIVERED', 'CANCELLED'].includes(jcStatus)) return;
         if (jc.subJobCards) {
           jc.subJobCards.forEach((sjc: any) => {
+            const subStatus = String(sjc.status || '').toUpperCase();
+            if (['COMPLETED', 'REJECTED_SCRAP'].includes(subStatus)) return;
             allSubJobCards.push({
               ...sjc,
               jobCard: { jobCardNo: jc.jobCardNo, product: jc.product },
@@ -121,7 +131,7 @@ export default function FloorMonitorPage() {
               (sjc as any).currentStage?.id === stage.id,
           );
 
-          const wipTotal = sjcsAtStage.reduce((sum, s) => sum + s.qty, 0);
+          const wipTotal = sjcsAtStage.reduce((sum, s) => sum + (Number(s.qty) || 0), 0);
           const holdQty = sjcsAtStage.reduce((sum, s) => sum + (s.qtyHold || 0), 0);
           const rejectedQty = sjcsAtStage.reduce((sum, s) => sum + (s.qtyRejected || 0), 0);
 
@@ -150,6 +160,7 @@ export default function FloorMonitorPage() {
       }
       setLastRefresh(new Date().toLocaleTimeString());
     } catch (err) {
+      setFloorError("Network error while refreshing shop-floor data.");
       console.error("Floor data load error:", err);
     } finally {
       setLoading(false);
@@ -203,6 +214,12 @@ export default function FloorMonitorPage() {
 
   return (
     <div className="space-y-6 p-6 max-w-[1400px] mx-auto pb-16 bg-slate-100 min-h-screen text-slate-900 font-sans">
+      {floorError && (
+        <div className="bg-rose-50 border border-rose-200 text-rose-800 px-4 py-3 rounded-xl text-xs font-semibold flex items-center justify-between">
+          <span>{floorError}</span>
+          <button onClick={() => loadFloorData()} className="underline cursor-pointer">Retry</button>
+        </div>
+      )}
       
       {/* Top Banner & Live Header */}
       <div className="bg-white border border-slate-200 p-6 rounded-2xl shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -340,7 +357,7 @@ export default function FloorMonitorPage() {
                             ? "bg-slate-300"
                             : "bg-emerald-500"
                     }`}
-                    style={{ width: `${Math.max(percent, 8)}%` }}
+                    style={{ width: `${metric.wipTotal === 0 ? 0 : Math.max(percent, 8)}%` }}
                   />
                 </div>
               </div>

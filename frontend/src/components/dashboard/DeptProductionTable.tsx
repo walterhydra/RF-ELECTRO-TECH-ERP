@@ -1,10 +1,10 @@
 'use client';
 
 import React, { useState, useMemo } from 'react';
-import { 
-  Layers, 
-  PlayCircle, 
-  PauseCircle, 
+import {
+  Layers,
+  PlayCircle,
+  PauseCircle,
   Hourglass,
   ChevronDown,
   ChevronUp,
@@ -95,7 +95,7 @@ export const DeptProductionTable: React.FC<DeptProductionTableProps> = ({ data, 
   const filteredModalJobs = useMemo(() => {
     if (!modalSearch.trim()) return allTodayOutJobs;
     const q = modalSearch.toLowerCase().trim();
-    return allTodayOutJobs.filter(j => 
+    return allTodayOutJobs.filter(j =>
       j.jobCardNo.toLowerCase().includes(q) ||
       (j.subJobCardNo && j.subJobCardNo.toLowerCase().includes(q)) ||
       j.department.toLowerCase().includes(q) ||
@@ -122,7 +122,12 @@ export const DeptProductionTable: React.FC<DeptProductionTableProps> = ({ data, 
             <h2 className="text-sm lg:text-base font-bold text-slate-900 flex flex-wrap items-center gap-2">
               <span>Dept Live Production</span>
               {scopeBadge && (
-                <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 uppercase tracking-wide">
+                <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold border uppercase tracking-wide ${scopeBadge.toUpperCase().startsWith('D ')
+                    ? 'bg-blue-50 text-blue-700 border-blue-200'
+                    : scopeBadge.toUpperCase().startsWith('M ')
+                      ? 'bg-purple-50 text-purple-700 border-purple-200'
+                      : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                  }`}>
                   {scopeBadge}
                 </span>
               )}
@@ -139,11 +144,10 @@ export const DeptProductionTable: React.FC<DeptProductionTableProps> = ({ data, 
           {/* Filter Toggle */}
           <button
             onClick={() => setFilterActiveOnly(prev => !prev)}
-            className={`px-2 py-1 rounded-md text-[11px] font-semibold flex items-center gap-1 border transition-colors ${
-              filterActiveOnly 
-                ? 'bg-indigo-600 text-white border-indigo-600 shadow-2xs' 
+            className={`px-2 py-1 rounded-md text-[11px] font-semibold flex items-center gap-1 border transition-colors ${filterActiveOnly
+                ? 'bg-indigo-600 text-white border-indigo-600 shadow-2xs'
                 : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
-            }`}
+              }`}
             title="Toggle between All Stages and Active Stages today"
           >
             <Filter className="w-3 h-3" />
@@ -179,23 +183,22 @@ export const DeptProductionTable: React.FC<DeptProductionTableProps> = ({ data, 
           const hasOutJobs = outCount > 0;
 
           return (
-            <div 
-              key={dept.department} 
-              className={`bg-slate-50/70 border p-3 rounded-xl space-y-2 shadow-2xs transition-all ${
-                isExpanded ? 'border-indigo-300 ring-1 ring-indigo-200 bg-white' : 'border-slate-200/80 hover:bg-slate-50'
-              }`}
+            <div
+              key={dept.department}
+              className={`bg-slate-50/70 border p-3 rounded-xl space-y-2 shadow-2xs transition-all ${isExpanded ? 'border-indigo-300 ring-1 ring-indigo-200 bg-white' : 'border-slate-200/80 hover:bg-slate-50'
+                }`}
             >
               {/* Row 1: Rank Badge + Department Name + Achievement Pill */}
-              <div 
+              <div
                 className="flex items-center justify-between gap-2 cursor-pointer"
                 onClick={() => toggleExpand(dept.department)}
               >
                 <div className="flex items-center gap-2 min-w-0">
                   {rankBadge}
                   <div className="flex items-center gap-1.5 min-w-0">
-                    <span 
-                      className="w-2.5 h-2.5 rounded-full shrink-0 shadow-xs" 
-                      style={{ backgroundColor: dept.color }} 
+                    <span
+                      className="w-2.5 h-2.5 rounded-full shrink-0 shadow-xs"
+                      style={{ backgroundColor: dept.color }}
                     />
                     <span className="font-bold text-slate-900 text-xs truncate">
                       {dept.department}
@@ -221,9 +224,9 @@ export const DeptProductionTable: React.FC<DeptProductionTableProps> = ({ data, 
 
               {/* Row 2: Progress Line */}
               <div className="w-full bg-slate-200/70 h-1.5 rounded-full overflow-hidden">
-                <div 
+                <div
                   className="h-full rounded-full transition-all duration-300"
-                  style={{ 
+                  style={{
                     width: `${progressPercent}%`,
                     backgroundColor: dept.achievementPercent >= 90 ? '#10b981' : dept.achievementPercent >= 80 ? '#f59e0b' : dept.achievementPercent > 0 ? '#3b82f6' : 'transparent'
                   }}
@@ -330,11 +333,10 @@ export const DeptProductionTable: React.FC<DeptProductionTableProps> = ({ data, 
 
               return (
                 <React.Fragment key={dept.department}>
-                  <tr 
+                  <tr
                     onClick={() => hasOutJobs && toggleExpand(dept.department)}
-                    className={`transition-colors ${
-                      hasOutJobs ? 'cursor-pointer hover:bg-indigo-50/40' : 'hover:bg-slate-50/80'
-                    } ${isExpanded ? 'bg-indigo-50/60 font-semibold' : ''}`}
+                    className={`transition-colors ${hasOutJobs ? 'cursor-pointer hover:bg-indigo-50/40' : 'hover:bg-slate-50/80'
+                      } ${isExpanded ? 'bg-indigo-50/60 font-semibold' : ''}`}
                   >
                     {/* Rank */}
                     <td className="py-2 px-2 whitespace-nowrap">{rankBadge}</td>
@@ -495,7 +497,12 @@ export const DeptProductionTable: React.FC<DeptProductionTableProps> = ({ data, 
                   <h3 className="text-base font-bold text-slate-900 flex flex-wrap items-center gap-2">
                     <span>Today&apos;s Shop Floor Out Movements</span>
                     {scopeBadge && (
-                      <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 uppercase tracking-wide">
+                      <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold border uppercase tracking-wide ${scopeBadge.toUpperCase().startsWith('D ')
+                          ? 'bg-blue-50 text-blue-700 border-blue-200'
+                          : scopeBadge.toUpperCase().startsWith('M ')
+                            ? 'bg-purple-50 text-purple-700 border-purple-200'
+                            : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                        }`}>
                         {scopeBadge}
                       </span>
                     )}

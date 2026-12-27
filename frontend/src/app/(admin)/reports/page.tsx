@@ -186,7 +186,7 @@ export default function ReportsPage() {
     scrapRate: string;
   }>({ fpy: '—', oee: '—', monthlyOutput: '—', scrapRate: '—' });
 
-  useEffect(() => {
+  const loadReportsOverview = () => {
     const activeCat = getActiveCategoryOrNull();
     const catQs = activeCat ? `?category=${activeCat}` : '';
     Promise.all([
@@ -245,7 +245,7 @@ export default function ReportsPage() {
           };
           statsMap['dispatch'] = {
             stat: `${liveDash.kpis?.monthDispatchedSqm || 0} SQM`,
-            trend: `${liveDash.kpis?.todayDispatchedSqm || 0} Today`,
+            trend: `${liveDash.todayDispatchedSqm ?? liveDash.kpis?.todayDispatchedSqm ?? 0} Today`,
             isPositive: true,
           };
         }
@@ -322,6 +322,13 @@ export default function ReportsPage() {
         }
       })
       .catch((err) => console.error('Failed to load live data for reports hub:', err));
+  };
+
+  useEffect(() => {
+    loadReportsOverview();
+    const onModuleChange = () => loadReportsOverview();
+    window.addEventListener('erp-module-changed', onModuleChange);
+    return () => window.removeEventListener('erp-module-changed', onModuleChange);
   }, []);
 
   const filteredModules = selectedCategory === 'ALL' 

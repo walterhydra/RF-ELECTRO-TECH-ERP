@@ -118,16 +118,20 @@ export class RejectionsService {
     const userId = user?.id || user?.sub || user?.userId;
 
     return this.prisma.$transaction(async (tx) => {
-      // 1. Update the movement log
-      const updatedMovement = await tx.stageMovementLog.update({
-        where: { id: movementId },
+      // Conditional atomic guard to prevent concurrent double-disposition
+      const claimed = await tx.stageMovementLog.updateMany({
+        where: { id: movementId, qcReviewStatus: 'PENDING_QC' },
         data: {
           qcReviewStatus: dto.action === DispositionAction.SCRAP ? 'APPROVED_SCRAP' : 'APPROVED_REWORK',
           qcReviewedById: userId,
           qcReviewedAt: new Date(),
           qcRemarks: dto.qcRemarks || null,
-        }
+        },
       });
+      if (claimed.count === 0) {
+        throw new BadRequestException('This rejection entry has already been reviewed by another user.');
+      }
+      const updatedMovement = await tx.stageMovementLog.findUnique({ where: { id: movementId } });
 
       if (dto.action === DispositionAction.REWORK) {
         // Pick next unused -RW<n> suffix by scanning existing sub-lot numbers (safe against deletions)
@@ -142,7 +146,7 @@ export class RejectionsService {
         }
         const reworkSubJobCardNo = `${movement.subJobCard.jobCard.jobCardNo}-RW${maxRw + 1}`;
         const parentJc = movement.subJobCard.jobCard;
-        const basePcb = Number(parentJc.totalPcbQty || parentJc.totalQty || movement.subJobCard.qty || 1);
+        const basePcb = Number(parentJc.totalPcbQty || parentJc.custPnlQty || movement.subJobCard.totalPcbQty || movement.subJobCard.qty || 1);
         const ratio = basePcb > 0 ? movement.qtyRejected / basePcb : 0;
         const rwProdArea = parentJc.prodPnlAreaSqm ? Number((parentJc.prodPnlAreaSqm * ratio).toFixed(2)) : null;
         const rwCustArea = parentJc.custPnlAreaSqm ? Number((parentJc.custPnlAreaSqm * ratio).toFixed(2)) : rwProdArea;
@@ -156,7 +160,7 @@ export class RejectionsService {
             qty: movement.qtyRejected,
             totalPcbQty: movement.qtyRejected,
             custPnlQty: movement.qtyRejected,
-            prodPnlQty: movement.qtyRejected,
+            prodPnlQty: movement.qtyRejected > 0 ? Math.ceil(movement.qtyRejected / 4) : 0,
             prodPnlAreaSqm: rwProdArea,
             custPnlAreaSqm: rwCustArea,
             qtyReceived: movement.qtyRejected,
@@ -170,11 +174,11 @@ export class RejectionsService {
           }
         });
 
-        // Reopen parent JobCard if it was previously marked COMPLETED
+        // Reopen parent JobCard if it was previously marked COMPLETED (clear completedAt)
         if (parentJc.status === 'COMPLETED') {
           await tx.jobCard.update({
             where: { id: parentJc.id },
-            data: { status: 'IN_PROGRESS' },
+            data: { status: 'IN_PROGRESS', completedAt: null },
           });
         }
 

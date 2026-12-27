@@ -359,6 +359,8 @@ export default function LoginPage() {
     }
     if (assignedStageId) {
       localStorage.setItem('assignedStageId', assignedStageId);
+    } else {
+      localStorage.removeItem('assignedStageId');
     }
 
     const isMobileScreen = typeof window !== 'undefined' && window.innerWidth < 768;
@@ -369,10 +371,10 @@ export default function LoginPage() {
     const targetModule = urlModule || selectedModule || 'ALL';
     setActiveModule(targetModule);
 
-    if (isMobileScreen || isStageOperator) {
-      router.push('/job-cards');
-    } else if (targetModule === 'QA') {
+    if (targetModule === 'QA' && !isStageOperator) {
       router.push('/rejections');
+    } else if (isMobileScreen || isStageOperator) {
+      router.push('/job-cards');
     } else {
       router.push(getModuleLandingRoute(targetModule, isMobileScreen));
     }

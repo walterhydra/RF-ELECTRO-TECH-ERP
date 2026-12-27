@@ -35,13 +35,15 @@ export class DispatchesController {
       },
       filename: (req, file, cb) => {
         const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1E9);
-        cb(null, file.fieldname + '-' + uniqueSuffix + extname(file.originalname));
+        const safeExt = (extname(file.originalname || '').toLowerCase().match(/^\.(jpe?g|png|webp|gif)$/)?.[0]) || '.jpg';
+        cb(null, file.fieldname + '-' + uniqueSuffix + safeExt);
       }
     }),
     limits: { fileSize: 10 * 1024 * 1024 },
     fileFilter: (req, file, cb) => {
-      const allowed = /^image\/(jpeg|jpg|png|webp|gif)$/i.test(file.mimetype || '');
-      if (!allowed) {
+      const mimeOk = /^image\/(jpeg|jpg|png|webp|gif)$/i.test(file.mimetype || '');
+      const extOk = /^\.(jpe?g|png|webp|gif)$/i.test(extname(file.originalname || ''));
+      if (!mimeOk || !extOk) {
         cb(new BadRequestException('Only image files (JPEG, PNG, WEBP, GIF) are allowed for delivery proof.'), false);
         return;
       }
@@ -56,6 +58,17 @@ export class DispatchesController {
   ) {
     if (file) {
       data.deliveryPhotoUrl = `/uploads/deliveries/${file.filename}`;
+    } else if (data?.deliveryPhotoUrl && typeof data.deliveryPhotoUrl === 'string') {
+      const trimmedUrl = data.deliveryPhotoUrl.trim();
+      const isSafeUrl =
+        trimmedUrl === '' ||
+        /^data:image\/(jpeg|jpg|png|webp|gif);base64,/i.test(trimmedUrl) ||
+        /^\/uploads\/deliveries\//i.test(trimmedUrl) ||
+        /^https?:\/\//i.test(trimmedUrl);
+      if (!isSafeUrl) {
+        throw new BadRequestException('Invalid delivery photo URL format.');
+      }
+      data.deliveryPhotoUrl = trimmedUrl;
     }
     const reqCategory = resolveRequestCategory(data?.expectedCategory || data?.category, req);
     return this.dispatchesService.updateDeliveryStatus(id, data, reqCategory || undefined);

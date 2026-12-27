@@ -114,7 +114,8 @@ export default function JobCardPdfPage() {
         // Prevent demo product leakage (e.g. Main Motherboard V2) onto custom job cards
         const isDemoProduct = rawProduct.name === 'Main Motherboard V2' && (!j.customerPartNo || j.customerPartNo !== 'PCB-MB-V2');
         const product = isDemoProduct ? {} : rawProduct;
-        const customer = (isDemoProduct && rawCustomer.companyName === 'Acme Electronics Ltd' && !j.customerCode) ? {} : rawCustomer;
+        const isDemoCustName = (name?: string) => name === 'Acme Electronics Ltd' || name === 'Apex Electronics Ltd';
+        const customer = (isDemoProduct && isDemoCustName(rawCustomer.companyName) && !j.customerCode) ? {} : rawCustomer;
 
         // Total PCB Quantity strictly from genuine data (prefer totalPcbQty/totalQty before panel count)
         const pcbQty = Number(j.totalPcbQty ?? j.totalQty ?? j.custPnlQty ?? 0);
@@ -144,7 +145,7 @@ export default function JobCardPdfPage() {
         const displayPartNo = (j.customerPartNo && j.customerPartNo.trim() !== '') ? j.customerPartNo : (product.code || '—');
         const displayRfeCode = (j.rfePartCode && j.rfePartCode.trim() !== '') ? j.rfePartCode : (product.specCardNo || '—');
         const displayCustCode = (j.customerCode && j.customerCode.trim() !== '') ? j.customerCode : (customer.code || '—');
-        const displayCustName = (customer.companyName && customer.companyName !== 'Acme Electronics Ltd')
+        const displayCustName = (customer.companyName && !isDemoCustName(customer.companyName))
           ? customer.companyName
           : ((j.customerCode && j.customerCode.trim() !== '') ? j.customerCode : '—');
 
@@ -170,6 +171,7 @@ export default function JobCardPdfPage() {
 
         // Process stages: strictly enforce canonical S1 (13) / S2 (14) stages for S cards; otherwise follow Process Flow Master
         const pdfCardCat = getCardCategory(j);
+        const pdfFlowName = String(j.processFlowMaster?.name || '').trim().toUpperCase();
         let stagesList: ProcessStageItem[] = [];
         if (pdfCardCat === 'S') {
           const sFlowNames = getFlowStagesForJob(j);
@@ -179,6 +181,8 @@ export default function JobCardPdfPage() {
             name,
             department: 'Production',
           }));
+        } else if (pdfCardCat === 'D' && (!pdfFlowName || pdfFlowName.startsWith('PF-01') || pdfFlowName === 'PF01')) {
+          stagesList = DEFAULT_PF01_STAGES;
         } else if (j.processFlowMaster?.steps && Array.isArray(j.processFlowMaster.steps) && j.processFlowMaster.steps.length > 0) {
           stagesList = [...j.processFlowMaster.steps]
             .sort((a: any, b: any) => (a.stepOrder || 0) - (b.stepOrder || 0))
@@ -372,7 +376,8 @@ export default function JobCardPdfPage() {
                 alt="RF Electro Tech Logo"
                 className="w-full h-full object-contain"
                 onError={(e) => {
-                  (e.currentTarget as HTMLImageElement).src = '/Assets/Screenshot_2026-07-04_162637-removebg-preview.png';
+                  e.currentTarget.onerror = null;
+                  e.currentTarget.src = '/Assets/Screenshot_2026-07-04_162637-removebg-preview.png';
                 }}
               />
             </div>
@@ -502,7 +507,7 @@ export default function JobCardPdfPage() {
         </div>
 
         {/* SECTION 2: VERIFICATION & SHOP FLOOR 2D TRACKING STRIP */}
-        <div className="border border-slate-300 rounded p-3 bg-slate-50/50 flex flex-col sm:flex-row items-center justify-between gap-4">
+        <div className="print:break-inside-avoid border border-slate-300 rounded p-3 bg-slate-50/50 flex flex-col sm:flex-row items-center justify-between gap-4">
           
           {/* QR Code & Mobile Document Tracking */}
           <div className="flex items-center gap-3">
@@ -512,7 +517,8 @@ export default function JobCardPdfPage() {
                 alt="Verification QR Code"
                 className="w-full h-full object-contain"
                 onError={(e) => {
-                  (e.currentTarget as HTMLImageElement).src = `https://quickchart.io/qr?text=${encodeURIComponent(qrDataPayload)}&size=300`;
+                  e.currentTarget.onerror = null;
+                  e.currentTarget.src = `https://quickchart.io/qr?text=${encodeURIComponent(qrDataPayload)}&size=300`;
                 }}
               />
             </div>
@@ -602,9 +608,9 @@ export default function JobCardPdfPage() {
                   const normStage = (s: string) =>
                     String(s || '').toLowerCase().replace(/^\d+[\.\s\-]+/, '').replace(/[^a-z0-9]/g, '').trim();
                   const targetSlug = normStage(stg.name);
-                  const matchedMovements = (card.stageMovements || []).filter(
-                    (m) => normStage(m.stageName) === targetSlug,
-                  );
+                  const matchedMovements = targetSlug
+                    ? (card.stageMovements || []).filter((m) => normStage(m.stageName) === targetSlug)
+                    : [];
                   const movement =
                     matchedMovements.length > 0
                       ? {
@@ -614,7 +620,7 @@ export default function JobCardPdfPage() {
                         }
                       : undefined;
                   return (
-                    <tr key={stg.id} className="odd:bg-white even:bg-slate-50/60 hover:bg-slate-100/40 transition-colors">
+                    <tr key={stg.id} className="print:break-inside-avoid odd:bg-white even:bg-slate-50/60 hover:bg-slate-100/40 transition-colors">
                       <td className="py-1.5 px-2 border-r border-slate-200 text-center font-bold text-slate-500 text-[11px]">
                         {stg.id}
                       </td>
@@ -628,13 +634,13 @@ export default function JobCardPdfPage() {
                         {stg.department}
                       </td>
                       <td className="py-1.5 px-2 border-r border-slate-200 text-center font-bold text-slate-900">
-                        {movement?.qtyIn ? movement.qtyIn : ''}
+                        {movement !== undefined ? movement.qtyIn : ''}
                       </td>
                       <td className="py-1.5 px-2 border-r border-slate-200 text-center font-bold text-slate-900">
-                        {movement?.passQty ? movement.passQty : ''}
+                        {movement !== undefined ? movement.passQty : ''}
                       </td>
                       <td className="py-1.5 px-2 border-r border-slate-200 text-center font-bold text-slate-700">
-                        {movement?.rejQty ? movement.rejQty : ''}
+                        {movement !== undefined ? movement.rejQty : ''}
                       </td>
                       <td className="py-1.5 px-3 border-r border-slate-200 text-center">
                         {/* Space for physical shop floor ballpoint signature */}
@@ -685,7 +691,7 @@ export default function JobCardPdfPage() {
 
       {/* ORIGINAL PHYSICAL JOB CARD PHOTO LIGHTBOX MODAL */}
       {photoModal && (
-        <div className="fixed inset-0 bg-slate-950/85 backdrop-blur-md z-[9999] flex items-center justify-center p-4">
+        <div className="print:hidden fixed inset-0 bg-slate-950/85 backdrop-blur-md z-[9999] flex items-center justify-center p-4">
           <div className="relative bg-white border border-slate-200 rounded-2xl max-w-3xl w-full p-4 space-y-3 shadow-2xl overflow-hidden">
             <div className="flex items-center justify-between border-b border-slate-100 pb-2">
               <div className="flex items-center gap-2">

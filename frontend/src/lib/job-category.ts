@@ -349,6 +349,11 @@ export function getFlowStagesForJob(card?: {
     return MF01_DEFAULT_STAGES;
   }
 
+  // For D Number cards, strictly lock PF-01 (or empty flow) to canonical 20-stage Double Side flow
+  if (cat === 'D' && (!flowName || flowName.startsWith('PF-01') || flowName === 'PF01')) {
+    return PF01_DEFAULT_STAGES;
+  }
+
   if (card?.flowStages && card.flowStages.length > 0) {
     return card.flowStages;
   }

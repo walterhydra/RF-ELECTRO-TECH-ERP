@@ -81,6 +81,7 @@ export default function DispatchesPage() {
   const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
   const [isSubmittingDelivery, setIsSubmittingDelivery] = useState(false);
   const [successMsg, setSuccessMsg] = useState("");
+  const [errorMsg, setErrorMsg] = useState("");
 
   const handleOpenDeliveryModal = (dispatch: any) => {
     setSelectedDispatch(dispatch);
@@ -119,6 +120,9 @@ export default function DispatchesPage() {
 
   useEffect(() => {
     fetchData();
+    const onModuleChange = () => fetchData();
+    window.addEventListener('erp-module-changed', onModuleChange);
+    return () => window.removeEventListener('erp-module-changed', onModuleChange);
   }, []);
 
   const fetchData = async () => {
@@ -153,7 +157,7 @@ export default function DispatchesPage() {
     e.preventDefault();
     const targetCard = jobCards.find((jc: any) => jc.id === dispatchForm.jobCardId);
     if (targetCard && getCardCategory(targetCard) !== activeCategory) {
-      setSuccessMsg(CATEGORY_MISMATCH_ERROR);
+      setErrorMsg(CATEGORY_MISMATCH_ERROR);
       return;
     }
     try {
@@ -168,14 +172,15 @@ export default function DispatchesPage() {
       });
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));
-        setSuccessMsg(errData.message || `Dispatch rejected (${res.status})`);
+        setErrorMsg(errData.message || `Dispatch rejected (${res.status})`);
         return;
       }
+      setErrorMsg('');
       setIsDispatchModalOpen(false);
       setSuccessMsg(`${JOB_CATEGORY_META[activeCategory].dispatchTitle} created successfully`);
       fetchData();
     } catch (error: any) {
-      setSuccessMsg(error?.message || `Failed to create dispatch`);
+      setErrorMsg(error?.message || `Failed to create dispatch`);
     }
   };
 
@@ -215,7 +220,7 @@ export default function DispatchesPage() {
       setSuccessMsg(`Delivery confirmed for ${selectedDispatch.dispatchNo}! Proof of Delivery (POD) recorded.`);
       fetchData();
     } catch (error: any) {
-      setSuccessMsg(error?.message || `Failed to update delivery`);
+      setErrorMsg(error?.message || `Failed to update delivery`);
     } finally {
       setIsSubmittingDelivery(false);
     }
@@ -299,6 +304,17 @@ export default function DispatchesPage() {
           );
         })}
       </div>
+
+      {/* Error Notification */}
+      {errorMsg && (
+        <div className="bg-rose-50 border border-rose-200 text-rose-800 px-4 py-3 rounded-xl text-xs flex items-center justify-between shadow-2xs">
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 text-rose-600" />
+            <span className="font-semibold">{errorMsg}</span>
+          </div>
+          <button onClick={() => setErrorMsg('')} className="text-rose-700 hover:text-rose-900 font-bold text-sm">✕</button>
+        </div>
+      )}
 
       {/* Success Notification */}
       {successMsg && (

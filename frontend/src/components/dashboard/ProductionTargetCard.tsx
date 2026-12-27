@@ -42,7 +42,13 @@ export const ProductionTargetCard: React.FC<ProductionTargetCardProps> = ({
             <h2 className="text-sm lg:text-base font-bold text-slate-900 flex flex-wrap items-center gap-2">
               <span>Today&apos;s Production vs Target</span>
               {scopeBadge && (
-                <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 uppercase tracking-wide">
+                <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold border uppercase tracking-wide ${
+                  scopeBadge.toUpperCase().startsWith('D ')
+                    ? 'bg-blue-50 text-blue-700 border-blue-200'
+                    : scopeBadge.toUpperCase().startsWith('M ')
+                      ? 'bg-purple-50 text-purple-700 border-purple-200'
+                      : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                }`}>
                   {scopeBadge}
                 </span>
               )}
@@ -187,7 +193,9 @@ export const ProductionTargetCard: React.FC<ProductionTargetCardProps> = ({
             )}
           </span>
           <div className="text-sm font-bold mt-0.5 font-mono">
-            {data.requiredToAchieve > 0 ? data.requiredToAchieve : '0.0'}{' '}
+            {data.requiredToAchieve > 0
+              ? data.requiredToAchieve
+              : Math.max(0, Number(((data.currentSqm || 0) - (data.targetSqm || 0)).toFixed(1)))}{' '}
             <span className="text-[10px] font-normal opacity-75">m²</span>
           </div>
         </div>

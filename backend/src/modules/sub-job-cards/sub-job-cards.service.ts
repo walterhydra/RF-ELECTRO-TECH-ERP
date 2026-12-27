@@ -108,16 +108,27 @@ export class SubJobCardsService {
     }
 
     if (subCards.length > 0) {
+      let scopedSubCards = subCards;
       if (expectedCategory) {
-        for (const sc of subCards) {
-          assertCategoryMatches(expectedCategory, sc.jobCard || {});
+        const matchingCategoryCards = subCards.filter((sc) => {
+          try {
+            assertCategoryMatches(expectedCategory, sc.jobCard || {});
+            return true;
+          } catch {
+            return false;
+          }
+        });
+        if (matchingCategoryCards.length === 0) {
+          // Throw the exact category mismatch error if none match the active category
+          assertCategoryMatches(expectedCategory, subCards[0].jobCard || {});
         }
+        scopedSubCards = matchingCategoryCards;
       }
       return {
         type: 'SUB_JOB_CARD_LIST',
-        count: subCards.length,
-        category: resolveEffectiveJobCategory(subCards[0]?.jobCard || {}),
-        data: subCards.length === 1 ? subCards[0] : subCards,
+        count: scopedSubCards.length,
+        category: resolveEffectiveJobCategory(scopedSubCards[0]?.jobCard || {}),
+        data: scopedSubCards.length === 1 ? scopedSubCards[0] : scopedSubCards,
       };
     }
 
@@ -387,21 +398,8 @@ export class SubJobCardsService {
     const steps = subCard.jobCard?.processFlowMaster?.steps || [];
     const currentStep = steps.find((s: any) => s.stageId === subCard.currentStageId);
     const nextStep = currentStep ? steps.find((s: any) => s.stepOrder > currentStep.stepOrder) : null;
-    let effectiveUser = user;
-    const isTargetUuid = (dto as any)?.userId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test((dto as any).userId);
-    if (!effectiveUser?.id && ((dto as any)?.userId || (dto as any)?.userEmail)) {
-      effectiveUser = await this.prisma.user.findFirst({
-        where: {
-          OR: [
-            ...(isTargetUuid ? [{ id: (dto as any).userId }] : []),
-            ...((dto as any)?.userEmail ? [{ email: (dto as any).userEmail }] : []),
-          ],
-        },
-        include: { role: true, department: true },
-      });
-    }
-
-    const userId = effectiveUser?.id || user?.id || user?.sub || user?.userId || subCard.createdById;
+    const effectiveUser = user;
+    const userId = effectiveUser?.id || effectiveUser?.sub || effectiveUser?.userId || subCard.createdById;
 
     if (!subCard.currentStageId) {
       throw new BadRequestException('Cannot execute stage update: Sub Job Card is not currently assigned to an active process stage.');
@@ -431,8 +429,8 @@ export class SubJobCardsService {
       let newSubJobCard = null;
 
       // Calculate exact 1 PCB SQM ratio (Total Area / Total PCB Qty)
-      const totalJobPcbQty = subCard.jobCard?.totalPcbQty || subCard.jobCard?.totalQty || subCard.qty || 1;
-      const totalJobSqmArea = subCard.jobCard?.prodPnlAreaSqm || subCard.prodPnlAreaSqm || 0;
+      const totalJobPcbQty = subCard.jobCard?.totalPcbQty || subCard.jobCard?.custPnlQty || subCard.jobCard?.totalQty || subCard.qty || 1;
+      const totalJobSqmArea = subCard.jobCard?.custPnlAreaSqm || subCard.jobCard?.prodPnlAreaSqm || subCard.custPnlAreaSqm || subCard.prodPnlAreaSqm || 0;
       const sqmPerPcb = totalJobPcbQty > 0 ? totalJobSqmArea / totalJobPcbQty : 0;
 
       // Validation above enforces (qtyForwarded + qtyRejected + qtyHold <= qtyProcessed <= qtyReceived <= subCard.qty),

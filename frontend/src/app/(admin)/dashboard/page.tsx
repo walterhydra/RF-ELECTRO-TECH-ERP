@@ -59,9 +59,11 @@ export default function LiveProductionDashboardPage() {
 
   const holdDetailsRef = useRef<HTMLDivElement>(null);
   const breakdownDetailsRef = useRef<HTMLDivElement>(null);
+  const fetchSeqRef = useRef<number>(0);
 
-  // Load live data from API
+  // Load live data from API (sequence guard prevents stale module responses from overwriting fresh data)
   const loadDashboardData = async (shiftToUse?: string, flowToUse?: 'ALL' | 'S1' | 'S2') => {
+    const seq = ++fetchSeqRef.current;
     setIsLoading(true);
     try {
       const currentMod = getActiveModule();
@@ -69,18 +71,19 @@ export default function LiveProductionDashboardPage() {
       const activeShift = shiftToUse || selectedShift;
       const activeFlow = currentMod === 'S' ? (flowToUse ?? selectedSFlow) : 'ALL';
       const result = await fetchLiveProductionDashboard(activeShift, activeFlow);
+      if (seq !== fetchSeqRef.current) return;
       if (result) {
         setData(result);
         setSelectedShift(result.shift);
-        setLastUpdated(new Date().toLocaleTimeString());
+        setLastUpdated(new Date().toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata' }));
         setDashboardError(
           result.isFallback ? 'Live production server unavailable — showing offline/zero fallback data.' : null,
         );
       }
     } catch (err) {
-      console.warn('Dashboard data refresh error:', err);
+      if (seq === fetchSeqRef.current) console.warn('Dashboard data refresh error:', err);
     } finally {
-      setIsLoading(false);
+      if (seq === fetchSeqRef.current) setIsLoading(false);
     }
   };
 

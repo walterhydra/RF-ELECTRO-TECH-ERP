@@ -22,7 +22,12 @@ export const JobHoldTable: React.FC<JobHoldTableProps> = ({ data, scopeBadge }) 
             <h2 className="text-xs lg:text-sm font-bold text-slate-900 flex flex-wrap items-center gap-1.5">
               <span>Job Hold Details</span>
               {scopeBadge && (
-                <span className="px-1.5 py-0.5 rounded text-[9.5px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 uppercase tracking-wide">
+                <span className={`px-1.5 py-0.5 rounded text-[9.5px] font-bold border uppercase tracking-wide ${scopeBadge.toUpperCase().startsWith('D ')
+                    ? 'bg-blue-50 text-blue-700 border-blue-200'
+                    : scopeBadge.toUpperCase().startsWith('M ')
+                      ? 'bg-purple-50 text-purple-700 border-purple-200'
+                      : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                  }`}>
                   {scopeBadge}
                 </span>
               )}
@@ -30,11 +35,10 @@ export const JobHoldTable: React.FC<JobHoldTableProps> = ({ data, scopeBadge }) 
             <p className="text-[11px] text-slate-500">Process bottlenecks & customer approvals</p>
           </div>
         </div>
-        <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold border whitespace-nowrap shrink-0 ${
-          data.length > 0
+        <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold border whitespace-nowrap shrink-0 ${data.length > 0
             ? 'bg-rose-50 text-rose-700 border-rose-200'
             : 'bg-emerald-50 text-emerald-700 border-emerald-200'
-        }`}>
+          }`}>
           {data.length} Held Lots
         </span>
       </div>

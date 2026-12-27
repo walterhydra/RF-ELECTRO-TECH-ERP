@@ -111,7 +111,7 @@ export default function ProcessesPage() {
     return () => window.removeEventListener("erp-module-changed", syncModule);
   }, []);
 
-  useEffect(() => {
+  const loadProcessesData = () => {
     fetchApi('/process-stages')
       .then((res) => (res.ok ? res.json() : []))
       .then((data) => {
@@ -139,6 +139,13 @@ export default function ProcessesPage() {
         if (Array.isArray(data)) setDbDepartments(data);
       })
       .catch(() => {});
+  };
+
+  useEffect(() => {
+    loadProcessesData();
+    const onModuleChange = () => loadProcessesData();
+    window.addEventListener("erp-module-changed", onModuleChange);
+    return () => window.removeEventListener("erp-module-changed", onModuleChange);
   }, []);
 
   const handleOpenAdd = () => {
@@ -335,7 +342,7 @@ export default function ProcessesPage() {
 
   const filteredFlows = flows
     .filter((f) =>
-      lockedCategory ? (f.category || "D") === lockedCategory : true,
+      lockedCategory ? f.category === lockedCategory : true,
     )
     .filter((f) =>
       f.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -772,6 +779,7 @@ export default function ProcessesPage() {
                   onChange={(e) => setFormData({ ...formData, departmentName: e.target.value })}
                   className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-slate-900 text-xs focus:bg-white focus:outline-none focus:border-amber-500"
                 >
+                  <option value="Production">Production (Shop Floor)</option>
                   <option value="Engineering">Engineering (CAM/CAD)</option>
                   <option value="Mechanical">Mechanical (Cut/Drill/Route)</option>
                   <option value="Wet Processing">Wet Processing (Plating/Etch/Mask)</option>

@@ -45,7 +45,7 @@ import {
 } from '@/lib/job-category';
 import { getActiveCategoryOrNull } from '@/lib/active-module';
 
-// Process Flow PF-01 19 Predefined Stages (Matching Database ProcessStage Master)
+// Process Flow PF-01 20 Predefined Stages (Matching Database ProcessStage Master)
 const PF01_STAGES = [
   '1. SHEARING',
   '2. DRILLING',
@@ -251,15 +251,15 @@ export default function JobMovementUpdatePage() {
       .then((data) => {
         if (Array.isArray(data)) {
           const mapped: JobCard[] = data.flatMap((j: any) => {
-            const masterPcbQty = j.totalPcbQty || j.custPnlQty || (j.prodPnlQty ? j.prodPnlQty * 4 : 160);
-            const masterAreaSqm = j.custPnlAreaSqm || j.prodPnlAreaSqm || 45;
+            const masterPcbQty = Number(j.totalPcbQty || j.custPnlQty || (j.prodPnlQty ? j.prodPnlQty * 4 : 0));
+            const masterAreaSqm = Number(j.custPnlAreaSqm || j.prodPnlAreaSqm || 0);
             const cardCat = getCardCategory(j);
             const flowStages = getFlowStagesForJob(j);
 
             if (j.subJobCards && j.subJobCards.length > 0) {
               const mappedSubs: JobCard[] = j.subJobCards.map((sub: any) => {
-                const subPcbQty = sub.totalPcbQty || sub.qty || masterPcbQty;
-                const subAreaSqm = sub.custPnlAreaSqm || sub.prodPnlAreaSqm || masterAreaSqm;
+                const subPcbQty = sub.totalPcbQty ?? sub.qty ?? masterPcbQty;
+                const subAreaSqm = sub.custPnlAreaSqm ?? sub.prodPnlAreaSqm ?? masterAreaSqm;
                 const rawStage = sub.currentStage?.name || j.currentStageName || flowStages[0] || PF01_STAGES[0];
                 const flowMatchIdx = flowStages.findIndex((s) => s.toLowerCase() === rawStage.toLowerCase());
                 let stageIdx = (cardCat === 'S' || cardCat === 'M')
@@ -363,13 +363,15 @@ export default function JobMovementUpdatePage() {
               if (now - val.timestamp > 30000) inFlightMovements.current.delete(key);
             });
 
-            // If server now has 2 or more sub-cards for a job, clean up temporary in-flight optimistic lot
+            // If server now has 2 or more sub-cards for the exact job card, clean up temporary in-flight optimistic lot
             mapped.forEach((m) => {
-              const baseJc = m.jobCardNo.replace(/-[A-Z]$/, '');
-              const matchingServerCards = mapped.filter((c) => c.jobCardNo.startsWith(baseJc));
+              const baseJc = m.jobCardNo.replace(/-[A-Z]+$/, '');
+              const matchingServerCards = mapped.filter(
+                (c) => c.jobCardNo === baseJc || c.jobCardNo.startsWith(`${baseJc}-`),
+              );
               if (matchingServerCards.length > 1) {
                 inFlightMovements.current.forEach((_, k) => {
-                  if (k.startsWith(baseJc)) inFlightMovements.current.delete(k);
+                  if (k === baseJc || k.startsWith(`${baseJc}-`)) inFlightMovements.current.delete(k);
                 });
               }
             });
@@ -499,6 +501,12 @@ export default function JobMovementUpdatePage() {
         showToastMsg('This Job Card is UNLAUNCHED. Please release/launch it into Stage 1 Production before moving stages.');
         return;
       }
+      setMovementTab('FULL');
+      setRejectedPcbQtyInput(0);
+      setRejectionReasonInput('');
+      setRemarksText('');
+      setPendingWorkReason('');
+      setCustomPendingReason('');
       setSelectedJob(targetJob);
     }
   };
@@ -521,8 +529,8 @@ export default function JobMovementUpdatePage() {
       return;
     }
 
-    const currentPcbQty = selectedJob.totalPcbQty || 160;
-    const currentSqmArea = selectedJob.prodPnlAreaSqm || 45;
+    const currentPcbQty = selectedJob.totalPcbQty || 0;
+    const currentSqmArea = selectedJob.prodPnlAreaSqm || 0;
     const sqmPerPcb = currentPcbQty > 0 ? currentSqmArea / currentPcbQty : 0;
 
     const parsedRejection = typeof rejectedPcbQtyInput === 'number' ? rejectedPcbQtyInput : parseInt(String(rejectedPcbQtyInput), 10) || 0;
@@ -668,23 +676,25 @@ export default function JobMovementUpdatePage() {
     showToastMsg(`🚚 Job ${targetJob.jobCardNo} successfully Dispatched & Marked Completed!`);
     setSelectedJob(null);
 
-    // 2. NON-BLOCKING BACKGROUND SYNC
+    // 2. BACKGROUND SYNC WITH ENCODED ID, PROPER TIMEOUT & REJECTION FORWARDING
     (async () => {
       try {
-        const { token, userId: storedUserId, userEmail: storedUserEmail, userName: storedUserName } = getActiveAuthContext();
         const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 3500);
+        const timeoutId = setTimeout(() => controller.abort(), 15000);
+        const rejectQty = Math.max(0, Number(rejectedPcbQtyInput) || 0);
+        const effectiveRemark =
+          rejectQty > 0
+            ? `${rejectionReasonInput || 'Final stage rejection'}${remarksText ? ` • ${remarksText}` : ''}`
+            : (remarksText || 'Direct Job Dispatch from Packing stage');
 
-        const res = await fetchApi(`/job-cards/${jobId}/move-stage`, {
+        const res = await fetchApi(`/job-cards/${encodeURIComponent(jobId)}/move-stage`, {
           method: 'POST',
           body: JSON.stringify({
             expectedCategory: activeCategory,
             jobCardNo: targetJob.jobCardNo,
-            status: 'COMPLETED',
-            remark: 'Direct Job Dispatch from Packing stage',
-            userId: storedUserId,
-            userEmail: storedUserEmail,
-            userName: storedUserName,
+            rejectPcbQty: rejectQty,
+            remarkType: rejectQty > 0 ? 'REJECTION' : 'FULL_MOVEMENT',
+            remark: effectiveRemark,
           }),
           signal: controller.signal,
         });
@@ -692,6 +702,7 @@ export default function JobMovementUpdatePage() {
         if (!res.ok) {
           const errData = await res.json().catch(() => ({}));
           showToastMsg(`Error: ${errData?.message || `Dispatch failed (${res.status})`}`);
+          fetchMovementJobs();
         }
         await fetchMovementJobs();
       } catch (e: any) {
@@ -720,7 +731,7 @@ export default function JobMovementUpdatePage() {
       return;
     }
 
-    const maxPcbQty = selectedJob.totalPcbQty || 160;
+    const maxPcbQty = selectedJob.totalPcbQty || 0;
     const parsedMoveQty = typeof partialQty === 'number' ? partialQty : (parseInt(String(partialQty), 10) || 0);
 
     if (parsedMoveQty <= 0 || parsedMoveQty >= maxPcbQty) {
@@ -728,7 +739,7 @@ export default function JobMovementUpdatePage() {
       return;
     }
 
-    const totalArea = selectedJob.prodPnlAreaSqm || 45;
+    const totalArea = selectedJob.prodPnlAreaSqm || 0;
     const sqmPerPcb = maxPcbQty > 0 ? totalArea / maxPcbQty : 0;
     const sqmMoved = Number((parsedMoveQty * sqmPerPcb).toFixed(2));
     const remPcb = Math.max(0, maxPcbQty - parsedMoveQty);
@@ -1196,7 +1207,7 @@ export default function JobMovementUpdatePage() {
                 </div>
                 <div className="text-right shrink-0">
                   <span className="font-mono text-xs font-black text-emerald-700 block">
-                    {cand.totalPcbQty || 160} PCBs
+                    {cand.totalPcbQty || 0} PCBs
                   </span>
                   <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-800 bg-amber-100 px-2 py-0.5 rounded border border-amber-300 mt-1">
                     Select ➔
@@ -1240,9 +1251,14 @@ export default function JobMovementUpdatePage() {
             const stageIndex = isFlowCat
               ? resolveStageIndexInFlow(jFlowStages, j.currentStageName, j.currentStageIndex)
               : (j.currentStageIndex >= 0 ? j.currentStageIndex : jFlowStages.indexOf(j.currentStageName));
-            const totalFlowStagesCount = isFlowCat ? jFlowStages.length : PF01_STAGES.length;
-            const progressPct = Math.round(((Math.max(0, stageIndex) + 1) / Math.max(1, jFlowStages.length)) * 100);
-            const isFinalStageCard = cardCat === 'M'
+            const totalFlowStagesCount = jFlowStages.length || PF01_STAGES.length;
+            const progressPct =
+              j.status === 'UNLAUNCHED'
+                ? 0
+                : j.status === 'COMPLETED'
+                  ? 100
+                  : Math.round(((Math.max(0, stageIndex) + 1) / Math.max(1, totalFlowStagesCount)) * 100);
+            const isFinalStageCard = (cardCat === 'M' || cardCat === 'S')
               ? stageIndex === totalFlowStagesCount - 1
               : (j.currentStageName.includes('PACKING') || stageIndex === totalFlowStagesCount - 1);
 
@@ -1298,7 +1314,7 @@ export default function JobMovementUpdatePage() {
                   <div className="bg-slate-50/80 p-2.5 rounded-xl border border-slate-200/70">
                     <span className="text-[10px] text-slate-400 uppercase font-mono font-bold block">QUANTITY</span>
                     <span className="font-black text-indigo-700 font-mono text-sm block mt-0.5">
-                      {j.totalPcbQty || (j.prodPnlQty ? j.prodPnlQty * 4 : 160)} PCBs
+                      {j.totalPcbQty || (j.prodPnlQty ? j.prodPnlQty * 4 : 0)} PCBs
                     </span>
                   </div>
 
@@ -1511,7 +1527,7 @@ export default function JobMovementUpdatePage() {
                       </div>
                       <div className="flex justify-between items-center gap-2 border-b border-slate-200 pb-1.5">
                         <span className="text-slate-500 shrink-0">Total PCB Quantity:</span>
-                        <strong className="font-mono text-indigo-700 font-bold">{selectedJob.totalPcbQty || (selectedJob.prodPnlQty ? selectedJob.prodPnlQty * 4 : 160)} PCBs</strong>
+                        <strong className="font-mono text-indigo-700 font-bold">{selectedJob.totalPcbQty || (selectedJob.prodPnlQty ? selectedJob.prodPnlQty * 4 : 0)} PCBs</strong>
                       </div>
                       <div className="flex justify-between items-center gap-2">
                         <span className="text-slate-500 shrink-0">Production WIP Area:</span>
@@ -1543,8 +1559,8 @@ export default function JobMovementUpdatePage() {
                     );
                   }
 
-                  const currentPcbQty = selectedJob.totalPcbQty || 160;
-                  const currentArea = selectedJob.prodPnlAreaSqm || 45;
+                  const currentPcbQty = selectedJob.totalPcbQty || 0;
+                  const currentArea = selectedJob.prodPnlAreaSqm || 0;
                   const sqmPerPcb = currentPcbQty > 0 ? currentArea / currentPcbQty : 0;
 
                   const parsedRejection = typeof rejectedPcbQtyInput === 'number'
@@ -1686,7 +1702,7 @@ export default function JobMovementUpdatePage() {
                     );
                   }
 
-                  const masterPcb = selectedJob.totalPcbQty || selectedJob.custPnlQty || 160;
+                  const masterPcb = selectedJob.totalPcbQty || selectedJob.custPnlQty || 0;
                   const parsedMoveQty = typeof partialQty === 'number' ? partialQty : (parseInt(String(partialQty), 10) || 0);
                   const movedPcb = parsedMoveQty > 0 ? Math.min(parsedMoveQty, masterPcb - 1) : 0;
                   const remPcb = Math.max(0, masterPcb - movedPcb);

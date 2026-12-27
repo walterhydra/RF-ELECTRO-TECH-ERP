@@ -185,7 +185,8 @@ export class ReportsService {
     const dailyByStage: Record<string, any> = {};
 
     for (const m of movements) {
-      const dateKey = m.createdAt.toISOString().split('T')[0];
+      if (m.remarkType === 'INITIAL_LAUNCH' || m.remarkType === 'JOB_CREATED') continue;
+      const dateKey = m.createdAt.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
       const stageName = m.stage?.name || 'Unknown';
       const key = `${dateKey}_${stageName}`;
 
@@ -561,8 +562,9 @@ export class ReportsService {
 
     const csvCell = (val: unknown) => {
       if (val === null || val === undefined) return '""';
-      const str = val instanceof Date ? val.toISOString() : typeof val === 'object' ? JSON.stringify(val) : String(val);
-      return `"${str.replace(/"/g, '""')}"`;
+      const raw = val instanceof Date ? val.toISOString() : typeof val === 'object' ? JSON.stringify(val) : String(val);
+      const safe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+      return `"${safe.replace(/"/g, '""')}"`;
     };
     const keys = Object.keys(data[0] || {});
     const headers = keys.map(csvCell).join(',');
@@ -1600,7 +1602,7 @@ export class ReportsService {
           (s: any) =>
             flowOrderMap.has(cleanStageSlug(s.name)) ||
             flowOrderMap.has(cleanStageSlug(s.code)) ||
-            hasStageActivity(s),
+            (filterCategory !== 'D' && hasStageActivity(s)),
         );
         // For S1/S2, guarantee every canonical stage appears even if DB process_stages row isn't seeded yet
         if (filterCategory === 'S') {
@@ -1675,7 +1677,7 @@ export class ReportsService {
           (s: any) =>
             flowOrderMap.has(cleanStageSlug(s.name)) ||
             flowOrderMap.has(cleanStageSlug(s.code)) ||
-            hasStageActivity(s),
+            (filterCategory !== 'D' && hasStageActivity(s)),
         );
         const matchedSlugs = new Set<string>();
         matched.forEach((s: any) => {
@@ -1846,7 +1848,7 @@ export class ReportsService {
         id: `MB-${i + 1}`,
         machine: bm.remarks || `Stage Equipment (${bm.stage?.name || 'Floor'})`,
         department: bm.stage?.name?.replace(/^\d+\.\s*/, '') || 'Production Floor',
-        breakdownSince: new Date(bm.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        breakdownSince: new Date(bm.createdAt).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' }),
         duration: `${durationHours}h`,
         estimatedRunningTime: 'Under Service',
         status: 'BREAKDOWN' as const,

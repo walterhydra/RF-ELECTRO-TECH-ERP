@@ -2,9 +2,10 @@ import { Controller, Get, Post, Body, Param, Query, UseGuards, Request } from '@
 import { RejectionsService } from './rejections.service';
 import { DispositionDto } from './rejections.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { RbacGuard } from '../../common/guards/rbac.guard';
 import { resolveRequestCategory } from '../../common/utils/job-category.util';
 
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, RbacGuard)
 @Controller('rejections')
 export class RejectionsController {
   constructor(private readonly rejectionsService: RejectionsService) {}

@@ -7,59 +7,83 @@ export class DispatchesService {
   constructor(private prisma: PrismaService) {}
 
   async createDispatch(data: any, userId: string) {
-    const jobCard = await this.prisma.jobCard.findUnique({
-      where: { id: data.jobCardId },
-      include: { customerPO: true, product: true, processFlowMaster: true }
-    });
-
-    if (!jobCard) {
-      throw new NotFoundException('Job Card not found');
+    const dispatchedQty = Number(data.dispatchedQty);
+    if (!Number.isFinite(dispatchedQty) || !Number.isInteger(dispatchedQty) || dispatchedQty <= 0) {
+      throw new BadRequestException('dispatchedQty must be a positive integer');
     }
 
-    const expectedCategory = data.expectedCategory || data.category;
-    const jobCategory = assertCategoryMatches(expectedCategory, jobCard);
+    const { dispatch, jobCard, dispatchNo } = await this.prisma.$transaction(async (tx) => {
+      const jc = await tx.jobCard.findUnique({
+        where: { id: data.jobCardId },
+        include: { customerPO: true, product: true, processFlowMaster: true, subJobCards: true },
+      });
 
-    if (!data.dispatchedQty || Number(data.dispatchedQty) <= 0 || isNaN(Number(data.dispatchedQty))) {
-      throw new BadRequestException('dispatchedQty must be a positive number');
-    }
-
-    if (jobCard.status !== 'COMPLETED' && jobCard.status !== 'READY_FOR_DISPATCH') {
-      throw new BadRequestException('Job Card is not ready for dispatch');
-    }
-
-    // Generate unique category-scoped Dispatch No (DSP-D-0001, DSP-S-0001, DSP-M-0001)
-    const existingCatCount = await this.prisma.dispatch.count({
-      where: { category: jobCategory },
-    });
-    let seq = existingCatCount + 1;
-    let dispatchNo = `DSP-${jobCategory}-${String(seq).padStart(4, '0')}`;
-    while (await this.prisma.dispatch.findUnique({ where: { dispatchNo } })) {
-      seq++;
-      dispatchNo = `DSP-${jobCategory}-${String(seq).padStart(4, '0')}`;
-    }
-
-    const dispatch = await this.prisma.dispatch.create({
-      data: {
-        dispatchNo,
-        category: jobCategory,
-        jobCardId: data.jobCardId,
-        dispatchedQty: data.dispatchedQty,
-        destination: data.destination,
-        vehicleNo: data.vehicleNo,
-        courierName: data.courierName,
-        deliveryPartner: data.deliveryPartner,
-        driverName: data.driverName,
-        contactNumber: data.contactNumber,
-        trackingLrNo: data.trackingLrNo,
-        dispatchRemarks: data.dispatchRemarks,
-        createdById: userId,
+      if (!jc) {
+        throw new NotFoundException('Job Card not found');
       }
-    });
 
-    // Update JobCard Status
-    await this.prisma.jobCard.update({
-      where: { id: data.jobCardId },
-      data: { status: 'DISPATCHED' }
+      const expectedCategory = data.expectedCategory || data.category;
+      const jobCategory = assertCategoryMatches(expectedCategory, jc);
+
+      if (jc.status !== 'COMPLETED' && jc.status !== 'READY_FOR_DISPATCH' && jc.status !== 'DISPATCHED') {
+        throw new BadRequestException('Job Card is not ready for dispatch');
+      }
+
+      // Compute remaining dispatchable good qty (accounting for rejections/scrap & prior partial dispatches)
+      const totalRejected = (jc.subJobCards || []).reduce((sum: number, s: any) => sum + Number(s.qtyRejected || 0), 0);
+      const baseQty = Number(jc.totalPcbQty || jc.custPnlQty || jc.totalQty || 0);
+      const maxGoodQty = Math.max(0, baseQty - totalRejected);
+      const existingDispatches = await tx.dispatch.aggregate({
+        where: { jobCardId: jc.id },
+        _sum: { dispatchedQty: true },
+      });
+      const alreadyDispatched = Number(existingDispatches?._sum?.dispatchedQty || 0);
+      const remainingQty = Math.max(0, maxGoodQty - alreadyDispatched);
+
+      if (baseQty > 0 && dispatchedQty > remainingQty) {
+        throw new BadRequestException(
+          `Dispatched quantity (${dispatchedQty}) exceeds remaining dispatchable good quantity (${remainingQty} of ${maxGoodQty} PCBs).`,
+        );
+      }
+
+      // Generate unique category-scoped Dispatch No (DSP-D-0001, DSP-S-0001, DSP-M-0001)
+      const existingCatCount = await tx.dispatch.count({
+        where: { category: jobCategory },
+      });
+      let seq = existingCatCount + 1;
+      let dNo = `DSP-${jobCategory}-${String(seq).padStart(4, '0')}`;
+      while (await tx.dispatch.findUnique({ where: { dispatchNo: dNo } })) {
+        seq++;
+        dNo = `DSP-${jobCategory}-${String(seq).padStart(4, '0')}`;
+      }
+
+      const created = await tx.dispatch.create({
+        data: {
+          dispatchNo: dNo,
+          category: jobCategory,
+          jobCardId: data.jobCardId,
+          dispatchedQty,
+          destination: data.destination,
+          vehicleNo: data.vehicleNo,
+          courierName: data.courierName,
+          deliveryPartner: data.deliveryPartner,
+          driverName: data.driverName,
+          contactNumber: data.contactNumber,
+          trackingLrNo: data.trackingLrNo,
+          dispatchRemarks: data.dispatchRemarks,
+          createdById: userId,
+        },
+      });
+
+      // Mark DISPATCHED only once full good quantity is dispatched (keep READY_FOR_DISPATCH on partial)
+      const totalDispatchedAfter = alreadyDispatched + dispatchedQty;
+      const nextStatus = baseQty > 0 && totalDispatchedAfter < maxGoodQty ? 'READY_FOR_DISPATCH' : 'DISPATCHED';
+      await tx.jobCard.update({
+        where: { id: data.jobCardId },
+        data: { status: nextStatus },
+      });
+
+      return { dispatch: created, jobCard: jc, dispatchNo: dNo };
     });
 
     // Create Notification for Customer Portal

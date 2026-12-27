@@ -75,6 +75,12 @@ export default function RejectionsPage() {
   useEffect(() => {
     fetchRejections();
     fetchStages();
+    const onModuleChange = () => {
+      fetchRejections();
+      fetchStages();
+    };
+    window.addEventListener('erp-module-changed', onModuleChange);
+    return () => window.removeEventListener('erp-module-changed', onModuleChange);
   }, []);
 
   const fetchRejections = async () => {

@@ -139,10 +139,9 @@ export const Sidebar: React.FC = () => {
           </button>
         </div>
 
-        {activeModule !== 'ALL' && (
-          <div className="px-4 pt-3 pb-1 relative">
-            <div className={`flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg border text-[10px] font-mono font-bold tracking-wider ${ERP_MODULE_META[activeModule].badgeClass}`}>
-              <span>{ERP_MODULE_META[activeModule].shortLabel}</span>
+        <div className="px-4 pt-3 pb-1 relative">
+            <div className={`flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg border text-[10px] font-mono font-bold tracking-wider ${activeModule === 'ALL' ? 'bg-slate-800/80 border-slate-600 text-slate-200' : ERP_MODULE_META[activeModule].badgeClass}`}>
+              <span>{activeModule === 'ALL' ? 'ALL MODULES' : ERP_MODULE_META[activeModule].shortLabel}</span>
               <button
                 type="button"
                 onClick={() => setIsSwitcherOpen((prev) => !prev)}
@@ -157,7 +156,7 @@ export const Sidebar: React.FC = () => {
                   [
                     { mode: 'S' as ErpModuleMode, label: 'S-JOB (Single Side)', dot: 'bg-emerald-400' },
                     { mode: 'D' as ErpModuleMode, label: 'D-JOB (Double Side)', dot: 'bg-blue-400' },
-                    { mode: 'M' as ErpModuleMode, label: 'M-JOB (Multilayer)', dot: 'bg-purple-400' },
+                    { mode: 'M' as ErpModuleMode, label: 'M-JOB (Metal Core / Multilayer)', dot: 'bg-purple-400' },
                     { mode: 'QA' as ErpModuleMode, label: 'QA (Quality)', dot: 'bg-teal-400' },
                     { mode: 'ALL' as ErpModuleMode, label: 'Full ERP (All)', dot: 'bg-slate-400' },
                   ] as const
@@ -197,7 +196,6 @@ export const Sidebar: React.FC = () => {
               </div>
             )}
           </div>
-        )}
 
         <nav className="flex-1 px-4 py-4 space-y-1 overflow-y-auto">
           {displayedNavItems.map((item) => {

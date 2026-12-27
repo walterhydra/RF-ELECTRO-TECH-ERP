@@ -176,10 +176,15 @@ export class ProcessStagesService {
       const sf02Outdated = Boolean(
         sf02Flow && !doesFlowStepsMatchDefinition(sf02Flow.steps, CATEGORY_FLOW_DEFINITIONS.S[1].stageNames),
       );
+      const pf01Flow = existingFlows.find((f) => f.name.toUpperCase() === 'PF-01');
+      const pf01Outdated = Boolean(
+        pf01Flow && !doesFlowStepsMatchDefinition(pf01Flow.steps, CATEGORY_FLOW_DEFINITIONS.D[0].stageNames),
+      );
       const needsAny =
         !existingNames.has('SF-01') ||
         !existingNames.has('SF-02') ||
         !existingNames.has('MF-01') ||
+        pf01Outdated ||
         sf01Outdated ||
         sf02Outdated ||
         (mf01Flow && mf01Flow._count.steps !== expectedMF01Count) ||
@@ -251,6 +256,9 @@ export class ProcessStagesService {
             }).catch(() => {});
           }
 
+          const needsDSync =
+            cat === 'D' &&
+            Boolean(flow && !doesFlowStepsMatchDefinition(flow.steps, flowDef.stageNames));
           const needsMSync =
             cat === 'M' &&
             Boolean(flow && flow._count.steps !== flowDef.stageNames.length);
@@ -259,8 +267,8 @@ export class ProcessStagesService {
             Boolean(flow && !doesFlowStepsMatchDefinition(flow.steps, flowDef.stageNames));
           const needsEmptySync = Boolean(flow && flow._count.steps === 0);
 
-          if (flow && (needsMSync || needsSSync || needsEmptySync)) {
-            if (needsMSync || needsSSync) {
+          if (flow && (needsDSync || needsMSync || needsSSync || needsEmptySync)) {
+            if (needsDSync || needsMSync || needsSSync) {
               await this.prisma.processFlowStep.deleteMany({
                 where: { processFlowMasterId: flow.id },
               }).catch(() => {});

@@ -77,7 +77,7 @@ import {
 import { getActiveCategoryOrNull } from '@/lib/active-module';
 
 
-// Process Flow PF-01 19 Predefined Stages (Matching Database ProcessStage Master)
+// Process Flow PF-01 20 Predefined Stages (Matching Database ProcessStage Master)
 const PF01_STAGES = [
   '1. SHEARING',
   '2. DRILLING',
@@ -353,7 +353,8 @@ const JobCardQrTag = ({ jobCard, onPrint, onClose, onOpenPdf, onViewPhoto }: { j
   // Protect against demo product leakage (e.g. Main Motherboard V2) when job card has empty part numbers
   const isDemoProduct = rawProduct?.name === 'Main Motherboard V2' && (!jobCard.customerPartNo || jobCard.customerPartNo !== 'PCB-MB-V2');
   const product = isDemoProduct ? undefined : rawProduct;
-  const customerPO = (isDemoProduct && rawCustomerPO?.customer?.companyName === 'Acme Electronics Ltd' && !jobCard.customerCode) ? undefined : rawCustomerPO;
+  const isDemoCustomer = (name?: string) => name === 'Acme Electronics Ltd' || name === 'Apex Electronics Ltd';
+  const customerPO = (isDemoProduct && isDemoCustomer(rawCustomerPO?.customer?.companyName) && !jobCard.customerCode) ? undefined : rawCustomerPO;
 
   // Display fields
   const displayRfePart = jobCard.rfePartCode || product?.specCardNo || '—';
@@ -362,7 +363,7 @@ const JobCardQrTag = ({ jobCard, onPrint, onClose, onOpenPdf, onViewPhoto }: { j
   const displayProdName = (product?.name && product.name !== displayCustPart ? product.name : (displayCustPart !== '—' ? displayCustPart : '')) || '—';
 
   // Accurate Numeric Calculations & Clean Formatting
-  const totalPcbs = jobCard.totalPcbQty || (jobCard.custPnlQty && jobCard.custPnlQty > 50 ? jobCard.custPnlQty : (jobCard.prodPnlQty ? jobCard.prodPnlQty * 4 : 0));
+  const totalPcbs = jobCard.totalPcbQty || (jobCard.custPnlQty && jobCard.custPnlQty > 0 ? jobCard.custPnlQty : (jobCard.prodPnlQty ? jobCard.prodPnlQty * 4 : 0));
   const rawAreaSqm = Number(jobCard.custPnlAreaSqm || jobCard.prodPnlAreaSqm || 0);
   const formattedArea = rawAreaSqm > 0 ? `${rawAreaSqm.toFixed(2)} SQM` : '— SQM';
 
@@ -1063,12 +1064,9 @@ export default function JobCardsPage() {
     }
 
     let backendDeleteSuccess = false;
+    let backendDeleteError = '';
     try {
-      const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null;
-      const headers = {
-        'Content-Type': 'application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      };
+      const headers = getAuthHeaders();
 
       // Prefer exact jobCardNo or exact UUID
       const primaryDeleteId = cardNo || targetId;
@@ -1087,16 +1085,23 @@ export default function JobCardsPage() {
         });
         if (fallbackRes.ok || fallbackRes.status === 404) {
           backendDeleteSuccess = true;
+        } else {
+          const errData = await fallbackRes.json().catch(() => ({}));
+          backendDeleteError = errData?.message || `Server rejected delete (${fallbackRes.status})`;
         }
+      } else {
+        const errData = await res.json().catch(() => ({}));
+        backendDeleteError = errData?.message || `Server rejected delete (${res.status})`;
       }
     } catch (err: any) {
+      backendDeleteError = err?.message || 'Network error while deleting Job Card.';
       console.warn('Backend DELETE call failed or offline mode', err);
     } finally {
       setDeletingCardId(null);
       if (backendDeleteSuccess) {
         showToast('Job Card deleted successfully!', 'success');
       } else {
-        showToast('Job Card removed locally.', 'info');
+        showToast(backendDeleteError || 'Delete failed on server. Refreshing list...', 'error');
       }
       // Refetch from backend to confirm multi-device sync state
       await fetchBackendJobCards();
@@ -1306,7 +1311,8 @@ export default function JobCardsPage() {
             // Guard against demo seed product leakage onto cards without their own part codes
             const isDemoSeedProd = j.product?.name === 'Main Motherboard V2' && (!j.customerPartNo || j.customerPartNo !== 'PCB-MB-V2');
             const cleanProd = isDemoSeedProd ? null : j.product;
-            const cleanCust = (isDemoSeedProd && j.customerPO?.customer?.companyName === 'Acme Electronics Ltd' && !j.customerCode) ? null : j.customerPO?.customer;
+            const isDemoCustName = j.customerPO?.customer?.companyName === 'Acme Electronics Ltd' || j.customerPO?.customer?.companyName === 'Apex Electronics Ltd';
+            const cleanCust = (isDemoSeedProd && isDemoCustName && !j.customerCode) ? null : j.customerPO?.customer;
 
             const flowStages = getFlowStagesForJob(j);
             const cardCat = getCardCategory(j);
@@ -1724,7 +1730,7 @@ export default function JobCardsPage() {
         setFullMoveRejectQty(0);
         setFullMoveRemarks('');
         setFullMoveRemarkType('Clear Movement');
-        setPartialMoveQty(Math.max(1, Math.floor((matched.totalPcbQty || 160) / 2)));
+        setPartialMoveQty(Math.max(1, Math.floor((matched.totalPcbQty || 0) / 2)));
         setMovementTab('VIEW');
         setBarcodeInput('');
         showToast(`⚡ Scanned Job Card ${matched.jobCardNo} successfully`, 'info');
@@ -1761,15 +1767,15 @@ export default function JobCardsPage() {
             priority: remoteData.priority || 'NORMAL',
             prodPnlQty: remoteData.prodPnlQty || 40,
             custPnlQty: remoteData.custPnlQty || 80,
-            totalPcbQty: remoteData.totalPcbQty || 160,
+            totalPcbQty: remoteData.totalPcbQty || 0,
             prodPnlAreaSqm: remoteData.prodPnlAreaSqm || 50,
-            custPnlAreaSqm: remoteData.custPnlAreaSqm || 45,
+            custPnlAreaSqm: remoteData.custPnlAreaSqm || 0,
             jobFlowSelection: remoteData.processFlowMaster?.name || JOB_CATEGORY_META[remoteCat].defaultFlow,
             currentStageIndex: (remoteCat === 'S' || remoteCat === 'M')
               ? resolveStageIndexInFlow(remoteFlowStages, remoteData.subJobCards?.[0]?.currentStage?.name || remoteFlowStages[0])
               : 0,
             currentStageName: remoteData.subJobCards?.[0]?.currentStage?.name || remoteFlowStages[0] || PF01_STAGES[0],
-            totalQty: remoteData.totalQty || remoteData.totalPcbQty || 160,
+            totalQty: remoteData.totalQty || remoteData.totalPcbQty || 0,
             status: remoteData.status || 'IN_PROGRESS',
             photoUrl: remoteData.photoUrl || '',
             rejectedPcbQty: 0,
@@ -1784,7 +1790,7 @@ export default function JobCardsPage() {
           setFullMoveRejectQty(0);
           setFullMoveRemarks('');
           setFullMoveRemarkType('Clear Movement');
-          setPartialMoveQty(Math.max(1, Math.floor((mappedJob.totalPcbQty || 160) / 2)));
+          setPartialMoveQty(Math.max(1, Math.floor((mappedJob.totalPcbQty || 0) / 2)));
           setMovementTab('VIEW');
           setBarcodeInput('');
           showToast(`⚡ Scanned & Loaded: ${mappedJob.jobCardNo} from Database`, 'info');
@@ -1938,8 +1944,12 @@ export default function JobCardsPage() {
       return;
     }
     setDispatchTargetJob(job);
-    const goodQty = Math.max(0, (job.totalPcbQty || 160) - (job.rejectedPcbQty || 0));
-    const dest = job.customerPO?.customer?.shippingAddress || job.customerPO?.customer?.address || `${job.customerPO?.customer?.companyName || job.customerCode} Plant / Store`;
+    const goodQty = Math.max(0, (job.totalPcbQty || 0) - (job.rejectedPcbQty || 0));
+    const customerLabel = job.customerPO?.customer?.companyName || job.customerCode || '';
+    const dest =
+      job.customerPO?.customer?.shippingAddress ||
+      job.customerPO?.customer?.address ||
+      (customerLabel ? `${customerLabel} Plant / Store` : '');
     setDispatchForm({
       jobCardId: job.parentJobCardId || job.id,
       dispatchedQty: goodQty,
@@ -1949,7 +1959,7 @@ export default function JobCardsPage() {
       deliveryPartner: 'VRL Surface Express',
       driverName: '',
       contactNumber: '',
-      trackingLrNo: `LR-${Math.floor(100000 + Math.random() * 900000)}`,
+      trackingLrNo: '',
       dispatchRemarks: `Outbound shipment of ${goodQty} PCBs (${job.customerPartNo || job.rfePartCode || 'Job Card ' + job.jobCardNo}). Vacuum sealed & QC passed.`,
     });
     setIsDispatchModalOpen(true);
@@ -2048,7 +2058,7 @@ export default function JobCardsPage() {
       const res = await fetch(`${getApiBaseUrl()}/dispatches/${selectedDispatchForDelivery.id}/confirm-delivery`, {
         method: 'PATCH',
         headers,
-        body: JSON.stringify(deliveryForm),
+        body: JSON.stringify({ ...deliveryForm, expectedCategory: activeCategory }),
       });
 
       if (res.ok) {
@@ -2247,7 +2257,7 @@ export default function JobCardsPage() {
 
     const authCtx = getActiveAuthContext();
     const jcNo = launchForm.jobCardNo || `26-27-${Math.floor(1000 + Math.random() * 9000)}`;
-    const totalPcb = Number(launchForm.totalPcbQty) || 160;
+    const totalPcb = Number(launchForm.totalPcbQty) || 0;
     const launchIsoDate = launchForm.launchDate ? new Date(launchForm.launchDate).toISOString() : new Date().toISOString();
 
     // Validate pre-splits if enabled
@@ -2680,6 +2690,7 @@ export default function JobCardsPage() {
           headers: {
             'Content-Type': 'application/json',
             ...(token ? { Authorization: `Bearer ${token}` } : {}),
+            ...(activeCategory ? { 'X-Active-Category': activeCategory } : {}),
           },
           body: JSON.stringify({
             expectedCategory: activeCategory,
@@ -2705,6 +2716,7 @@ export default function JobCardsPage() {
             headers: {
               'Content-Type': 'application/json',
               ...(token ? { Authorization: `Bearer ${token}` } : {}),
+              ...(activeCategory ? { 'X-Active-Category': activeCategory } : {}),
             },
             body: JSON.stringify({
               expectedCategory: activeCategory,
@@ -2751,8 +2763,8 @@ export default function JobCardsPage() {
   const handleFullJobMovement = () => {
     if (!selectedMovementJob) return;
 
-    const currentPcb = selectedMovementJob.totalPcbQty || (selectedMovementJob.custPnlQty && selectedMovementJob.custPnlQty > 50 ? selectedMovementJob.custPnlQty : Math.round((selectedMovementJob.prodPnlQty || 0) * 4)) || 160;
-    const currentArea = selectedMovementJob.custPnlAreaSqm || selectedMovementJob.prodPnlAreaSqm || 45;
+    const currentPcb = selectedMovementJob.totalPcbQty || (selectedMovementJob.custPnlQty && selectedMovementJob.custPnlQty > 0 ? selectedMovementJob.custPnlQty : Math.round((selectedMovementJob.prodPnlQty || 0) * 4)) || 0;
+    const currentArea = selectedMovementJob.custPnlAreaSqm || selectedMovementJob.prodPnlAreaSqm || 0;
 
     // Only apply rejection if user explicitly toggled rejection ON
     const rawReject = Number(fullMoveRejectQty) || 0;
@@ -2924,6 +2936,7 @@ export default function JobCardsPage() {
           headers: {
             'Content-Type': 'application/json',
             ...(token ? { Authorization: `Bearer ${token}` } : {}),
+            ...(activeCategory ? { 'X-Active-Category': activeCategory } : {}),
           },
           body: JSON.stringify({
             expectedCategory: activeCategory,
@@ -2950,6 +2963,7 @@ export default function JobCardsPage() {
             headers: {
               'Content-Type': 'application/json',
               ...(token ? { Authorization: `Bearer ${token}` } : {}),
+              ...(activeCategory ? { 'X-Active-Category': activeCategory } : {}),
             },
             body: JSON.stringify({
               expectedCategory: activeCategory,
@@ -3001,20 +3015,27 @@ export default function JobCardsPage() {
     const targetId = jobCardId || selectedMovementJob?.id || '';
     const targetCardNo = selectedMovementJob?.jobCardNo || '';
     const targetCardObj = selectedMovementJob || jobCards.find((j) => j.id === targetId || j.jobCardNo === targetId);
+    if (targetCardObj && getCardCategory(targetCardObj) !== activeCategory) {
+      showToast(CATEGORY_MISMATCH_ERROR, 'error');
+      return;
+    }
+    if (targetCardObj && !canUserMoveStage(targetCardObj.currentStageName)) {
+      showToast('Monitoring Access Only: Stage ID accounts cannot complete or move job cards.', 'error');
+      return;
+    }
     const targetCardCat = targetCardObj ? getCardCategory(targetCardObj) : activeCategory;
     const isFlowScopedComp = targetCardCat === 'S' || targetCardCat === 'M';
     const targetFlowStages = isFlowScopedComp ? getFlowStagesForJob(targetCardObj) : PF01_STAGES;
     const completedIdx = Math.max(0, targetFlowStages.length - 1);
     const completedName = targetFlowStages[completedIdx] || PF01_STAGES[PF01_STAGES.length - 1];
 
-    // 1. INSTANT OPTIMISTIC UI & STORAGE UPDATE (0ms)
+    // 1. INSTANT OPTIMISTIC UI & STORAGE UPDATE (scoped strictly to target lot!)
     inFlightMovements.current.set(targetId, { stageIdx: completedIdx, stageName: completedName, timestamp: Date.now() });
-    if (targetCardNo) inFlightMovements.current.set(targetCardNo, { stageIdx: completedIdx, stageName: completedName, timestamp: Date.now() });
 
     let updatedList: JobCard[] = [];
     setJobCards((prev) => {
       updatedList = prev.map((j) => {
-        if (j.id === targetId || j.jobCardNo === targetId || (targetCardNo && j.jobCardNo === targetCardNo)) {
+        if (j.id === targetId || (!targetId && j.jobCardNo === targetCardNo)) {
           return {
             ...j,
             status: 'COMPLETED',
@@ -3034,23 +3055,32 @@ export default function JobCardsPage() {
     setSelectedMovementJob(null);
     showToast(`Job Card ${targetCardNo || targetId} marked as COMPLETED & Ready for Dispatch!`, 'success');
 
-    // 3. NON-BLOCKING BACKGROUND SYNC TO BACKEND
+    // 3. BACKGROUND SYNC TO BACKEND WITH ROLLBACK ON FAILURE
     (async () => {
       try {
-        const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null;
         const primaryTarget = encodeURIComponent(targetId || targetCardNo);
         const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 3500);
+        const timeoutId = setTimeout(() => controller.abort(), 15000);
 
-        await fetch(`${getApiBaseUrl()}/job-cards/${primaryTarget}/status`, {
-          method: 'PATCH',
+        const res = await fetch(`${getApiBaseUrl()}/job-cards/${primaryTarget}/move-stage`, {
+          method: 'POST',
           headers: getAuthHeaders(),
-          body: JSON.stringify({ status: 'COMPLETED', expectedCategory: activeCategory }),
+          body: JSON.stringify({ status: 'COMPLETED', expectedCategory: activeCategory, jobCardNo: targetCardNo }),
           signal: controller.signal,
         });
         clearTimeout(timeoutId);
-      } catch (err) {
-        console.warn('Failed to call backend status API, using client state update');
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          inFlightMovements.current.delete(targetId);
+          showToast(errData?.message || `Failed to complete Job Card (${res.status})`, 'error');
+          forceFreshOnNextPoll.current = true;
+          await fetchBackendJobCards();
+        }
+      } catch {
+        inFlightMovements.current.delete(targetId);
+        showToast('Network error while completing Job Card. Refreshing...', 'error');
+        forceFreshOnNextPoll.current = true;
+        await fetchBackendJobCards();
       }
     })();
   };
@@ -3067,7 +3097,7 @@ export default function JobCardsPage() {
       return;
     }
 
-    const masterPcb = selectedMovementJob.totalPcbQty || (selectedMovementJob.custPnlQty && selectedMovementJob.custPnlQty > 50 ? selectedMovementJob.custPnlQty : Math.round((selectedMovementJob.prodPnlQty || 0) * 4)) || 160;
+    const masterPcb = selectedMovementJob.totalPcbQty || (selectedMovementJob.custPnlQty && selectedMovementJob.custPnlQty > 0 ? selectedMovementJob.custPnlQty : Math.round((selectedMovementJob.prodPnlQty || 0) * 4)) || 0;
     const parsedMoveQty = typeof partialMoveQty === 'number' ? partialMoveQty : (parseInt(String(partialMoveQty), 10) || 0);
 
     if (parsedMoveQty <= 0 || parsedMoveQty >= masterPcb) {
@@ -3089,7 +3119,7 @@ export default function JobCardsPage() {
     }
     const nextStage = partialFlowStages[nextIndex];
     const remainingPcb = masterPcb - parsedMoveQty;
-    const totalArea = selectedMovementJob.custPnlAreaSqm || selectedMovementJob.prodPnlAreaSqm || 45;
+    const totalArea = selectedMovementJob.custPnlAreaSqm || selectedMovementJob.prodPnlAreaSqm || 0;
     const movedArea = Number(((parsedMoveQty * totalArea) / masterPcb).toFixed(2));
     const remArea = Number(((remainingPcb * totalArea) / masterPcb).toFixed(2));
     const effectiveReason = incompletePendingReason === 'Other / Custom Pending Reason' ? (incompleteCustomReason || 'Pending PCB Work') : incompletePendingReason;
@@ -3219,6 +3249,7 @@ export default function JobCardsPage() {
           headers: {
             'Content-Type': 'application/json',
             ...(token ? { Authorization: `Bearer ${token}` } : {}),
+            ...(activeCategory ? { 'X-Active-Category': activeCategory } : {}),
           },
           body: JSON.stringify({
             expectedCategory: activeCategory,
@@ -3432,7 +3463,7 @@ export default function JobCardsPage() {
           <td class="data-cell text-right font-mono" style="mso-number-format:'\\#\\,\\#\\#0'; color: ${j.rejectedPcbQty ? '#e11d48' : '#64748b'}; font-weight: bold;">${j.rejectedPcbQty || 0}</td>
           <td class="data-cell text-right font-mono" style="mso-number-format:'0\\.00';">${(j.prodPnlAreaSqm || 0).toFixed(2)} Sqm</td>
           <td class="data-cell text-center font-mono">${escHtml(stageDisplay)}</td>
-          <td class="data-cell text-center">${escHtml(statusBadge)}</td>
+          <td class="data-cell text-center">${statusBadge}</td>
           <td class="data-cell text-center font-mono">${j.subJobCards?.length || 1} Lot(s)</td>
           <td class="data-cell text-center" style="mso-number-format:'Short Date';">${escHtml(formatDisplayDate(j.createdAt))}</td>
         </tr>
@@ -3531,12 +3562,13 @@ export default function JobCardsPage() {
 
   // Helper to identify 100% completed or dispatched job cards
   const isCardCompleted = useCallback((jc: JobCard) => {
+    const jcCat = getCardCategory(jc);
+    const isLegacyPackStage = jcCat !== 'S' && (jc.currentStage === 'PF01-PACK' || jc.currentStage === 'PACKING');
     return (
       jc.status === 'COMPLETED' ||
       jc.status === 'DISPATCHED' ||
       jc.status === 'DELIVERED' ||
-      jc.currentStage === 'PF01-PACK' ||
-      jc.currentStage === 'PACKING' ||
+      isLegacyPackStage ||
       Boolean(jc.dispatches && jc.dispatches.length > 0)
     );
   }, []);
@@ -3616,6 +3648,13 @@ export default function JobCardsPage() {
     const matchesPriority = !colFilters.priority || jc.priority.toLowerCase().includes(colFilters.priority.toLowerCase());
     const matchesPndg = !colFilters.pndg || String(jc.totalPcbQty || jc.custPnlQty || '').includes(colFilters.pndg);
     const matchesRejection = !colFilters.rejection || String(jc.rejectedPcbQty || 0).includes(colFilters.rejection);
+    const matchesLaunch = !colFilters.launch || formatDateDisplay(jc.launchedAt || jc.createdAt).toLowerCase().includes(colFilters.launch.toLowerCase()) || String(jc.launchedAt || jc.createdAt || '').toLowerCase().includes(colFilters.launch.toLowerCase());
+    const matchesTarget = !colFilters.target || formatDateDisplay(jc.targetDate).toLowerCase().includes(colFilters.target.toLowerCase()) || String(jc.targetDate || '').toLowerCase().includes(colFilters.target.toLowerCase());
+    const matchesUnit = !colFilters.unit || String(jc.prodPnlQty || '').includes(colFilters.unit) || String(jc.custPnlQty || '').includes(colFilters.unit);
+    const matchesArea = !colFilters.area || String(jc.custPnlAreaSqm ?? jc.prodPnlAreaSqm ?? '').includes(colFilters.area);
+    const cardFlowLen = Math.max(1, getFlowStagesForJob(jc).length);
+    const cardPct = jc.status === 'UNLAUNCHED' || jc.status === 'CREATED' ? 0 : jc.status === 'COMPLETED' ? 100 : Math.round(((Math.max(0, jc.currentStageIndex ?? 0) + 1) / cardFlowLen) * 100);
+    const matchesProgress = !colFilters.progress || String(cardPct).includes(colFilters.progress);
 
     const matchesGlobal =
       !globalSearch ||
@@ -3638,7 +3677,7 @@ export default function JobCardsPage() {
                 ? isCardOverdue(jc)
                 : true;
 
-    return matchesWip && matchesProduct && matchesCode && matchesCust && matchesStage && matchesPriority && matchesPndg && matchesRejection && matchesGlobal && matchesRadio;
+    return matchesWip && matchesProduct && matchesCode && matchesCust && matchesStage && matchesPriority && matchesPndg && matchesRejection && matchesLaunch && matchesTarget && matchesUnit && matchesArea && matchesProgress && matchesGlobal && matchesRadio;
   });
 
   const totalPages = Math.max(1, Math.ceil(filteredCards.length / pageSize));
@@ -3726,7 +3765,7 @@ export default function JobCardsPage() {
   };
 
   const formatDateDisplay = (dateStr?: string) => {
-    if (!dateStr) return '08-Sep-26';
+    if (!dateStr) return '—';
     if (dateStr.includes('-') && dateStr.length >= 10) {
       const clean = dateStr.split('T')[0];
       const parts = clean.split('-');
@@ -4359,7 +4398,7 @@ export default function JobCardsPage() {
               >
                 <span>UNLAUNCHED</span>
                 <span className="px-1.5 py-0.2 bg-slate-950/10 rounded font-mono text-[10px]">
-                  {jobCards.filter((j) => j.status === 'UNLAUNCHED' || j.status === 'CREATED').length}
+                  {scopedCards.filter((j) => j.status === 'UNLAUNCHED' || j.status === 'CREATED').length}
                 </span>
               </button>
 
@@ -4805,7 +4844,7 @@ export default function JobCardsPage() {
                           {/* Pndg */}
                           <td className="py-2.5 px-3 border-r border-slate-200 font-mono text-right font-bold text-slate-900 whitespace-nowrap">
                             <span className="text-slate-900 font-black">
-                              {jc.totalPcbQty || (jc.custPnlQty && jc.custPnlQty > 50 ? jc.custPnlQty : (jc.prodPnlQty ? Math.round(jc.prodPnlQty * 4) : 160))}
+                              {jc.totalPcbQty || (jc.custPnlQty && jc.custPnlQty > 0 ? jc.custPnlQty : (jc.prodPnlQty ? Math.round(jc.prodPnlQty * 4) : 0))}
                             </span>
                           </td>
 
@@ -4895,7 +4934,7 @@ export default function JobCardsPage() {
                                     setFullMoveRejectQty(0);
                                     setFullMoveRemarks('');
                                     setFullMoveRemarkType('Clear Movement');
-                                    setPartialMoveQty(Math.max(1, Math.floor((jc.totalPcbQty || 160) / 2)));
+                                    setPartialMoveQty(Math.max(1, Math.floor((jc.totalPcbQty || 0) / 2)));
                                     setMovementTab('FULL');
                                   }}
                                   title="Open Stage Movement Options (Rejections, Remarks & Partial Splits)"
@@ -4970,7 +5009,7 @@ export default function JobCardsPage() {
                   );
                   const overdue = isCardOverdue(jc);
                   const displayArea = jc.custPnlAreaSqm ? jc.custPnlAreaSqm.toFixed(2) : (jc.prodPnlAreaSqm ? jc.prodPnlAreaSqm.toFixed(2) : '0.00');
-                  const displayPendingQty = jc.totalPcbQty || (jc.custPnlQty && jc.custPnlQty > 50 ? jc.custPnlQty : (jc.prodPnlQty ? Math.round(jc.prodPnlQty * 4) : 160));
+                  const displayPendingQty = jc.totalPcbQty || (jc.custPnlQty && jc.custPnlQty > 0 ? jc.custPnlQty : (jc.prodPnlQty ? Math.round(jc.prodPnlQty * 4) : 0));
                   const hasRejections = Number(jc.rejectedPcbQty || 0) > 0;
 
                   return (
@@ -5143,7 +5182,7 @@ export default function JobCardsPage() {
                                 setFullMoveRejectQty(0);
                                 setFullMoveRemarks('');
                                 setFullMoveRemarkType('Clear Movement');
-                                setPartialMoveQty(Math.max(1, Math.floor((jc.totalPcbQty || 160) / 2)));
+                                setPartialMoveQty(Math.max(1, Math.floor((jc.totalPcbQty || 0) / 2)));
                                 setMovementTab('FULL');
                               }}
                               className="flex-1 py-2 px-3 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 cursor-pointer shadow-xs active:scale-95 transition-all"
@@ -5493,7 +5532,7 @@ export default function JobCardsPage() {
                       const isDelivered = latestDispatch?.deliveryStatus === 'DELIVERED' || jc.status === 'DELIVERED';
                       const isDispatched = hasDispatch && !isDelivered;
 
-                      const targetQty = jc.totalPcbQty || 160;
+                      const targetQty = jc.totalPcbQty || 0;
                       const rejQty = jc.rejectedPcbQty || 0;
                       const goodQty = Math.max(0, targetQty - rejQty);
 
@@ -5590,7 +5629,7 @@ export default function JobCardsPage() {
 
                           {/* 11. Area */}
                           <td className="py-2.5 px-3 border-r border-slate-200 font-mono text-right font-bold text-emerald-700 whitespace-nowrap">
-                            {jc.custPnlAreaSqm ? jc.custPnlAreaSqm.toFixed(2) : (jc.prodPnlAreaSqm ? jc.prodPnlAreaSqm.toFixed(2) : '45.00')}
+                            {jc.custPnlAreaSqm ? jc.custPnlAreaSqm.toFixed(2) : (jc.prodPnlAreaSqm ? jc.prodPnlAreaSqm.toFixed(2) : '0.00')}
                           </td>
 
                           {/* 12. Stage */}
@@ -6589,7 +6628,7 @@ export default function JobCardsPage() {
 
                           {(() => {
                             const sum = launchForm.customSplits.reduce((acc, curr) => acc + (Number(curr.qty) || 0), 0);
-                            const target = Number(launchForm.totalPcbQty) || 160;
+                            const target = Number(launchForm.totalPcbQty) || 0;
                             const isValid = sum === target;
                             return (
                               <div className={`p-3 rounded-md text-xs sm:text-sm font-bold flex items-center justify-between border ${isValid ? 'bg-emerald-50 text-emerald-800 border-emerald-200' : 'bg-rose-50 text-rose-800 border-rose-200'}`}>
@@ -6930,7 +6969,7 @@ export default function JobCardsPage() {
                             <div className="text-center">
                               <span className="text-[10px] font-mono font-bold text-slate-400 uppercase tracking-wider block">Quantity</span>
                               <strong className="text-indigo-700 font-mono text-sm block mt-0.5 font-black">
-                                {selectedMovementJob.totalPcbQty || (selectedMovementJob.custPnlQty && selectedMovementJob.custPnlQty > 50 ? selectedMovementJob.custPnlQty : Math.round((selectedMovementJob.prodPnlQty || 0) * 4))} PCBs
+                                {selectedMovementJob.totalPcbQty || (selectedMovementJob.custPnlQty && selectedMovementJob.custPnlQty > 0 ? selectedMovementJob.custPnlQty : Math.round((selectedMovementJob.prodPnlQty || 0) * 4))} PCBs
                               </strong>
                             </div>
                             <div className="text-center border-x border-slate-200/90 px-1">
@@ -7056,7 +7095,7 @@ export default function JobCardsPage() {
                           <div className="bg-slate-50/80 p-3 rounded-xl border border-slate-200/70 shadow-2xs hover:border-slate-300 transition-colors">
                             <span className="text-[10px] text-slate-400 font-mono uppercase block font-bold tracking-wider">TOTAL PCB QTY</span>
                             <strong className="text-indigo-700 font-mono font-black block mt-0.5 text-sm">
-                              {selectedMovementJob.totalPcbQty || (selectedMovementJob.custPnlQty && selectedMovementJob.custPnlQty > 50 ? selectedMovementJob.custPnlQty : Math.round((selectedMovementJob.prodPnlQty || 0) * 4))} PCBs
+                              {selectedMovementJob.totalPcbQty || (selectedMovementJob.custPnlQty && selectedMovementJob.custPnlQty > 0 ? selectedMovementJob.custPnlQty : Math.round((selectedMovementJob.prodPnlQty || 0) * 4))} PCBs
                             </strong>
                           </div>
 
@@ -7140,12 +7179,12 @@ export default function JobCardsPage() {
                                 Sub-Job Lots Breakdown ({selectedMovementJob.subJobCards.length})
                               </h5>
                               <span className="text-xs text-slate-700 font-mono font-bold bg-slate-100 px-2.5 py-0.5 rounded-lg border border-slate-200">
-                                Total: {selectedMovementJob.totalPcbQty || (selectedMovementJob.custPnlQty && selectedMovementJob.custPnlQty > 50 ? selectedMovementJob.custPnlQty : Math.round((selectedMovementJob.prodPnlQty || 0) * 4))} PCBs
+                                Total: {selectedMovementJob.totalPcbQty || (selectedMovementJob.custPnlQty && selectedMovementJob.custPnlQty > 0 ? selectedMovementJob.custPnlQty : Math.round((selectedMovementJob.prodPnlQty || 0) * 4))} PCBs
                               </span>
                             </div>
                             <div className="space-y-2 max-h-56 overflow-y-auto pr-0.5">
                               {selectedMovementJob.subJobCards.map((sub) => {
-                                const sPcb = (sub as any).totalPcbQty || (sub as any).qty || selectedMovementJob.totalPcbQty || 160;
+                                const sPcb = (sub as any).totalPcbQty || (sub as any).qty || selectedMovementJob.totalPcbQty || 0;
 
                                 return (
                                   <div key={sub.id} className="bg-slate-50/80 p-2.5 sm:p-3 rounded-xl border border-slate-200/80 space-y-1.5 text-xs font-sans shadow-2xs hover:border-blue-400 transition-all">
@@ -7255,7 +7294,7 @@ export default function JobCardsPage() {
                     );
                   }
 
-                  const currentTotalPcb = selectedMovementJob.totalPcbQty || (selectedMovementJob.custPnlQty && selectedMovementJob.custPnlQty > 50 ? selectedMovementJob.custPnlQty : Math.round((selectedMovementJob.prodPnlQty || 0) * 4)) || 160;
+                  const currentTotalPcb = selectedMovementJob.totalPcbQty || (selectedMovementJob.custPnlQty && selectedMovementJob.custPnlQty > 0 ? selectedMovementJob.custPnlQty : Math.round((selectedMovementJob.prodPnlQty || 0) * 4)) || 0;
                   const parsedRejectQty = Math.min(Math.max(0, Number(fullMoveRejectQty) || 0), currentTotalPcb);
                   const movingPcbQty = Math.max(0, currentTotalPcb - parsedRejectQty);
                   const isRejectionRemarksNeeded = parsedRejectQty > 0 && !fullMoveRemarks.trim();
@@ -7324,7 +7363,7 @@ export default function JobCardsPage() {
                             <div className="bg-white/80 border border-slate-200 p-2 sm:p-2.5 rounded-xl text-center">
                               <span className="text-[10px] text-slate-400 font-mono font-bold block uppercase">Total Area</span>
                               <span className="text-xs sm:text-sm font-black font-mono text-slate-800 block mt-0.5">
-                                {selectedMovementJob.custPnlAreaSqm || selectedMovementJob.prodPnlAreaSqm || 45} Sqm
+                                {selectedMovementJob.custPnlAreaSqm || selectedMovementJob.prodPnlAreaSqm || 0} Sqm
                               </span>
                             </div>
                             <div className="col-span-2 sm:col-span-1 bg-white/80 border border-slate-200 p-2 sm:p-2.5 rounded-xl text-center">
@@ -7510,13 +7549,13 @@ export default function JobCardsPage() {
                     );
                   }
 
-                  const masterPcb = selectedMovementJob.totalPcbQty || (selectedMovementJob.custPnlQty && selectedMovementJob.custPnlQty > 50 ? selectedMovementJob.custPnlQty : Math.round((selectedMovementJob.prodPnlQty || 0) * 4)) || 160;
+                  const masterPcb = selectedMovementJob.totalPcbQty || (selectedMovementJob.custPnlQty && selectedMovementJob.custPnlQty > 0 ? selectedMovementJob.custPnlQty : Math.round((selectedMovementJob.prodPnlQty || 0) * 4)) || 0;
                   const parsedMoveQty = typeof partialMoveQty === 'number' ? partialMoveQty : (parseInt(String(partialMoveQty), 10) || 0);
-                  const validMoveQty = Math.min(Math.max(1, parsedMoveQty), Math.max(1, masterPcb - 1));
+                  const validMoveQty = masterPcb > 1 ? Math.min(Math.max(1, parsedMoveQty), masterPcb - 1) : 0;
                   const remPcb = Math.max(0, masterPcb - validMoveQty);
-                  const totalArea = selectedMovementJob.custPnlAreaSqm || selectedMovementJob.prodPnlAreaSqm || 45;
-                  const movedArea = Number(((validMoveQty * totalArea) / masterPcb).toFixed(2));
-                  const remArea = Number(((remPcb * totalArea) / masterPcb).toFixed(2));
+                  const totalArea = selectedMovementJob.custPnlAreaSqm || selectedMovementJob.prodPnlAreaSqm || 0;
+                  const movedArea = masterPcb > 0 ? Number(((validMoveQty * totalArea) / masterPcb).toFixed(2)) : 0;
+                  const remArea = masterPcb > 0 ? Number(((remPcb * totalArea) / masterPcb).toFixed(2)) : 0;
                   const partMovStages = getFlowStagesForJob(selectedMovementJob);
                   const partMovCat = getCardCategory(selectedMovementJob);
                   const currentStageIdx = (partMovCat === 'S' || partMovCat === 'M')
@@ -7719,7 +7758,7 @@ export default function JobCardsPage() {
           (acc, j) =>
             acc +
             (j.totalPcbQty ||
-              (j.custPnlQty && j.custPnlQty > 50 ? j.custPnlQty : (j.prodPnlQty || 0) * 4)),
+              (j.custPnlQty && j.custPnlQty > 0 ? j.custPnlQty : (j.prodPnlQty || 0) * 4)),
           0,
         );
         const drawerTotalSqm = drawerActiveCards.reduce((acc, j) => acc + (j.prodPnlAreaSqm || 0), 0);
@@ -8272,7 +8311,7 @@ export default function JobCardsPage() {
                 <div className="space-y-1 bg-white p-3 rounded-xl border border-slate-200 font-mono text-[11px]">
                   <div><span className="text-slate-400">Customer Part:</span> <strong className="text-slate-800">{deleteConfirmCard.customerPartNo}</strong></div>
                   <div><span className="text-slate-400">Customer Code:</span> <strong className="text-slate-800">{deleteConfirmCard.customerCode}</strong></div>
-                  <div><span className="text-slate-400 font-mono">Quantity:</span> <strong className="text-indigo-700">{deleteConfirmCard.totalPcbQty || (deleteConfirmCard.custPnlQty && deleteConfirmCard.custPnlQty > 50 ? deleteConfirmCard.custPnlQty : (deleteConfirmCard.prodPnlQty * 4))} PCBs</strong></div>
+                  <div><span className="text-slate-400 font-mono">Quantity:</span> <strong className="text-indigo-700">{deleteConfirmCard.totalPcbQty || (deleteConfirmCard.custPnlQty && deleteConfirmCard.custPnlQty > 0 ? deleteConfirmCard.custPnlQty : (deleteConfirmCard.prodPnlQty * 4))} PCBs</strong></div>
                 </div>
                 <p className="text-[11px] text-rose-600 font-bold flex items-center gap-1">
                   <AlertCircle className="w-3.5 h-3.5 shrink-0" /> This will delete all associated sub-lots & stage logs. Action cannot be undone!
@@ -8498,7 +8537,7 @@ export default function JobCardsPage() {
                   const totalBatchQty = historyModalJob.totalPcbQty || historyModalJob.custPnlQty || historyModalJob.totalQty || 0;
                   const goodQty = Math.max(0, totalBatchQty - totalScrapQty);
                   const yieldPercent = totalBatchQty > 0 ? ((goodQty / totalBatchQty) * 100).toFixed(1) : '100.0';
-                  const activeStage = historyModalJob.currentStageName || PF01_STAGES[historyModalJob.currentStageIndex || 0] || '1. SHEARING';
+                  const activeStage = historyModalJob.currentStageName || getFlowStagesForJob(historyModalJob)[historyModalJob.currentStageIndex || 0] || '1. SHEARING';
                   const isCompleted = historyModalJob.status === 'COMPLETED';
                   const isUnlaunched = historyModalJob.status === 'UNLAUNCHED';
 
@@ -8716,17 +8755,45 @@ export default function JobCardsPage() {
                     <button
                       type="button"
                       onClick={() => {
+                        const csvSafe = (val: unknown) => {
+                          const raw = val === null || val === undefined ? '' : String(val);
+                          const neutralized = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+                          return `"${neutralized.replace(/"/g, '""')}"`;
+                        };
                         let csvContent = "Step No,Date & Time,Job Card No,Sub Lot,Process Stage,Event Type,Qty Received,Qty Forwarded,Qty Rejected,Operator Name,Operator ID / Email,Operator Role,Remarks\n";
-                        historyLogs.forEach((l: any, i: number) => {
-                          const dateStr = l.createdAt ? new Date(l.createdAt).toLocaleString('en-GB') : '-';
-                          const stageName = `"${(l.stage?.name || l.stageName || '-').replace(/"/g, '""')}"`;
-                          const subNo = l.subJobCard?.subJobCardNo || historyModalJob.jobCardNo;
-                          const eventType = l.remarkType || 'STAGE_MOVEMENT';
-                          const opName = `"${(l.createdBy?.name || 'Operator').replace(/"/g, '""')}"`;
-                          const opEmailOrId = `"${(l.createdBy?.email || l.createdBy?.id || l.createdById || '-').replace(/"/g, '""')}"`;
-                          const opRole = `"${(l.createdBy?.role?.name || l.createdBy?.role || 'Staff').replace(/"/g, '""')}"`;
-                          const remarkStr = `"${(l.remarks || l.rejectionReason || '').replace(/"/g, '""')}"`;
-                          csvContent += `${historyLogs.length - i},${dateStr},${historyModalJob.jobCardNo},${subNo},${stageName},${eventType},${l.qtyReceived || 0},${l.qtyForwarded || 0},${l.qtyRejected || 0},${opName},${opEmailOrId},${opRole},${remarkStr}\n`;
+                        const qLower = historySearchQuery.trim().toLowerCase();
+                        const exportLogs = historyLogs.filter((l: any) => {
+                          const isRejLog = (Number(l.qtyRejected) || 0) > 0 || String(l.remarkType || '').toUpperCase().includes('REJECT');
+                          const isIncLog = !isRejLog && (l.remarkType === 'INCOMPLETE_MOVEMENT' || String(l.remarkType || '').includes('SPLIT'));
+                          if (historyFilterType === 'REJECTION' && !isRejLog) return false;
+                          if (historyFilterType === 'INCOMPLETE' && !isIncLog) return false;
+                          if (historyFilterType === 'FORWARD' && (isRejLog || isIncLog)) return false;
+                          if (!qLower) return true;
+                          return (
+                            String(l.stage?.name || l.stageName || '').toLowerCase().includes(qLower) ||
+                            String(l.remarks || l.rejectionReason || '').toLowerCase().includes(qLower) ||
+                            String(l.subJobCard?.subJobCardNo || '').toLowerCase().includes(qLower) ||
+                            String(l.createdBy?.name || '').toLowerCase().includes(qLower)
+                          );
+                        });
+                        exportLogs.forEach((l: any, i: number) => {
+                          const dateStr = l.createdAt ? new Date(l.createdAt).toLocaleString('en-GB', { timeZone: 'Asia/Kolkata' }) : '-';
+                          const row = [
+                            exportLogs.length - i,
+                            dateStr,
+                            historyModalJob.jobCardNo,
+                            l.subJobCard?.subJobCardNo || historyModalJob.jobCardNo,
+                            l.stage?.name || l.stageName || '-',
+                            l.remarkType || 'STAGE_MOVEMENT',
+                            l.qtyReceived ?? 0,
+                            l.qtyForwarded ?? 0,
+                            l.qtyRejected ?? 0,
+                            l.createdBy?.name || 'Operator',
+                            l.createdBy?.email || '',
+                            l.createdBy?.role?.name || l.createdBy?.role || 'Staff',
+                            l.remarks || l.rejectionReason || '',
+                          ];
+                          csvContent += `${row.map(csvSafe).join(',')}\n`;
                         });
                         const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
                         const blobUrl = URL.createObjectURL(blob);
@@ -8791,7 +8858,7 @@ export default function JobCardsPage() {
                   }
 
                   if (filtered.length === 0) {
-                    const activeStage = historyModalJob.currentStageName || PF01_STAGES[historyModalJob.currentStageIndex || 0] || '1. SHEARING';
+                    const activeStage = historyModalJob.currentStageName || getFlowStagesForJob(historyModalJob)[historyModalJob.currentStageIndex || 0] || '1. SHEARING';
                     return (
                       <div className="py-24 text-center space-y-3 max-w-lg mx-auto font-quicksand">
                         <div className="w-14 h-14 rounded-2xl bg-slate-100 flex items-center justify-center mx-auto text-slate-400">
@@ -8807,7 +8874,7 @@ export default function JobCardsPage() {
                     );
                   }
 
-                  const activeStage = historyModalJob.currentStageName || PF01_STAGES[historyModalJob.currentStageIndex || 0] || '1. SHEARING';
+                  const activeStage = historyModalJob.currentStageName || getFlowStagesForJob(historyModalJob)[historyModalJob.currentStageIndex || 0] || '1. SHEARING';
                   const isCompleted = historyModalJob.status === 'COMPLETED';
 
                   // ── VIEW 1: TIMELINE VIEW (Wide & Spacious) ──
@@ -8844,15 +8911,15 @@ export default function JobCardsPage() {
                         <div className="relative pl-7 space-y-4 before:content-[''] before:absolute before:left-3 before:top-4 before:bottom-4 before:w-0.5 before:bg-slate-200">
                           {filtered.map((log: any, idx: number) => {
                             const dateObj = log.createdAt ? new Date(log.createdAt) : null;
-                            const dateStr = dateObj ? dateObj.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '-';
-                            const timeStr = dateObj ? dateObj.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '';
+                            const dateStr = dateObj ? dateObj.toLocaleDateString('en-GB', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', year: 'numeric' }) : '-';
+                            const timeStr = dateObj ? dateObj.toLocaleTimeString('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '';
 
                             const isRej = (Number(log.qtyRejected) || 0) > 0 || String(log.remarkType || '').toUpperCase().includes('REJECT');
                             const isCreated = String(log.remarkType || '').includes('JOB_CREATED') || String(log.id || '').includes('job-created');
                             const isInit = String(log.remarkType || '').includes('INITIAL_LAUNCH') || String(log.id || '').includes('initial-launch');
                             const isComp = String(log.remarkType || '').includes('JOB_COMPLETED') || String(log.id || '').includes('completed-summary');
                             const isSplit = String(log.remarkType || '').includes('SPLIT');
-                            const isInc = !isRej && (isSplit || log.remarkType === 'INCOMPLETE_MOVEMENT' || ((log.qtyForwarded || 0) < (log.qtyReceived || 0) && (log.qtyReceived || 0) > 0));
+                            const isInc = !isRej && (isSplit || log.remarkType === 'INCOMPLETE_MOVEMENT' || ((log.qtyForwarded ?? 0) < (log.qtyReceived ?? 0) && (log.qtyReceived ?? 0) > 0));
 
                             const stageName = log.stage?.name || log.stageName || 'Stage Movement';
                             const subNo = log.subJobCard?.subJobCardNo || historyModalJob.jobCardNo;
@@ -8861,7 +8928,7 @@ export default function JobCardsPage() {
                             const opDept = log.createdBy?.department?.name || '';
                             const opEmail = log.createdBy?.email || '';
                             const opId = log.createdBy?.id || log.createdById || '';
-                            const opDisplayId = opEmail ? opEmail : (opId && opId !== 'system' && opId !== 'planner' ? (opId.length > 12 ? `${opId.slice(0, 8)}...` : opId) : (log.createdById || ''));
+                            const opDisplayId = opEmail ? opEmail : (opId && opId !== 'system' && opId !== 'planner' && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(opId) ? opId : '');
                             const stepNumber = filtered.length - idx;
 
                             return (
@@ -8948,7 +9015,7 @@ export default function JobCardsPage() {
                                     <div className="flex items-center gap-1.5 text-slate-700 font-medium">
                                       <span className="text-[10px] sm:text-[11px] text-slate-400 uppercase font-mono font-bold">Qty:</span>
                                       <span className="font-mono font-bold text-slate-900 bg-slate-100 px-2 py-0.5 rounded border border-slate-200">
-                                        {log.qtyForwarded || log.qtyReceived || 0} PCBs Passed
+                                        {log.qtyForwarded ?? log.qtyReceived ?? 0} PCBs Passed
                                       </span>
                                     </div>
 
@@ -9018,13 +9085,14 @@ export default function JobCardsPage() {
                         <tbody className="divide-y divide-slate-100 text-slate-800">
                           {filtered.map((log: any, idx: number) => {
                             const dateObj = log.createdAt ? new Date(log.createdAt) : null;
-                            const dateStr = dateObj ? dateObj.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '-';
-                            const timeStr = dateObj ? dateObj.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '';
+                            const dateStr = dateObj ? dateObj.toLocaleDateString('en-GB', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', year: 'numeric' }) : '-';
+                            const timeStr = dateObj ? dateObj.toLocaleTimeString('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '';
                             const isRej = (Number(log.qtyRejected) || 0) > 0 || String(log.remarkType || '').toUpperCase().includes('REJECT');
                             const isCreated = String(log.remarkType || '').includes('JOB_CREATED') || String(log.id || '').includes('job-created');
                             const isInit = String(log.remarkType || '').includes('INITIAL_LAUNCH') || String(log.id || '').includes('initial-launch');
                             const isComp = String(log.remarkType || '').includes('JOB_COMPLETED') || String(log.id || '').includes('completed-summary');
                             const isSplit = String(log.remarkType || '').includes('SPLIT');
+                            const isInc = !isRej && (isSplit || log.remarkType === 'INCOMPLETE_MOVEMENT' || ((log.qtyForwarded ?? 0) < (log.qtyReceived ?? 0) && (log.qtyReceived ?? 0) > 0));
                             const stageName = log.stage?.name || log.stageName || 'Stage';
                             const subNo = log.subJobCard?.subJobCardNo || historyModalJob.jobCardNo;
                             const opName = log.createdBy?.name || 'Operator';
@@ -9032,7 +9100,7 @@ export default function JobCardsPage() {
                             const opDept = log.createdBy?.department?.name || '';
                             const opEmail = log.createdBy?.email || '';
                             const opId = log.createdBy?.id || log.createdById || '';
-                            const opDisplayId = opEmail ? opEmail : (opId && opId !== 'system' && opId !== 'planner' ? (opId.length > 12 ? `${opId.slice(0, 8)}...` : opId) : (log.createdById || ''));
+                            const opDisplayId = opEmail ? opEmail : (opId && opId !== 'system' && opId !== 'planner' && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(opId) ? opId : '');
                             const stepNumber = filtered.length - idx;
 
                             return (
@@ -9073,6 +9141,10 @@ export default function JobCardsPage() {
                                     <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-50 text-amber-800 border border-amber-200">
                                       Lot Split
                                     </span>
+                                  ) : isInc ? (
+                                    <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-50 text-amber-800 border border-amber-200">
+                                      Partial Movement
+                                    </span>
                                   ) : (
                                     <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
                                       Forwarded
@@ -9080,7 +9152,7 @@ export default function JobCardsPage() {
                                   )}
                                 </td>
                                 <td className="py-3.5 px-4 text-right font-mono font-bold text-slate-900 text-sm">
-                                  {log.qtyForwarded || log.qtyReceived || 0} PCBs
+                                  {log.qtyForwarded ?? log.qtyReceived ?? 0} PCBs
                                   {log.qtyRejected > 0 && (
                                     <div className="text-xs text-rose-600">({log.qtyRejected} scrap)</div>
                                   )}
@@ -9191,7 +9263,7 @@ export default function JobCardsPage() {
                   <div>
                     <span className="text-[10px] font-bold text-slate-400 uppercase">Good Qty Ready</span>
                     <div className="font-black font-mono text-emerald-700">
-                      {Math.max(0, (dispatchTargetJob.totalPcbQty || 160) - (dispatchTargetJob.rejectedPcbQty || 0))} PCBs
+                      {Math.max(0, (dispatchTargetJob.totalPcbQty || 0) - (dispatchTargetJob.rejectedPcbQty || 0))} PCBs
                     </div>
                   </div>
                 </div>
@@ -9207,7 +9279,7 @@ export default function JobCardsPage() {
                         type="number"
                         required
                         min={1}
-                        max={Math.max(1, (dispatchTargetJob.totalPcbQty || 160) - (dispatchTargetJob.rejectedPcbQty || 0))}
+                        max={Math.max(1, (dispatchTargetJob.totalPcbQty || 0) - (dispatchTargetJob.rejectedPcbQty || 0))}
                         value={dispatchForm.dispatchedQty}
                         onChange={(e) => setDispatchForm({ ...dispatchForm, dispatchedQty: Number(e.target.value) })}
                         className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-mono font-bold focus:outline-none focus:border-blue-500 focus:bg-white"

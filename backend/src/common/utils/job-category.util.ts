@@ -160,7 +160,7 @@ export function normalizeCategory(value?: string | null): JobCategory | null {
 
 export function detectCategoryFromPartCode(rfePartCode?: string | null): JobCategory | null {
   const code = String(rfePartCode || '').trim().toUpperCase();
-  if (!code) return null;
+  if (!code || code.startsWith('SPEC-')) return null;
   const firstChar = code.charAt(0);
   if (firstChar === 'D' || firstChar === 'S' || firstChar === 'M') {
     return firstChar;
@@ -180,8 +180,8 @@ export function detectCategoryFromFlowName(flowName?: string | null): JobCategor
   ) {
     return 'S';
   }
-  if (upper.startsWith('MF-') || upper.startsWith('M-') || upper.startsWith('M ')) return 'M';
-  if (upper.startsWith('PF-') || upper.startsWith('DF-') || upper.startsWith('D-') || upper.startsWith('D ')) return 'D';
+  if (upper.startsWith('MF-') || upper.startsWith('M1') || upper.startsWith('M2') || upper.startsWith('M-') || upper.startsWith('M ')) return 'M';
+  if (upper.startsWith('PF-') || upper.startsWith('PF01') || upper.startsWith('DF-') || upper.startsWith('D1') || upper.startsWith('D-') || upper.startsWith('D ')) return 'D';
   return null;
 }
 

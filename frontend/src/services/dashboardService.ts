@@ -1,6 +1,6 @@
 import { getApiBaseUrl, fetchApi } from '@/lib/utils';
 import { getActiveCategoryOrNull } from '@/lib/active-module';
-import { SF01_DEFAULT_STAGES, SF02_DEFAULT_STAGES } from '@/lib/job-category';
+import { PF01_DEFAULT_STAGES, SF01_DEFAULT_STAGES, SF02_DEFAULT_STAGES } from '@/lib/job-category';
 
 export interface KpiMetrics {
   monthRejectionPercent: number;
@@ -466,6 +466,85 @@ function alignSDashboardToFlow(data: LiveDashboardData, flow?: string): LiveDash
   };
 }
 
+const D_STAGE_COLORS = ['#3B82F6', '#10B981', '#6366F1', '#F59E0B', '#EC4899', '#8B5CF6', '#14B8A6', '#F97316', '#06B6D4', '#84CC16', '#E11D48'];
+
+const formatDStageName = (raw: string): string => {
+  const clean = String(raw || '').replace(/^\d+[\.\s\-]+/, '').trim();
+  const upper = clean.toUpperCase();
+  if (upper === 'SHEARING') return 'Shearing';
+  if (upper === 'DRILLING') return 'Drilling';
+  if (upper === 'DRL-QC') return 'Drill QC';
+  if (upper === 'DML') return 'DML Line';
+  if (upper === 'PIT') return 'Photo Image (PIT)';
+  if (upper === 'PIT-QC') return 'PIT QC';
+  if (upper === 'PLATING') return 'Plating';
+  if (upper === 'ETCHING') return 'Etching';
+  if (upper === 'PREMASK-QC/AOI') return 'AOI / Inspection';
+  if (upper === 'PISM') return 'Solder Mask';
+  if (upper === 'PISM-QC') return 'Mask QC';
+  if (upper === 'LEGEND PRINT') return 'Legend Print';
+  if (upper === 'HASL') return 'HASL Finish';
+  if (upper === 'HASL-QC') return 'HASL QC';
+  if (upper === 'ROUTING') return 'CNC Routing';
+  if (upper === 'VG') return 'V-Grooving';
+  if (upper === 'BBT') return 'BBT Testing';
+  if (upper === 'FQC (AI)') return 'Final QC';
+  if (upper === 'PDI-AQL') return 'PDI Inspection';
+  if (upper === 'PACKING') return 'Packing';
+  return clean;
+};
+
+const defaultD20Stages: DeptProductionRow[] = PF01_DEFAULT_STAGES.map((st, idx) => {
+  const deptName = formatDStageName(st);
+  const shortCode = st.replace(/^\d+[\.\s\-]+/, '').replace(/[^A-Za-z0-9]/g, '').toUpperCase().slice(0, 8);
+  return {
+    rank: idx + 1,
+    department: deptName,
+    shortCode,
+    color: D_STAGE_COLORS[idx % D_STAGE_COLORS.length],
+    targetSqm: 25,
+    todayProductionSqm: 0,
+    achievementPercent: 0,
+    runningJobs: 0,
+    waitingJobs: 0,
+    holdJobs: 0,
+  };
+});
+
+const dFallbackDashboardData: LiveDashboardData = {
+  ...fallbackDashboardData,
+  deptProductionBarChart: defaultD20Stages.map((d) => ({
+    name: d.shortCode,
+    fullName: d.department,
+    sqm: d.todayProductionSqm,
+    target: d.targetSqm,
+    color: d.color,
+  })),
+  deptProductionTable: defaultD20Stages,
+  pipelineStages: [
+    ...defaultD20Stages.map((d) => ({
+      name: d.department,
+      shortCode: d.shortCode,
+      color: d.color,
+      todaySqm: 0,
+      running: 0,
+      waiting: 0,
+      hold: 0,
+      isDispatch: false,
+    })),
+    {
+      name: 'DISPATCH',
+      shortCode: 'DSP',
+      color: '#059669',
+      todaySqm: 0,
+      running: 0,
+      waiting: 0,
+      hold: 0,
+      isDispatch: true,
+    },
+  ],
+};
+
 export async function fetchLiveProductionDashboard(shift?: string, flow?: string): Promise<LiveDashboardData & { isFallback?: boolean }> {
   const activeCat = getActiveCategoryOrNull();
   try {
@@ -487,6 +566,11 @@ export async function fetchLiveProductionDashboard(shift?: string, flow?: string
   } catch (err) {
     console.warn('Live production dashboard API call failed, falling back to local dataset:', err);
   }
-  const fb = activeCat === 'S' ? alignSDashboardToFlow(fallbackDashboardData, flow) : fallbackDashboardData;
+  const fb =
+    activeCat === 'S'
+      ? alignSDashboardToFlow(fallbackDashboardData, flow)
+      : activeCat === 'D'
+        ? dFallbackDashboardData
+        : fallbackDashboardData;
   return { ...fb, isFallback: true };
 }

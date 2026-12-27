@@ -29,6 +29,7 @@ import {
 interface ProcessFlowMaster {
   id: string;
   name: string;
+  category?: string;
   totalSteps?: number;
   steps?: {
     stepOrder: number;
@@ -119,7 +120,7 @@ export default function ProductsPage() {
     return () => window.removeEventListener("erp-module-changed", syncModule);
   }, []);
 
-  useEffect(() => {
+  const loadProductsData = () => {
     setLoading(true);
     Promise.all([
       fetchApi('/products?allRevisions=true').then((res) => (res.ok ? res.json() : [])).catch(() => []),
@@ -149,6 +150,13 @@ export default function ProductsPage() {
       })
       .catch((err) => console.warn('Products fetch error:', err))
       .finally(() => setLoading(false));
+  };
+
+  useEffect(() => {
+    loadProductsData();
+    const onModuleChange = () => loadProductsData();
+    window.addEventListener("erp-module-changed", onModuleChange);
+    return () => window.removeEventListener("erp-module-changed", onModuleChange);
   }, []);
 
   const handleOpenAdd = () => {
@@ -568,7 +576,7 @@ export default function ProductsPage() {
                         {prod.copperWeight}
                       </span>
                       <span className="px-2 py-0.5 rounded bg-indigo-50 border border-indigo-200 text-indigo-700 truncate max-w-[120px]">
-                        {prod.surfaceFinish.split(" ")[0]}
+                        {(prod.surfaceFinish || '—').split(" ")[0]}
                       </span>
                     </div>
                     <div className="text-[11px] text-slate-500 mt-1">
@@ -757,7 +765,9 @@ export default function ProductsPage() {
                     }
                     className="w-full bg-white border border-slate-200 rounded-xl px-3.5 py-2 text-blue-600 font-bold font-mono text-xs focus:outline-none focus:border-blue-500"
                   >
-                    {flows.map((fl) => (
+                    {flows
+                      .filter((fl) => !lockedCategory || fl.category === lockedCategory)
+                      .map((fl) => (
                       <option key={fl.id} value={fl.id}>
                         {fl.name} ({fl.totalSteps || fl.steps?.length || 10}{" "}
                         Stages)
@@ -1128,7 +1138,7 @@ export default function ProductsPage() {
                       <span className="text-slate-500 block text-[10px]">
                         FINISH & MASK:
                       </span>
-                      {rev.surfaceFinish.split(" ")[0]} | {rev.solderMask}
+                      {(rev.surfaceFinish || '—').split(" ")[0]} | {rev.solderMask}
                     </div>
                     <div>
                       <span className="text-slate-500 block text-[10px]">
@@ -1265,7 +1275,9 @@ export default function ProductsPage() {
                     }
                     className="w-full bg-white border border-slate-200 rounded-xl px-3.5 py-2 text-blue-600 font-bold font-mono text-xs focus:outline-none focus:border-blue-500"
                   >
-                    {flows.map((fl) => (
+                    {flows
+                      .filter((fl) => !lockedCategory || fl.category === lockedCategory)
+                      .map((fl) => (
                       <option key={fl.id} value={fl.id}>
                         {fl.name} ({fl.totalSteps || fl.steps?.length || 10}{" "}
                         Stages)
