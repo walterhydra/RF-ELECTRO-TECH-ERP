@@ -6,6 +6,24 @@ export const ACTIVE_MODULE_STORAGE_KEY = 'erp_active_module';
 export const ACTIVE_MODULE_COOKIE_KEY = 'rf_active_module';
 const JOB_CARDS_CACHE_KEY = 'rf_electro_job_cards_v3';
 
+export function getJobCardsCacheKey(mode?: ErpModuleMode): string {
+  const effective = mode || getActiveModule();
+  return `${JOB_CARDS_CACHE_KEY}_${effective}`;
+}
+
+export function clearAllJobCardsCaches(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.removeItem(JOB_CARDS_CACHE_KEY);
+    const modes: ErpModuleMode[] = ['ALL', 'S', 'D', 'M', 'QA', 'RM_STORE', 'MAINTENANCE'];
+    for (const m of modes) {
+      localStorage.removeItem(`${JOB_CARDS_CACHE_KEY}_${m}`);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 export interface ErpModuleMeta {
   code: ErpModuleMode;
   label: string;
@@ -112,7 +130,7 @@ export function setActiveModule(mode: ErpModuleMode): void {
       document.cookie = `${ACTIVE_MODULE_COOKIE_KEY}=${encodeURIComponent(mode)}; path=/; max-age=7776000; SameSite=Lax`;
     }
     if (previous !== mode) {
-      localStorage.removeItem(JOB_CARDS_CACHE_KEY);
+      clearAllJobCardsCaches();
     }
     window.dispatchEvent(new CustomEvent('erp-module-changed', { detail: mode }));
   } catch {
@@ -124,7 +142,7 @@ export function clearActiveModule(): void {
   if (typeof window === 'undefined') return;
   try {
     localStorage.removeItem(ACTIVE_MODULE_STORAGE_KEY);
-    localStorage.removeItem(JOB_CARDS_CACHE_KEY);
+    clearAllJobCardsCaches();
     if (typeof document !== 'undefined') {
       document.cookie = `${ACTIVE_MODULE_COOKIE_KEY}=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT; max-age=0; SameSite=Lax`;
     }

@@ -481,8 +481,23 @@ export class ReportsService {
         },
       },
       orderBy: { createdAt: 'desc' },
-      // When filtering by category, fetch a larger batch before slicing so S/M logs aren't crowded out
-      take: filterCategory ? Math.max(limitNum * 5, 1000) : limitNum,
+      // Filter at DB level first so heavy D-card volume can never crowd out S/M logs
+      ...(filterCategory
+        ? {
+            where: {
+              subJobCard: {
+                jobCard: {
+                  OR: [
+                    { category: filterCategory },
+                    { rfePartCode: { startsWith: filterCategory, mode: 'insensitive' as const } },
+                    { processFlowMaster: { category: filterCategory } },
+                  ],
+                },
+              },
+            },
+          }
+        : {}),
+      take: filterCategory ? Math.max(limitNum * 3, 250) : limitNum,
     });
 
     const filteredLogs = filterCategory
@@ -739,9 +754,21 @@ export class ReportsService {
       };
     });
 
-    // 6. Upcoming Dispatches
+    // 6. Upcoming Dispatches (filter at DB level first so heavy D dispatches don't crowd out S/M)
     const rawUpcomingDispatches = await this.prisma.dispatch.findMany({
-      take: filterCategory ? 50 : 5,
+      ...(filterCategory
+        ? {
+            where: {
+              OR: [
+                { category: filterCategory },
+                { jobCard: { category: filterCategory } },
+                { jobCard: { rfePartCode: { startsWith: filterCategory, mode: 'insensitive' as const } } },
+                { jobCard: { processFlowMaster: { category: filterCategory } } },
+              ],
+            },
+          }
+        : {}),
+      take: filterCategory ? 25 : 5,
       orderBy: { createdAt: 'desc' },
       include: {
         jobCard: {

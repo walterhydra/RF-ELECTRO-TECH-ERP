@@ -7,6 +7,7 @@ import Image from 'next/image';
 import { Mail, Lock, ArrowRight, Eye, EyeOff, RefreshCw, AlertCircle, KeyRound, CheckCircle } from 'lucide-react';
 import { getApiBaseUrl } from '@/lib/utils';
 import {
+  clearAllJobCardsCaches,
   ERP_MODULE_META,
   ErpModuleMode,
   getActiveModule,
@@ -286,7 +287,7 @@ export default function LoginPage() {
     localStorage.removeItem('assignedStageId');
     localStorage.removeItem('token');
     localStorage.removeItem('refreshToken');
-    localStorage.removeItem('rf_electro_job_cards_v3');
+    clearAllJobCardsCaches();
 
     let tokenPayload: any = null;
     if (data.accessToken && typeof data.accessToken === 'string' && data.accessToken.includes('.')) {
@@ -350,7 +351,7 @@ export default function LoginPage() {
     document.cookie = `rf_user_role=${encodeURIComponent(roleName)}; path=/; max-age=7776000; SameSite=Lax`;
 
     // Purge cached job cards from previous session so fresh role/stage scoped data is fetched
-    localStorage.removeItem('rf_electro_job_cards_v3');
+    clearAllJobCardsCaches();
 
     if (assignedStage) {
       localStorage.setItem('assignedStage', assignedStage);

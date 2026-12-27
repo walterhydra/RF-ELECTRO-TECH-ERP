@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useMemo } from 'react';
+import { getJobCardsCacheKey } from '@/lib/active-module';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import {
@@ -118,7 +119,7 @@ export default function ChallanPdfPage() {
         console.warn('Backend fetch failed, checking local storage for dispatch:', err);
         // Fallback to local storage job cards / dispatches if available
         try {
-          const rawCards = localStorage.getItem('rf_electro_job_cards_v3');
+          const rawCards = localStorage.getItem(getJobCardsCacheKey()) || localStorage.getItem('rf_electro_job_cards_v3');
           if (rawCards) {
             const cards = JSON.parse(rawCards);
             const foundCard = cards.find((c: any) => 

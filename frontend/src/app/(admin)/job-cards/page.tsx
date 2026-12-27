@@ -74,7 +74,7 @@ import {
   SF01_DEFAULT_STAGES,
   SF02_DEFAULT_STAGES,
 } from '@/lib/job-category';
-import { getActiveCategoryOrNull } from '@/lib/active-module';
+import { clearAllJobCardsCaches, getActiveCategoryOrNull, getJobCardsCacheKey } from '@/lib/active-module';
 
 
 // Process Flow PF-01 20 Predefined Stages (Matching Database ProcessStage Master)
@@ -735,7 +735,7 @@ const getActiveAuthContext = (): { token: string | null; userId: string | null; 
 const getStoredJobCards = (): JobCard[] | null => {
   if (typeof window === 'undefined') return null;
   try {
-    const raw = localStorage.getItem(LOCAL_STORAGE_CARDS_KEY);
+    const raw = localStorage.getItem(getJobCardsCacheKey());
     if (raw !== null) {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed)) return parsed;
@@ -749,10 +749,11 @@ const getStoredJobCards = (): JobCard[] | null => {
 const saveJobCardsToStorage = (cards: JobCard[]) => {
   if (typeof window === 'undefined') return;
   try {
+    const key = getJobCardsCacheKey();
     if (cards.length === 0) {
-      localStorage.removeItem(LOCAL_STORAGE_CARDS_KEY);
+      localStorage.removeItem(key);
     } else {
-      localStorage.setItem(LOCAL_STORAGE_CARDS_KEY, JSON.stringify(cards));
+      localStorage.setItem(key, JSON.stringify(cards));
     }
   } catch (err) {
     console.warn('Failed to persist job cards to localStorage', err);
@@ -988,7 +989,7 @@ export default function JobCardsPage() {
 
   const handleForceCloudSync = async () => {
     if (typeof window !== 'undefined') {
-      localStorage.removeItem('rf_electro_job_cards_v3');
+      clearAllJobCardsCaches();
     }
     const currentStoredStage = typeof window !== 'undefined' ? localStorage.getItem('assignedStage') : null;
     const hasAssignedStage = Boolean(currentStoredStage && currentStoredStage.toUpperCase() !== 'ALL');

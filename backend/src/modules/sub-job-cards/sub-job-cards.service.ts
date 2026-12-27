@@ -3,7 +3,12 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { SubJobCardStatus } from '@prisma/client';
 import * as qrcode from 'qrcode';
 import { StageUpdateDto } from './sub-job-cards.dto';
-import { assertCategoryMatches, resolveEffectiveJobCategory } from '../../common/utils/job-category.util';
+import {
+  assertCategoryMatches,
+  CATEGORY_FLOW_DEFINITIONS,
+  getSFlowDefinition,
+  resolveEffectiveJobCategory,
+} from '../../common/utils/job-category.util';
 
 @Injectable()
 export class SubJobCardsService {
@@ -230,7 +235,26 @@ export class SubJobCardsService {
 
   async getCurrentStage(id: string) {
     const subCard: any = await this.findOne(id);
-    const steps = subCard.jobCard?.processFlowMaster?.steps || [];
+    let steps = subCard.jobCard?.processFlowMaster?.steps || [];
+    const subJobCat = resolveEffectiveJobCategory(subCard.jobCard || {});
+    const subFlowName = String(subCard.jobCard?.processFlowMaster?.name || '').trim().toUpperCase();
+    // Guard legacy S/M cards still linked to PF-01 or empty steps: resolve their canonical flow from DB
+    if (
+      (subJobCat === 'S' || subJobCat === 'M') &&
+      (steps.length === 0 || subFlowName.startsWith('PF-'))
+    ) {
+      const targetFlowName =
+        subJobCat === 'M'
+          ? CATEGORY_FLOW_DEFINITIONS.M[0].name
+          : getSFlowDefinition(subFlowName).name;
+      const canonicalFlow = await this.prisma.processFlowMaster.findFirst({
+        where: { name: targetFlowName },
+        include: { steps: { include: { stage: true }, orderBy: { stepOrder: 'asc' } } },
+      });
+      if (canonicalFlow?.steps && canonicalFlow.steps.length > 0) {
+        steps = canonicalFlow.steps;
+      }
+    }
     const currentStep = steps.find((s: any) => s.stageId === subCard.currentStageId);
 
     return {
@@ -395,7 +419,26 @@ export class SubJobCardsService {
       throw new BadRequestException('rejectionReason is mandatory when rejected quantity is greater than 0');
     }
 
-    const steps = subCard.jobCard?.processFlowMaster?.steps || [];
+    let steps = subCard.jobCard?.processFlowMaster?.steps || [];
+    const subJobCat = resolveEffectiveJobCategory(subCard.jobCard || {});
+    const subFlowName = String(subCard.jobCard?.processFlowMaster?.name || '').trim().toUpperCase();
+    // Guard legacy S/M cards still linked to PF-01 or empty steps: resolve their canonical flow from DB
+    if (
+      (subJobCat === 'S' || subJobCat === 'M') &&
+      (steps.length === 0 || subFlowName.startsWith('PF-'))
+    ) {
+      const targetFlowName =
+        subJobCat === 'M'
+          ? CATEGORY_FLOW_DEFINITIONS.M[0].name
+          : getSFlowDefinition(subFlowName).name;
+      const canonicalFlow = await this.prisma.processFlowMaster.findFirst({
+        where: { name: targetFlowName },
+        include: { steps: { include: { stage: true }, orderBy: { stepOrder: 'asc' } } },
+      });
+      if (canonicalFlow?.steps && canonicalFlow.steps.length > 0) {
+        steps = canonicalFlow.steps;
+      }
+    }
     const currentStep = steps.find((s: any) => s.stageId === subCard.currentStageId);
     const nextStep = currentStep ? steps.find((s: any) => s.stepOrder > currentStep.stepOrder) : null;
     const effectiveUser = user;

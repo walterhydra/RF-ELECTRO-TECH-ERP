@@ -43,7 +43,7 @@ import {
   JobCategory,
   resolveStageIndexInFlow,
 } from '@/lib/job-category';
-import { getActiveCategoryOrNull } from '@/lib/active-module';
+import { getActiveCategoryOrNull, getJobCardsCacheKey } from '@/lib/active-module';
 
 // Process Flow PF-01 20 Predefined Stages (Matching Database ProcessStage Master)
 const PF01_STAGES = [
@@ -101,7 +101,7 @@ const LOCAL_STORAGE_CARDS_KEY = 'rf_electro_job_cards_v3';
 const getStoredJobCards = (): JobCard[] | null => {
   if (typeof window === 'undefined') return null;
   try {
-    const raw = localStorage.getItem(LOCAL_STORAGE_CARDS_KEY);
+    const raw = localStorage.getItem(getJobCardsCacheKey());
     if (raw !== null) {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed)) return parsed;
@@ -115,7 +115,7 @@ const getStoredJobCards = (): JobCard[] | null => {
 const saveJobCardsToStorage = (cards: JobCard[]) => {
   if (typeof window === 'undefined') return;
   try {
-    localStorage.setItem(LOCAL_STORAGE_CARDS_KEY, JSON.stringify(cards));
+    localStorage.setItem(getJobCardsCacheKey(), JSON.stringify(cards));
   } catch (err) {
     console.warn('Failed to persist job cards to localStorage', err);
   }
