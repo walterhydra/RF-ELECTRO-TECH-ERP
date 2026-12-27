@@ -34,10 +34,12 @@ describe('HealthController', () => {
     expect(result.service).toBe('PCB ERP Backend');
   });
 
-  it('should return status degraded when database fails', async () => {
+  it('should return status degraded and HTTP 503 when database fails', async () => {
     jest.spyOn(prismaService, '$queryRaw').mockRejectedValueOnce(new Error('DB connection error'));
-    const result = await controller.check();
+    const mockRes: any = { status: jest.fn() };
+    const result = await controller.check(mockRes);
     expect(result.status).toBe('degraded');
     expect(result.database).toBe('unreachable');
+    expect(mockRes.status).toHaveBeenCalledWith(503);
   });
 });

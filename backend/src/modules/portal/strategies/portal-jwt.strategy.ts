@@ -2,10 +2,14 @@ import { ExtractJwt, Strategy } from 'passport-jwt';
 import { PassportStrategy } from '@nestjs/passport';
 import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { PrismaService } from '../../../prisma/prisma.service';
 
 @Injectable()
 export class PortalJwtStrategy extends PassportStrategy(Strategy, 'portal-jwt') {
-  constructor(private configService: ConfigService) {
+  constructor(
+    private configService: ConfigService,
+    private prisma: PrismaService,
+  ) {
     super({
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
       ignoreExpiration: false,
@@ -18,11 +22,19 @@ export class PortalJwtStrategy extends PassportStrategy(Strategy, 'portal-jwt') 
       throw new UnauthorizedException('Invalid customer portal token.');
     }
 
+    const portalAccount = await this.prisma.customerPortalAccess.findUnique({
+      where: { id: payload.sub },
+      select: { id: true, email: true, customerId: true, isActive: true },
+    });
+    if (!portalAccount || !portalAccount.isActive || portalAccount.customerId !== payload.customerId) {
+      throw new UnauthorizedException('Customer portal account is inactive or no longer valid.');
+    }
+
     return {
-      id: payload.sub,
-      email: payload.email,
+      id: portalAccount.id,
+      email: portalAccount.email,
       role: 'CUSTOMER',
-      customerId: payload.customerId,
+      customerId: portalAccount.customerId,
       customerName: payload.customerName,
     };
   }

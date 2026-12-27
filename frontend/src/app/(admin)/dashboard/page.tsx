@@ -105,7 +105,9 @@ export default function LiveProductionDashboardPage() {
   useEffect(() => {
     if (!isAutoRefreshEnabled) return;
     const interval = setInterval(() => {
-      loadDashboardData(selectedShift, selectedSFlow);
+      if (typeof document === 'undefined' || !document.hidden) {
+        loadDashboardData(selectedShift, selectedSFlow);
+      }
     }, 25000);
     return () => clearInterval(interval);
   }, [isAutoRefreshEnabled, selectedShift, selectedSFlow, activeModule]);

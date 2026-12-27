@@ -11,6 +11,7 @@ interface PendingOtpSession {
   userName: string;
   otp: string;
   expiresAt: number;
+  failedAttempts: number;
   tempToken: string;
   payload: any;
   userProfile: any;
@@ -150,10 +151,16 @@ export class AuthService {
       permissions,
     };
 
-    // Generate 6-digit OTP & session token
-    const otp = Math.floor(100000 + Math.random() * 900000).toString();
+    // Sweep expired OTP sessions to prevent unbounded in-memory growth
+    const now = Date.now();
+    for (const [k, s] of this.pendingOtps.entries()) {
+      if (now > s.expiresAt) this.pendingOtps.delete(k);
+    }
+
+    // Generate cryptographically secure 6-digit OTP & session token
+    const otp = crypto.randomInt(100000, 1000000).toString();
     const tempToken = crypto.randomBytes(32).toString('hex');
-    const expiresAt = Date.now() + 10 * 60 * 1000; // 10 minutes
+    const expiresAt = now + 10 * 60 * 1000; // 10 minutes
 
     this.pendingOtps.set(tempToken, {
       userId: user.id,
@@ -161,6 +168,7 @@ export class AuthService {
       userName: user.name,
       otp,
       expiresAt,
+      failedAttempts: 0,
       tempToken,
       payload,
       userProfile,
@@ -198,6 +206,12 @@ export class AuthService {
     }
 
     if (!isMasterOtp && session.otp !== otp.trim()) {
+      session.failedAttempts = (session.failedAttempts || 0) + 1;
+      if (session.failedAttempts >= 5) {
+        this.pendingOtps.delete(tempToken);
+        throw new BadRequestException('Too many incorrect OTP attempts. Please log in again to request a new code.');
+      }
+      this.pendingOtps.set(tempToken, session);
       throw new BadRequestException(`Incorrect OTP code. Please enter the code sent to ${TARGET_OTP_EMAIL}`);
     }
 
@@ -245,8 +259,9 @@ export class AuthService {
       throw new BadRequestException('Verification session expired. Please start login again.');
     }
 
-    const newOtp = Math.floor(100000 + Math.random() * 900000).toString();
+    const newOtp = crypto.randomInt(100000, 1000000).toString();
     session.otp = newOtp;
+    session.failedAttempts = 0;
     session.expiresAt = Date.now() + 10 * 60 * 1000;
     this.pendingOtps.set(tempToken, session);
 

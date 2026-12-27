@@ -14,12 +14,24 @@ export class AuditLogsController {
 
   @Get()
   @RequirePermissions('system.manage')
-  @ApiOperation({ summary: 'Get audit logs with optional filters' })
+  @ApiOperation({ summary: 'Get audit logs with optional filters and pagination' })
   async getAuditLogs(
     @Query('userId') userId?: string,
+    @Query('entityType') entityType?: string,
+    @Query('action') action?: string,
     @Query('dateFrom') dateFrom?: string,
     @Query('dateTo') dateTo?: string,
+    @Query('limit') limit?: string,
+    @Query('offset') offset?: string,
   ) {
-    return this.auditLogsService.getAuditLogs({ userId, dateFrom, dateTo });
+    return this.auditLogsService.getAuditLogs({
+      userId,
+      entityType,
+      action,
+      dateFrom,
+      dateTo,
+      limit: limit ? parseInt(limit, 10) : undefined,
+      offset: offset ? parseInt(offset, 10) : undefined,
+    });
   }
 }

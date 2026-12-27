@@ -35,6 +35,11 @@ Thumbs.db
 *.tar.gz
 *.sql
 *.backup
+*.db
+*.sqlite
+*.sqlite3
 neon_backup_*.json
+docs/*Credentials*.pdf
+docs/*Login_Test*.pdf
 
 

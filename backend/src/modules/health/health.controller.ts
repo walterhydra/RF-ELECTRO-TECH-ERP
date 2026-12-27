@@ -1,5 +1,6 @@
-import { Controller, Get, Head } from '@nestjs/common';
+import { Controller, Get, Head, HttpStatus, Res } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
+import { Response } from 'express';
 import { PrismaService } from '../../prisma/prisma.service';
 import { Public } from '../../common/decorators/public.decorator';
 
@@ -26,12 +27,16 @@ export class HealthController {
   @Public()
   @ApiOperation({ summary: 'Liveness check for VPS / Docker monitoring' })
   @ApiResponse({ status: 200, description: 'Service is alive and database is responsive' })
-  async check() {
+  @ApiResponse({ status: 503, description: 'Database is unreachable' })
+  async check(@Res({ passthrough: true }) res?: Response) {
     let dbStatus = 'ok';
     try {
       await this.prisma.$queryRaw`SELECT 1`;
     } catch (e) {
       dbStatus = 'unreachable';
+      if (res && typeof res.status === 'function') {
+        res.status(HttpStatus.SERVICE_UNAVAILABLE);
+      }
     }
 
     return {

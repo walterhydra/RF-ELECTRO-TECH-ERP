@@ -65,8 +65,8 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // 2. Generate secure 6-digit OTP
-    const otp = Math.floor(100000 + Math.random() * 900000).toString();
+    // 2. Generate cryptographically secure 6-digit OTP
+    const otp = crypto.randomInt(100000, 1000000).toString();
     const expiresAt = Date.now() + 10 * 60 * 1000; // 10 minutes
 
     // 3. Create stateless signed tempToken (never expose plaintext password in base64 payload)

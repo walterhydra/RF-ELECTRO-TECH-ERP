@@ -82,6 +82,7 @@ async function exportBackup() {
     }
   } catch (error) {
     console.error('❌ Error during backup:', error);
+    process.exitCode = 1;
   } finally {
     await prisma.$disconnect();
   }

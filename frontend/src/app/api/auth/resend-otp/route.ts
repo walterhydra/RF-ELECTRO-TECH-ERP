@@ -62,8 +62,8 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ message: 'Email OTP service is not configured on the server.' }, { status: 503 });
     }
 
-    // Generate fresh OTP
-    const freshOtp = Math.floor(100000 + Math.random() * 900000).toString();
+    // Generate cryptographically secure fresh OTP
+    const freshOtp = crypto.randomInt(100000, 1000000).toString();
     const freshExpiresAt = Date.now() + 10 * 60 * 1000;
 
     const freshPayloadStr = JSON.stringify({

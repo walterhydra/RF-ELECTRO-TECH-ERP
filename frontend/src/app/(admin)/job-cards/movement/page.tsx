@@ -448,7 +448,11 @@ export default function JobMovementUpdatePage() {
       fetchMovementJobs();
     };
     window.addEventListener('erp-module-changed', handleModuleSwitch);
-    const interval = setInterval(fetchMovementJobs, 5000);
+    const interval = setInterval(() => {
+      if (typeof document === 'undefined' || !document.hidden) {
+        fetchMovementJobs();
+      }
+    }, 5000);
     return () => {
       window.removeEventListener('erp-module-changed', handleModuleSwitch);
       clearInterval(interval);

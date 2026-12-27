@@ -57,23 +57,40 @@ export class DispatchesService {
         dNo = `DSP-${jobCategory}-${String(seq).padStart(4, '0')}`;
       }
 
-      const created = await tx.dispatch.create({
-        data: {
-          dispatchNo: dNo,
-          category: jobCategory,
-          jobCardId: data.jobCardId,
-          dispatchedQty,
-          destination: data.destination,
-          vehicleNo: data.vehicleNo,
-          courierName: data.courierName,
-          deliveryPartner: data.deliveryPartner,
-          driverName: data.driverName,
-          contactNumber: data.contactNumber,
-          trackingLrNo: data.trackingLrNo,
-          dispatchRemarks: data.dispatchRemarks,
-          createdById: userId,
-        },
-      });
+      let created: any = null;
+      for (let attempt = 0; attempt < 5; attempt++) {
+        try {
+          created = await tx.dispatch.create({
+            data: {
+              dispatchNo: dNo,
+              category: jobCategory,
+              jobCardId: data.jobCardId,
+              dispatchedQty,
+              destination: data.destination,
+              vehicleNo: data.vehicleNo,
+              courierName: data.courierName,
+              deliveryPartner: data.deliveryPartner,
+              driverName: data.driverName,
+              contactNumber: data.contactNumber,
+              trackingLrNo: data.trackingLrNo,
+              dispatchRemarks: data.dispatchRemarks,
+              createdById: userId,
+            },
+          });
+          break;
+        } catch (err: any) {
+          if (err?.code === 'P2002' && attempt < 4) {
+            seq++;
+            dNo = `DSP-${jobCategory}-${String(seq).padStart(4, '0')}`;
+            while (await tx.dispatch.findUnique({ where: { dispatchNo: dNo } })) {
+              seq++;
+              dNo = `DSP-${jobCategory}-${String(seq).padStart(4, '0')}`;
+            }
+            continue;
+          }
+          throw err;
+        }
+      }
 
       // Mark DISPATCHED only once full good quantity is dispatched (keep READY_FOR_DISPATCH on partial)
       const totalDispatchedAfter = alreadyDispatched + dispatchedQty;
@@ -132,6 +149,10 @@ export class DispatchesService {
     }
 
     const nextDeliveryStatus = data.deliveryStatus || dispatch.deliveryStatus;
+    if (dispatch.deliveryStatus === 'DELIVERED' && nextDeliveryStatus !== 'DELIVERED') {
+      throw new BadRequestException('Cannot revert a DELIVERED dispatch to a non-delivered status.');
+    }
+
     const updated = await this.prisma.dispatch.update({
       where: { id },
       data: {
@@ -147,10 +168,25 @@ export class DispatchesService {
     });
 
     if (data.deliveryStatus === 'DELIVERED') {
-      await this.prisma.jobCard.update({
+      // Only mark Job Card DELIVERED once full good quantity has been delivered
+      const jcFull = await this.prisma.jobCard.findUnique({
         where: { id: dispatch.jobCardId },
-        data: { status: 'DELIVERED' }
+        include: { subJobCards: { select: { qtyRejected: true } } },
       });
+      const totalRejected = (jcFull?.subJobCards || []).reduce((sum, s) => sum + Number(s.qtyRejected || 0), 0);
+      const baseQty = Number(jcFull?.totalPcbQty || jcFull?.custPnlQty || jcFull?.totalQty || 0);
+      const maxGoodQty = Math.max(0, baseQty - totalRejected);
+      const deliveredAgg = await this.prisma.dispatch.aggregate({
+        where: { jobCardId: dispatch.jobCardId, deliveryStatus: 'DELIVERED' },
+        _sum: { dispatchedQty: true },
+      });
+      const deliveredTotal = Number(deliveredAgg?._sum?.dispatchedQty || 0);
+      if (baseQty === 0 || deliveredTotal >= maxGoodQty) {
+        await this.prisma.jobCard.update({
+          where: { id: dispatch.jobCardId },
+          data: { status: 'DELIVERED' },
+        });
+      }
 
       // Notify customer of delivery
       if (dispatch.jobCard?.customerPO?.customerId) {

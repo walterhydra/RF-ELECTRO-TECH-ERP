@@ -5,7 +5,10 @@ import * as path from 'path';
 const prisma = new PrismaClient();
 
 async function importBackup() {
-  const backupPath = path.join(__dirname, '..', '..', 'neon_backup_latest.json');
+  const customArg = process.argv[2];
+  const backupPath = customArg
+    ? path.resolve(process.cwd(), customArg)
+    : path.join(__dirname, '..', '..', 'neon_backup_latest.json');
 
   if (!fs.existsSync(backupPath)) {
     console.error(`❌ Backup file not found at: ${backupPath}`);
@@ -60,6 +63,23 @@ async function importBackup() {
       for (const item of backupData.permissions) {
         await prisma.permission.upsert({
           where: { id: item.id },
+          update: item,
+          create: item,
+        });
+      }
+    }
+
+    // 4b. Role Permissions (CRITICAL for RBAC integrity after restore)
+    if (backupData.rolePermissions?.length) {
+      console.log(`📥 Restoring ${backupData.rolePermissions.length} Role Permissions...`);
+      for (const item of backupData.rolePermissions) {
+        await prisma.rolePermission.upsert({
+          where: {
+            roleId_permissionId: {
+              roleId: item.roleId,
+              permissionId: item.permissionId,
+            },
+          },
           update: item,
           create: item,
         });
@@ -198,7 +218,19 @@ async function importBackup() {
       }
     }
 
-    // 16. Audit Logs
+    // 16. Notifications
+    if (backupData.notifications?.length) {
+      console.log(`📥 Restoring ${backupData.notifications.length} Notifications...`);
+      for (const item of backupData.notifications) {
+        await prisma.notification.upsert({
+          where: { id: item.id },
+          update: item,
+          create: item,
+        });
+      }
+    }
+
+    // 17. Audit Logs
     if (backupData.auditLogs?.length) {
       console.log(`📥 Restoring ${backupData.auditLogs.length} Audit Logs...`);
       for (const item of backupData.auditLogs) {
@@ -210,9 +242,22 @@ async function importBackup() {
       }
     }
 
+    // 18. Daily Report Snapshots
+    if (backupData.dailyReportSnapshots?.length) {
+      console.log(`📥 Restoring ${backupData.dailyReportSnapshots.length} Daily Report Snapshots...`);
+      for (const item of backupData.dailyReportSnapshots) {
+        await prisma.dailyReportSnapshot.upsert({
+          where: { id: item.id },
+          update: item,
+          create: item,
+        });
+      }
+    }
+
     console.log('\n🎉 ALL DATA RESTORED SUCCESSFULLY WITH ZERO LOSS!');
   } catch (error) {
     console.error('❌ Error during restore:', error);
+    process.exitCode = 1;
   } finally {
     await prisma.$disconnect();
   }

@@ -86,7 +86,19 @@ export async function fetchApi(urlOrPath: string, options: RequestInit = {}): Pr
     }
   }
 
-  return fetch(fullUrl, { credentials: 'include', ...options, headers });
+  let timeoutId: ReturnType<typeof setTimeout> | undefined;
+  let signal = options.signal;
+  if (!signal && typeof AbortController !== 'undefined') {
+    const controller = new AbortController();
+    signal = controller.signal;
+    timeoutId = setTimeout(() => controller.abort(), 30000);
+  }
+
+  try {
+    return await fetch(fullUrl, { credentials: 'include', ...options, headers, signal });
+  } finally {
+    if (timeoutId) clearTimeout(timeoutId);
+  }
 }
 
 export function getAuthHeaders(): Record<string, string> {

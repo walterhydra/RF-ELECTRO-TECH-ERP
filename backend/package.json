@@ -18,7 +18,8 @@
     "test:cov": "jest --coverage",
     "test:e2e": "jest --config ./test/jest-e2e.json",
     "db:backup": "ts-node src/scripts/export-backup.ts",
-    "db:restore": "ts-node src/scripts/import-backup.ts"
+    "db:restore": "ts-node src/scripts/import-backup.ts",
+    "integrity:check": "ts-node src/scripts/verify-integrity.ts"
   },
   "dependencies": {
     "@nestjs/common": "^10.3.8",

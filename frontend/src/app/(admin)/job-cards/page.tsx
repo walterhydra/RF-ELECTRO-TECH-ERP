@@ -1680,8 +1680,10 @@ export default function JobCardsPage() {
   useEffect(() => {
     fetchBackendJobCards();
     const interval = setInterval(() => {
-      fetchBackendJobCards();
-    }, 2000);
+      if (typeof document === 'undefined' || !document.hidden) {
+        fetchBackendJobCards();
+      }
+    }, 10000);
 
     const onFocus = () => fetchBackendJobCards();
     if (typeof window !== 'undefined') {
