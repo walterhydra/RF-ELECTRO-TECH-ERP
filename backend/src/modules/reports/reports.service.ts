@@ -1778,7 +1778,10 @@ export class ReportsService {
       const stageStats = stageWipMap[stage.id] || stageWipMap[stageNameUpper] || stageWipMap[stageCodeUpper] || { running: 0, waiting: 0, hold: 0, todaySqm: 0 };
 
       const stageCleanUpper = cleanName.toUpperCase().trim();
-      const targetSqm = defaultStageTargets[stageCleanUpper] || defaultStageTargets[stageCodeUpper] || 25;
+      const targetSqm =
+        filterCategory === 'S'
+          ? 150
+          : defaultStageTargets[stageCleanUpper] || defaultStageTargets[stageCodeUpper] || 25;
       const todaySqm = Number((stageStats.todaySqm || 0).toFixed(1));
       const achievementPercent = targetSqm > 0 ? Math.round((todaySqm / targetSqm) * 100) : 0;
       const outJobs = stageOutJobsMap[stage.id] || stageOutJobsMap[stageNameUpper] || stageOutJobsMap[stageCodeUpper] || [];

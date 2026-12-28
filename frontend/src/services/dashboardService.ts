@@ -304,14 +304,17 @@ function alignSDashboardToFlow(data: LiveDashboardData, flow?: string): LiveDash
     if (tIdx >= 0) matchedTableIndices.add(tIdx);
     if (cIdx >= 0) matchedChartIndices.add(cIdx);
     const color = S_STAGE_COLORS[idx % S_STAGE_COLORS.length];
+    const todayProductionSqm = tableRow?.todayProductionSqm ?? chartRow?.sqm ?? 0;
+    const targetSqm = 150;
+    const achievementPercent = targetSqm > 0 ? Math.round((todayProductionSqm / targetSqm) * 100) : 0;
     return {
       rank: idx + 1,
       department: displayName,
       shortCode: tableRow?.shortCode || displayName.toUpperCase().replace(/\s+/g, '').slice(0, 8),
       color,
-      todayProductionSqm: tableRow?.todayProductionSqm ?? chartRow?.sqm ?? 0,
-      targetSqm: tableRow?.targetSqm ?? chartRow?.target ?? 25,
-      achievementPercent: tableRow?.achievementPercent ?? 0,
+      todayProductionSqm,
+      targetSqm,
+      achievementPercent,
       runningJobs: tableRow?.runningJobs ?? 0,
       waitingJobs: tableRow?.waitingJobs ?? 0,
       holdJobs: tableRow?.holdJobs ?? 0,
@@ -321,7 +324,7 @@ function alignSDashboardToFlow(data: LiveDashboardData, flow?: string): LiveDash
   });
 
   // In All-S mode, preserve legacy non-S1/S2 rows ONLY if they have live activity today, clearly flagged as Old Flow.
-  // When specifically viewing S1 (13 stages) or S2 (15 stages), show strictly that flow's canonical stages.
+  // When specifically viewing S1 (13 stages) or S2 (14 stages), show strictly that flow's canonical stages.
   const isSpecificSFlow =
     String(flow || '').trim().toUpperCase() === 'S1' ||
     String(flow || '').trim().toUpperCase() === 'S2' ||
@@ -338,7 +341,13 @@ function alignSDashboardToFlow(data: LiveDashboardData, flow?: string): LiveDash
         (row.holdJobs || 0) > 0 ||
         (row.outJobsCount || 0) > 0;
       if (hasLiveActivity) {
-        newOrderedRows.push({ ...row, isLegacyStage: true });
+        const legacySqm = row.todayProductionSqm ?? 0;
+        newOrderedRows.push({
+          ...row,
+          targetSqm: 150,
+          achievementPercent: Math.round((legacySqm / 150) * 100),
+          isLegacyStage: true,
+        });
       }
     });
   }

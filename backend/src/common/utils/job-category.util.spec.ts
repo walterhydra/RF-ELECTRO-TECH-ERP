@@ -70,7 +70,7 @@ describe('Job Category (D / S / M) Validation Matrix', () => {
     expect(resolveRequestCategory(undefined, undefined)).toBeNull();
   });
 
-  it('keeps S2 (SF-02) at 15 stages with DRILLING after SHEARING without affecting S1/D/M', () => {
+  it('configures S1 (SF-01, 13 stages) and S2 (SF-02, 14 stages) with CIRCUIT PRINT & ETCH without affecting D/M', () => {
     const sf01 = CATEGORY_FLOW_DEFINITIONS.S.find((f) => f.name === 'SF-01');
     const sf02 = CATEGORY_FLOW_DEFINITIONS.S.find((f) => f.name === 'SF-02');
     const pf01 = CATEGORY_FLOW_DEFINITIONS.D[0];
@@ -78,18 +78,18 @@ describe('Job Category (D / S / M) Validation Matrix', () => {
 
     expect(sf01?.stageNames).toHaveLength(13);
     expect(sf01?.stageNames[0]).toBe('1. SHEARING');
-    expect(sf01?.stageNames[1]).toBe('2. CIRCUIT PRINT');
+    expect(sf01?.stageNames[1]).toBe('2. CIRCUIT PRINT & ETCH');
     expect(sf01?.stageNames.some((s) => s.includes('DRILLING'))).toBe(false);
 
-    expect(sf02?.stageNames).toHaveLength(15);
-    expect(sf02?.label).toBe('S2 - FR-4 & CEM-I (15 Stages)');
+    expect(sf02?.stageNames).toHaveLength(14);
+    expect(sf02?.label).toBe('S2 - FR-4 & CEM-I (14 Stages)');
     expect(sf02?.stageNames.slice(0, 4)).toEqual([
       '1. SHEARING',
       '2. DRILLING',
-      '3. CIRCUIT PRINT',
-      '4. CIRCUIT PRINT & ETCH',
+      '3. CIRCUIT PRINT & ETCH',
+      '4. QC',
     ]);
-    expect(sf02?.stageNames[14]).toBe('15. DISPATCH');
+    expect(sf02?.stageNames[13]).toBe('14. DISPATCH');
 
     expect(pf01.stageNames).toHaveLength(20);
     expect(mf01.stageNames).toHaveLength(28);
