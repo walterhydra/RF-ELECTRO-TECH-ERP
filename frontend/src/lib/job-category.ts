@@ -57,19 +57,20 @@ export const SF01_DEFAULT_STAGES = [
 
 export const SF02_DEFAULT_STAGES = [
   '1. SHEARING',
-  '2. CIRCUIT PRINT',
-  '3. CIRCUIT PRINT & ETCH',
-  '4. QC',
-  '5. MASKING PRINT',
-  '6. LEGEND PRINT',
-  '7. TOOL / ROUTING',
-  '8. V-CUT',
-  '9. BBT',
-  '10. OSP / LACQUER',
-  '11. FQC (AI)',
-  '12. PDI-AQL',
-  '13. PACKING',
-  '14. DISPATCH',
+  '2. DRILLING',
+  '3. CIRCUIT PRINT',
+  '4. CIRCUIT PRINT & ETCH',
+  '5. QC',
+  '6. MASKING PRINT',
+  '7. LEGEND PRINT',
+  '8. TOOL / ROUTING',
+  '9. V-CUT',
+  '10. BBT',
+  '11. OSP / LACQUER',
+  '12. FQC (AI)',
+  '13. PDI-AQL',
+  '14. PACKING',
+  '15. DISPATCH',
 ];
 
 export const MF01_DEFAULT_STAGES = [
@@ -138,7 +139,7 @@ export const JOB_CATEGORY_META: Record<JobCategory, CategoryMeta> = {
       },
       {
         id: 'SF-02',
-        label: 'S2 - FR-4 & CEM-I (14 Stages)',
+        label: 'S2 - FR-4 & CEM-I (15 Stages)',
         stages: SF02_DEFAULT_STAGES,
       },
     ],
@@ -306,7 +307,7 @@ export function getFlowStagesForJob(card?: {
   const cat = getCardCategory(card);
   const flowName = (card?.processFlowMaster?.name || card?.jobFlowSelection || '').trim().toUpperCase();
 
-  // For S Number cards, strictly enforce S1 (SF-01, 13-stage MCPCB) or S2 (SF-02, 14-stage FR-4 & CEM-I)
+  // For S Number cards, strictly enforce S1 (SF-01, 13-stage MCPCB) or S2 (SF-02, 15-stage FR-4 & CEM-I)
   if (cat === 'S') {
     if (flowName.startsWith('SF-02') || flowName.startsWith('S2')) {
       return SF02_DEFAULT_STAGES;

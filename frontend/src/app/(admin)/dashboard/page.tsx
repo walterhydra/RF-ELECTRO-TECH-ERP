@@ -151,7 +151,7 @@ export default function LiveProductionDashboardPage() {
       ? selectedSFlow === 'S1'
         ? 'Single Side (MCPCB) • 13-stage live throughput'
         : selectedSFlow === 'S2'
-          ? 'Single Side (FR-4 & CEM-I) • 14-stage live throughput'
+          ? 'Single Side (FR-4 & CEM-I) • 15-stage live throughput'
           : 'S1 (MCPCB) + S2 (FR-4 & CEM-I) live throughput'
       : activeModule === 'M'
         ? 'Multilayer PCB (FR-4) • 28-stage live throughput'
@@ -161,7 +161,7 @@ export default function LiveProductionDashboardPage() {
       ? selectedSFlow === 'S1'
         ? 'Live sqm output across S1 (MCPCB) 13 stages'
         : selectedSFlow === 'S2'
-          ? 'Live sqm output across S2 (FR-4 & CEM-I) 14 stages'
+          ? 'Live sqm output across S2 (FR-4 & CEM-I) 15 stages'
           : 'Live sqm output across S1 & S2 stages'
       : activeModule === 'M'
         ? 'Live sqm output across MF-01 (Multilayer) 28 stages'
@@ -194,7 +194,7 @@ export default function LiveProductionDashboardPage() {
             {([
               { id: 'ALL' as const, label: 'All S Flows (S1 + S2)' },
               { id: 'S1' as const, label: 'S1 Flow — MCPCB (13 Stages)' },
-              { id: 'S2' as const, label: 'S2 Flow — FR-4 & CEM-I (14 Stages)' },
+              { id: 'S2' as const, label: 'S2 Flow — FR-4 & CEM-I (15 Stages)' },
             ]).map((tab) => {
               const isActive = selectedSFlow === tab.id;
               return (
@@ -277,7 +277,7 @@ export default function LiveProductionDashboardPage() {
                 ? selectedSFlow === 'S1'
                   ? 'S1 (MCPCB) 13-stage notifications'
                   : selectedSFlow === 'S2'
-                    ? 'S2 (FR-4 & CEM-I) 14-stage notifications'
+                    ? 'S2 (FR-4 & CEM-I) 15-stage notifications'
                     : 'S1 & S2 floor notifications'
                 : activeModule === 'M'
                   ? 'MF-01 (Multilayer) 28-stage notifications'
@@ -297,7 +297,7 @@ export default function LiveProductionDashboardPage() {
             ? selectedSFlow === 'S1'
               ? 'Single Side (MCPCB) — 13-stage live movement flow'
               : selectedSFlow === 'S2'
-                ? 'Single Side (FR-4 & CEM-I) — 14-stage live movement flow'
+                ? 'Single Side (FR-4 & CEM-I) — 15-stage live movement flow'
                 : 'Combined S1 (MCPCB) & S2 (FR-4 & CEM-I) live movement flow'
             : activeModule === 'M'
               ? 'Multilayer PCB (FR-4) — 28-stage live movement flow (MF-01)'

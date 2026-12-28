@@ -5563,7 +5563,7 @@ export default function JobCardsPage() {
                               : activeCategory === 'M'
                                 ? 'Job cards that reach Dispatch stage (Stage 28) or are marked Completed will appear here ready for dispatch.'
                                 : activeCategory === 'S'
-                                  ? 'Job cards that reach Dispatch stage (Stage 13/14) or are marked Completed will appear here ready for dispatch.'
+                                  ? 'Job cards that reach Dispatch stage (Stage 13/15) or are marked Completed will appear here ready for dispatch.'
                                   : 'Job cards that reach Packing stage (Stage 20) or are marked Completed will appear here ready for dispatch.'}
                           </p>
                         </div>

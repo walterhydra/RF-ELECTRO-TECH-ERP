@@ -225,6 +225,7 @@ const formatSStageName = (raw: string): string => {
   const clean = String(raw || '').replace(/^\d+[\.\s\-]+/, '').trim();
   const slug = cleanDashStageSlug(clean);
   if (slug === 'shearing') return 'Shearing';
+  if (slug === 'drilling') return 'Drilling';
   if (slug === 'circuitprint') return 'Circuit Print';
   if (slug === 'ccd') return 'CCD';
   if (slug === 'aviqc') return 'AVI / QC';
@@ -320,7 +321,7 @@ function alignSDashboardToFlow(data: LiveDashboardData, flow?: string): LiveDash
   });
 
   // In All-S mode, preserve legacy non-S1/S2 rows ONLY if they have live activity today, clearly flagged as Old Flow.
-  // When specifically viewing S1 (13 stages) or S2 (14 stages), show strictly that flow's canonical stages.
+  // When specifically viewing S1 (13 stages) or S2 (15 stages), show strictly that flow's canonical stages.
   const isSpecificSFlow =
     String(flow || '').trim().toUpperCase() === 'S1' ||
     String(flow || '').trim().toUpperCase() === 'S2' ||

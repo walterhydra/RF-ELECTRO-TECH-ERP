@@ -1,6 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import {
   assertCategoryMatches,
+  CATEGORY_FLOW_DEFINITIONS,
   CATEGORY_MISMATCH_MESSAGE,
   detectCategoryFromFlowName,
   detectCategoryFromPartCode,
@@ -67,5 +68,30 @@ describe('Job Category (D / S / M) Validation Matrix', () => {
     expect(resolveRequestCategory(null, { headers: { 'X-Active-Category': ['D', 'M'] } })).toBe('D');
     expect(resolveRequestCategory(undefined, { headers: { 'x-active-category': 'INVALID' } })).toBeNull();
     expect(resolveRequestCategory(undefined, undefined)).toBeNull();
+  });
+
+  it('keeps S2 (SF-02) at 15 stages with DRILLING after SHEARING without affecting S1/D/M', () => {
+    const sf01 = CATEGORY_FLOW_DEFINITIONS.S.find((f) => f.name === 'SF-01');
+    const sf02 = CATEGORY_FLOW_DEFINITIONS.S.find((f) => f.name === 'SF-02');
+    const pf01 = CATEGORY_FLOW_DEFINITIONS.D[0];
+    const mf01 = CATEGORY_FLOW_DEFINITIONS.M[0];
+
+    expect(sf01?.stageNames).toHaveLength(13);
+    expect(sf01?.stageNames[0]).toBe('1. SHEARING');
+    expect(sf01?.stageNames[1]).toBe('2. CIRCUIT PRINT');
+    expect(sf01?.stageNames.some((s) => s.includes('DRILLING'))).toBe(false);
+
+    expect(sf02?.stageNames).toHaveLength(15);
+    expect(sf02?.label).toBe('S2 - FR-4 & CEM-I (15 Stages)');
+    expect(sf02?.stageNames.slice(0, 4)).toEqual([
+      '1. SHEARING',
+      '2. DRILLING',
+      '3. CIRCUIT PRINT',
+      '4. CIRCUIT PRINT & ETCH',
+    ]);
+    expect(sf02?.stageNames[14]).toBe('15. DISPATCH');
+
+    expect(pf01.stageNames).toHaveLength(20);
+    expect(mf01.stageNames).toHaveLength(28);
   });
 });
