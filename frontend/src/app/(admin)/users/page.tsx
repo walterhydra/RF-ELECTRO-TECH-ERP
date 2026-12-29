@@ -1,7 +1,9 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import Image from 'next/image';
 import { getApiBaseUrl, fetchApi } from '@/lib/utils';
+import { getUserAvatar } from '@/lib/user-avatar';
 import { 
   Users, 
   ShieldCheck, 
@@ -509,9 +511,15 @@ export default function UsersPage() {
                   {/* Employee Name & Avatar */}
                   <td className="py-3.5 px-5">
                     <div className="flex items-center gap-3">
-                      <div className="w-9 h-9 rounded-xl bg-slate-100 border border-slate-200 flex items-center justify-center text-xs font-bold text-slate-700 shrink-0">
-                        {(user.firstName?.[0] || user.name?.[0] || 'U').toUpperCase()}
-                        {(user.lastName?.[0] || user.name?.split(' ')?.[1]?.[0] || '').toUpperCase()}
+                      <div className="w-9 h-9 rounded-full bg-slate-900 border border-slate-200 overflow-hidden shrink-0">
+                        <Image
+                          src={getUserAvatar(user.email, user.role)}
+                          alt={user.name || user.firstName || 'User'}
+                          width={256}
+                          height={256}
+                          unoptimized
+                          className="w-full h-full object-cover object-center"
+                        />
                       </div>
                       <div>
                         <p className="text-sm font-semibold text-slate-900">

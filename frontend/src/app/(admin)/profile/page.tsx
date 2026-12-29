@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import Image from 'next/image';
 import { 
   User, 
   Mail, 
@@ -24,6 +25,7 @@ import {
 } from 'lucide-react';
 import { fetchApi } from '@/lib/utils';
 import { Portal } from '@/components/ui/Portal';
+import { getUserAvatar } from '@/lib/user-avatar';
 
 type ProfileTab = 'general' | 'security' | 'permissions';
 
@@ -241,8 +243,16 @@ export default function ProfilePage() {
         {/* User Identity Summary Banner (Clean, Real Theme) */}
         <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-5">
           <div className="flex items-center gap-4">
-            <div className="w-16 h-16 rounded-full bg-blue-600 text-white font-bold text-xl flex items-center justify-center shrink-0 shadow-xs">
-              {initials}
+            <div className="w-16 h-16 rounded-full bg-slate-900 ring-1 ring-slate-200 overflow-hidden shrink-0 shadow-xs">
+              <Image
+                src={getUserAvatar(formData.email, formData.role)}
+                alt={`${formData.firstName} ${formData.lastName}`.trim() || 'Super Admin'}
+                width={256}
+                height={256}
+                unoptimized
+                priority
+                className="w-full h-full object-cover object-center"
+              />
             </div>
             <div>
               <div className="flex items-center gap-2">

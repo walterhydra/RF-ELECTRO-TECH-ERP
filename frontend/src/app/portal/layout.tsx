@@ -1,9 +1,11 @@
 'use client';
 
 import React, { useEffect } from 'react';
+import Image from 'next/image';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { LayoutDashboard, Package, FileText, Activity, Truck, LogOut, Search } from 'lucide-react';
+import { getUserAvatar } from '@/lib/user-avatar';
 
 export default function PortalLayout({
   children,
@@ -75,7 +77,18 @@ export default function PortalLayout({
         {/* Header */}
         <header className="h-16 bg-slate-900 border-b border-slate-800 flex items-center justify-between px-6 sticky top-0 z-10">
           <div className="text-[10px] text-blue-400 font-mono">SCOPED ORDER TRACKING</div>
-          <div className="flex items-center gap-4">
+          <div className="flex items-center gap-3">
+            <div className="w-8 h-8 rounded-full bg-slate-800 ring-1 ring-slate-700 overflow-hidden shrink-0">
+              <Image
+                src={getUserAvatar('buyer@acme-electronics.com', 'CUSTOMER_PORTAL_USER')}
+                alt="Customer Portal"
+                width={256}
+                height={256}
+                unoptimized
+                priority
+                className="w-full h-full object-cover object-center"
+              />
+            </div>
             <span className="text-xs font-mono text-slate-300">Welcome, Valued Customer</span>
             <button
               type="button"

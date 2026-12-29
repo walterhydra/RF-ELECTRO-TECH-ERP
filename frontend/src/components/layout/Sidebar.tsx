@@ -22,6 +22,7 @@ import {
   X
 } from 'lucide-react';
 import { ERP_MODULE_META, ErpModuleMode, getActiveModule, setActiveModule } from '@/lib/active-module';
+import { getUserAvatar } from '@/lib/user-avatar';
 
 export const Sidebar: React.FC = () => {
   const pathname = usePathname();
@@ -231,16 +232,47 @@ export const Sidebar: React.FC = () => {
           })}
         </nav>
 
-        <div className="px-4 py-6 border-t border-slate-800 space-y-1">
-          <div className="flex items-center space-x-3 px-3 py-2 rounded-lg text-slate-400">
-            <div className="w-8 h-8 rounded-full bg-slate-800 flex items-center justify-center text-xs font-bold text-slate-300">
-              {initials}
+        <div className="px-3 py-3 border-t border-slate-800/80">
+          <Link
+            href="/profile"
+            className="group flex items-center gap-3 px-2.5 py-2 rounded-lg transition-all duration-200 ease-out hover:bg-slate-800/70 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-slate-600"
+            title={`${userRole} — Profile`}
+          >
+            {/* Crisp lossless avatar with single status dot */}
+            <div className="relative shrink-0">
+              <div className="w-9 h-9 rounded-full bg-slate-800 ring-1 ring-slate-700/80 overflow-hidden transition-all duration-200 group-hover:ring-slate-500">
+                <Image
+                  src={getUserAvatar(userEmail, userRole)}
+                  alt={userRole}
+                  width={256}
+                  height={256}
+                  unoptimized
+                  priority
+                  className="w-full h-full object-cover object-center"
+                />
+              </div>
+              <span
+                aria-hidden="true"
+                className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-emerald-500 ring-2 ring-[#0f172a]"
+              />
             </div>
+
+            {/* Name & understated status */}
             <div className="min-w-0 flex-1">
-              <p className="text-sm font-medium text-slate-200 truncate">{userRole}</p>
-              <p className="text-[10px] text-emerald-400 font-mono">ONLINE</p>
+              <p className="text-[13px] font-medium text-slate-100 truncate leading-tight transition-colors duration-150 group-hover:text-white">
+                {userRole}
+              </p>
+              <p className="text-[11px] text-slate-400 leading-tight mt-0.5 truncate">
+                Online
+              </p>
             </div>
-          </div>
+
+            {/* Quiet arrow revealed on hover */}
+            <ArrowRight
+              aria-hidden="true"
+              className="w-3.5 h-3.5 shrink-0 text-slate-400 opacity-0 -translate-x-1 transition-all duration-200 ease-out group-hover:opacity-100 group-hover:translate-x-0"
+            />
+          </Link>
         </div>
       </aside>
     </>

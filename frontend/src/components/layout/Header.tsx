@@ -1,10 +1,12 @@
 'use client';
 
 import React from 'react';
+import Image from 'next/image';
 import { useRouter, usePathname } from 'next/navigation';
 import { Bell, Wifi, Search, ChevronDown, LogOut, User, Loader2, Menu } from 'lucide-react';
 import { getApiBaseUrl, fetchApi } from '@/lib/utils';
 import { clearActiveModule, getActiveModule } from '@/lib/active-module';
+import { getUserAvatar } from '@/lib/user-avatar';
 
 export const Header: React.FC = () => {
   const pathname = usePathname();
@@ -421,8 +423,16 @@ export const Header: React.FC = () => {
               </p>
               <p className="text-[11px] text-slate-400 font-medium leading-tight mt-0.5">{userEmail}</p>
             </div>
-            <div className="w-9 h-9 rounded-full bg-blue-600 text-white font-extrabold text-xs shadow-sm flex items-center justify-center border-2 border-white ring-1 ring-blue-100 group-hover:bg-blue-700 group-hover:ring-blue-200 transition-all">
-              {initials}
+            <div className="w-9 h-9 rounded-full bg-slate-900 overflow-hidden shadow-xs border-2 border-white ring-1 ring-slate-200 group-hover:ring-slate-300 transition-all shrink-0">
+              <Image
+                src={getUserAvatar(userEmail, userRole)}
+                alt={userRole}
+                width={256}
+                height={256}
+                unoptimized
+                priority
+                className="w-full h-full object-cover object-center"
+              />
             </div>
             <ChevronDown className={`w-4 h-4 text-slate-400 group-hover:text-slate-600 transition-transform duration-200 ${showProfileMenu ? 'rotate-180' : ''}`} />
           </button>
