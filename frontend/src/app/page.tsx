@@ -167,7 +167,7 @@ export default function LandingPage() {
                       subtitle: 'Raw Material Store',
                       icon: Warehouse,
                       theme: 'teal' as const,
-                      comingSoon: true,
+                      moduleMode: 'RM_STORE' as ErpModuleMode,
                     },
                     {
                       title: 'MAINTENANCE',
@@ -190,7 +190,9 @@ export default function LandingPage() {
                       ? isLoggedIn
                         ? item.moduleMode === 'QA'
                           ? '/rejections'
-                          : '/dashboard'
+                          : item.moduleMode === 'RM_STORE'
+                            ? '/rm-store'
+                            : '/dashboard'
                         : `/login?module=${item.moduleMode}`
                       : isLoggedIn
                         ? '/dashboard'

@@ -20,6 +20,7 @@ import { ReportsModule } from './modules/reports/reports.module';
 import { DispatchesModule } from './modules/dispatches/dispatches.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
 import { AuditLogsModule } from './modules/audit-logs/audit-logs.module';
+import { RmStoreModule } from './modules/rm-store/rm-store.module';
 
 @Module({
   imports: [
@@ -43,6 +44,7 @@ import { AuditLogsModule } from './modules/audit-logs/audit-logs.module';
     DispatchesModule,
     NotificationsModule,
     AuditLogsModule,
+    RmStoreModule,
   ],
   providers: [
     {

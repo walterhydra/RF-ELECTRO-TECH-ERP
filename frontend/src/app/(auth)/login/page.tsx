@@ -369,10 +369,14 @@ export default function LoginPage() {
       typeof window !== 'undefined'
         ? normalizeErpModule(new URLSearchParams(window.location.search).get('module'))
         : null;
-    const targetModule = urlModule || selectedModule || 'ALL';
+    const roleUpperNorm = String(roleName || '').toUpperCase().replace(/\s+/g, '_');
+    const isRmStoreUser = roleUpperNorm === 'SECURITY_GUARD' || roleUpperNorm === 'STORE_KEEPER' || roleUpperNorm === 'IQC_INSPECTOR';
+    const targetModule = isRmStoreUser ? 'RM_STORE' : (urlModule || selectedModule || 'ALL');
     setActiveModule(targetModule);
 
-    if (targetModule === 'QA' && !isStageOperator) {
+    if (targetModule === 'RM_STORE') {
+      router.push('/rm-store');
+    } else if (targetModule === 'QA' && !isStageOperator) {
       router.push('/rejections');
     } else if (isMobileScreen || isStageOperator) {
       router.push('/job-cards');

@@ -73,7 +73,7 @@ export const ERP_MODULE_META: Record<ErpModuleMode, ErpModuleMeta> = {
     label: 'RM Store (Raw Material)',
     shortLabel: 'RM STORE',
     badgeClass: 'bg-amber-500/20 text-amber-200 border-amber-400/40',
-    landingRoute: '/dashboard',
+    landingRoute: '/rm-store',
   },
   MAINTENANCE: {
     code: 'MAINTENANCE',
@@ -160,6 +160,7 @@ export function getActiveCategoryOrNull(mode?: ErpModuleMode): JobCategory | nul
 
 export function getModuleLandingRoute(mode: ErpModuleMode, isMobile = false): string {
   if (mode === 'QA') return '/rejections';
+  if (mode === 'RM_STORE') return '/rm-store';
   if (mode === 'S' || mode === 'D' || mode === 'M') {
     return isMobile ? '/job-cards' : '/dashboard';
   }

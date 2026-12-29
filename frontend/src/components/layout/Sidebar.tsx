@@ -19,7 +19,17 @@ import {
   Truck,
   Lock,
   ArrowRight,
-  X
+  X,
+  Warehouse,
+  ClipboardCheck,
+  Package,
+  ArrowLeftRight,
+  Clock,
+  Trash2,
+  FileText,
+  Gauge,
+  ShoppingBag,
+  Boxes
 } from 'lucide-react';
 import { ERP_MODULE_META, ErpModuleMode, getActiveModule, setActiveModule } from '@/lib/active-module';
 import { getUserAvatar } from '@/lib/user-avatar';
@@ -85,7 +95,24 @@ export const Sidebar: React.FC = () => {
     { label: 'Floor PWA Scanner', href: '/scan', icon: QrCode, roles: ['Super Admin', 'SUPER_ADMIN', 'Quality Head', 'Quality Inspector', 'Production Manager', 'Production Planner', 'Stage Operator', 'PROCESS_OPERATOR', 'NORMAL', 'Dispatch Manager'] },
     { label: 'Rejection & Rework', href: '/rejections', icon: Activity, roles: ['Super Admin', 'SUPER_ADMIN', 'Quality Head', 'Quality Inspector', 'Production Manager', 'Production Planner'] },
     { label: 'Dispatch & Delivery', href: '/dispatches', icon: Truck, roles: ['Super Admin', 'SUPER_ADMIN', 'Dispatch Manager'] },
+    { label: 'RM Store & Inventory', href: '/rm-store', icon: Warehouse, roles: ['Super Admin', 'SUPER_ADMIN', 'Production Manager', 'Production Planner', 'Quality Head', 'Quality Inspector', 'Dispatch Manager', 'SECURITY_GUARD', 'STORE_KEEPER', 'IQC_INSPECTOR', 'STORE_DISPATCH'] },
     { label: 'User & Stage Linkage', href: '/users', icon: Users, roles: ['Super Admin', 'SUPER_ADMIN'] },
+  ];
+
+  const rmStoreNavItems = [
+    { label: 'RM Dashboard', href: '/rm-store', icon: LayoutDashboard },
+    { label: 'Gate Entry (Receipt)', href: '/rm-store/gate-entry', icon: Warehouse },
+    { label: 'IQC Inspection', href: '/rm-store/iqc', icon: ClipboardCheck },
+    { label: 'Inventory & Ledger', href: '/rm-store/inventory', icon: Boxes },
+    { label: 'Issue & Return', href: '/rm-store/issue-return', icon: ArrowLeftRight },
+    { label: 'Shelf Life & Expiry', href: '/rm-store/shelf-life', icon: Clock },
+    { label: 'Scrap Management', href: '/rm-store/scrap', icon: Trash2 },
+    { label: 'Item Master', href: '/rm-store/items', icon: Package },
+    { label: 'Supplier Master', href: '/rm-store/suppliers', icon: Building2 },
+    { label: 'SOP / TDS / MSDS', href: '/rm-store/documents', icon: FileText },
+    { label: 'Consumption (SQM)', href: '/rm-store/consumption', icon: Gauge },
+    { label: 'Purchase Requests', href: '/rm-store/purchase-requests', icon: ShoppingBag },
+    { label: 'RM Reports (12)', href: '/rm-store/reports', icon: BarChart3 },
   ];
 
   const isSuperAdmin = userRole === 'Super Admin' || userRole === 'SUPER_ADMIN';
@@ -104,9 +131,13 @@ export const Sidebar: React.FC = () => {
   });
 
   const qaAllowedHrefs = new Set(['/rejections', '/reports', '/scan']);
-  const displayedNavItems = activeModule === 'QA'
-    ? navItems.filter((item) => qaAllowedHrefs.has(item.href))
-    : navItems;
+  const isRmRole = ['SECURITY_GUARD', 'STORE_KEEPER', 'IQC_INSPECTOR'].includes(userRole.toUpperCase().replace(/\s+/g, '_'));
+  const displayedNavItems =
+    activeModule === 'RM_STORE' || isRmRole
+      ? rmStoreNavItems
+      : activeModule === 'QA'
+        ? navItems.filter((item) => qaAllowedHrefs.has(item.href))
+        : navItems;
 
   const initials = userRole.split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase();
 
@@ -159,6 +190,7 @@ export const Sidebar: React.FC = () => {
                     { mode: 'D' as ErpModuleMode, label: 'D-JOB (Double Side)', dot: 'bg-blue-400' },
                     { mode: 'M' as ErpModuleMode, label: 'M-JOB (Multilayer PCB)', dot: 'bg-purple-400' },
                     { mode: 'QA' as ErpModuleMode, label: 'QA (Quality)', dot: 'bg-teal-400' },
+                    { mode: 'RM_STORE' as ErpModuleMode, label: 'RM Store (Inventory)', dot: 'bg-amber-400' },
                     { mode: 'ALL' as ErpModuleMode, label: 'Full ERP (All)', dot: 'bg-slate-400' },
                   ] as const
                 ).map((opt) => {
@@ -174,7 +206,9 @@ export const Sidebar: React.FC = () => {
                         setIsMobileOpen(false);
                         if (opt.mode === 'QA') {
                           router.push('/rejections');
-                        } else if (activeModule === 'QA') {
+                        } else if (opt.mode === 'RM_STORE') {
+                          router.push('/rm-store');
+                        } else if (activeModule === 'QA' || activeModule === 'RM_STORE') {
                           router.push('/dashboard');
                         }
                       }}
@@ -204,7 +238,9 @@ export const Sidebar: React.FC = () => {
             const isActive =
               item.href === '/job-cards'
                 ? pathname === '/job-cards' || (pathname?.startsWith('/job-cards/') && !pathname.startsWith('/job-cards/movement'))
-                : pathname?.startsWith(item.href);
+                : item.href === '/rm-store'
+                  ? pathname === '/rm-store'
+                  : pathname?.startsWith(item.href);
 
             if (isActive) {
               return (

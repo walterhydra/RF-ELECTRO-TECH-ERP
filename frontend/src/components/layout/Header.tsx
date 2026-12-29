@@ -299,11 +299,13 @@ export const Header: React.FC = () => {
       <div className="flex items-center space-x-3 lg:space-x-5">
         {/* Status & Notification Controls */}
         <div className="flex items-center space-x-2 sm:space-x-3">
-          {/* Offline / PWA sync status indicator */}
-          <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200/80 text-emerald-700 text-xs font-bold shadow-2xs">
-            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-            <Wifi className="w-3.5 h-3.5 text-emerald-600" />
-            <span className="hidden sm:inline tracking-wider uppercase text-[10px]">ONLINE</span>
+          {/* Server connection status */}
+          <div
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-white border border-slate-200/90 text-slate-600 text-[11px] font-medium select-none"
+            title="Connected to live ERP server"
+          >
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" aria-hidden="true" />
+            <span className="hidden sm:inline leading-none">Online</span>
           </div>
 
           <div className="relative">
