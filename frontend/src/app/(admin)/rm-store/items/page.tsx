@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react';
-import { Check, Download, Edit2, ExternalLink, Eye, PencilLine, Plus, Printer, QrCode, Sparkles, Trash2, Upload, X } from 'lucide-react';
+import { Check, Copy, Download, Edit2, ExternalLink, Eye, PencilLine, Plus, Printer, QrCode, Sparkles, Trash2, Upload, X } from 'lucide-react';
 import {
   canRmManageMasters,
   exportRowsToExcelCsv,
@@ -146,6 +146,7 @@ export default function RmItemsPage() {
   // QR Sticker modal
   const [qrData, setQrData] = useState<any>(null);
   const [qrLoadingId, setQrLoadingId] = useState('');
+  const [qrCopied, setQrCopied] = useState(false);
 
   // Duplicate-name warning inside Add/Edit modal
   const [dupMatches, setDupMatches] = useState<any[]>([]);
@@ -264,28 +265,71 @@ export default function RmItemsPage() {
     }
   };
 
+  const copyQrCode = async () => {
+    if (!qrData?.itemCode) return;
+    try {
+      await navigator.clipboard.writeText(qrData.itemCode);
+      setQrCopied(true);
+      setTimeout(() => setQrCopied(false), 1600);
+    } catch {
+      // Ignore clipboard failures on non-HTTPS origins
+    }
+  };
+
+  const downloadQrPng = () => {
+    if (!qrData?.qrDataUrl) return;
+    const a = document.createElement('a');
+    a.href = qrData.qrDataUrl;
+    a.download = `${qrData.itemCode}-QR.png`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  };
+
   const printQrSticker = () => {
     if (!qrData) return;
-    const win = window.open('', '_blank', 'width=420,height=420');
+    const win = window.open('', '_blank', 'width=520,height=340');
     if (!win) {
       window.print();
       return;
     }
     const esc = (s: string) => String(s || '').replace(/[&<>"']/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]!));
-    win.document.write(`<!doctype html><html><head><title>${esc(qrData.itemCode)} QR</title><style>
-      body{font-family:system-ui,-apple-system,sans-serif;margin:0;padding:12px;display:flex;justify-content:center;align-items:center}
-      .sticker{width:280px;border:2px solid #0f172a;border-radius:10px;padding:12px;text-align:center}
-      .brand{font-size:10px;font-weight:700;letter-spacing:1.2px;color:#334155;text-transform:uppercase}
-      .code{font-family:monospace;font-size:20px;font-weight:800;color:#0f172a;margin:4px 0 2px}
-      .name{font-size:11px;font-weight:600;color:#1e293b;margin-bottom:6px;line-height:1.3}
-      .meta{font-size:10px;color:#475569;border-top:1px dashed #cbd5e1;padding-top:6px;margin-top:6px}
-      img{width:170px;height:170px;display:block;margin:6px auto}
-    </style></head><body><div class="sticker">
-      <div class="brand">R.F. Electrotech • RM Store</div>
-      <img src="${qrData.qrDataUrl}" alt="QR" />
-      <div class="code">${esc(qrData.itemCode)}</div>
-      <div class="name">${esc(qrData.itemName)}</div>
-      <div class="meta">${esc(qrData.categoryCode)} • ${esc(qrData.uom)}${qrData.storageLocation ? ` • Loc: ${esc(qrData.storageLocation)}` : ''}</div>
+    win.document.write(`<!doctype html><html><head><title>${esc(qrData.itemCode)} — Bin Label</title><style>
+      @page{size:auto;margin:8mm}
+      *{box-sizing:border-box}
+      body{font-family:Inter,system-ui,-apple-system,sans-serif;margin:0;padding:12px;display:flex;justify-content:center;align-items:center;background:#fff;color:#0f172a}
+      .label{width:380px;border:1.5px solid #0f172a;border-radius:6px;overflow:hidden;background:#fff}
+      .hdr{background:#0f172a;color:#fff;padding:6px 12px;display:flex;justify-content:space-between;align-items:center;font-size:9px;font-weight:700;letter-spacing:.9px;text-transform:uppercase}
+      .hdr span.sub{color:#cbd5e1;font-weight:600;letter-spacing:.6px}
+      .body{display:flex;align-items:center;gap:14px;padding:12px}
+      .qrbox{width:124px;height:124px;border:1px solid #e2e8f0;border-radius:4px;padding:5px;flex-shrink:0;display:flex;align-items:center;justify-content:center}
+      .qrbox img{width:100%;height:100%;display:block}
+      .info{min-width:0;flex:1}
+      .lbl{font-size:8px;font-weight:700;letter-spacing:.8px;color:#64748b;text-transform:uppercase}
+      .code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:21px;font-weight:800;letter-spacing:.3px;color:#0f172a;margin:2px 0 6px;line-height:1}
+      .name{font-size:11px;font-weight:600;color:#1e293b;line-height:1.35;word-break:break-word}
+      .cat{font-size:9px;color:#64748b;margin-top:4px}
+      .foot{display:grid;grid-template-columns:1.2fr .7fr 1.1fr;border-top:1px solid #cbd5e1;background:#f8fafc}
+      .cell{padding:6px 10px;border-right:1px solid #e2e8f0}
+      .cell:last-child{border-right:none}
+      .cell .k{font-size:7.5px;font-weight:700;letter-spacing:.7px;color:#64748b;text-transform:uppercase}
+      .cell .v{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:10.5px;font-weight:700;color:#0f172a;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    </style></head><body><div class="label">
+      <div class="hdr"><span>R.F. Electrotech</span><span class="sub">RM Store • Bin Label</span></div>
+      <div class="body">
+        <div class="qrbox"><img src="${qrData.qrDataUrl}" alt="QR" /></div>
+        <div class="info">
+          <div class="lbl">Material Code</div>
+          <div class="code">${esc(qrData.itemCode)}</div>
+          <div class="name">${esc(qrData.itemName)}</div>
+          ${qrData.subCategory1 ? `<div class="cat">${esc(qrData.subCategory1)}</div>` : ''}
+        </div>
+      </div>
+      <div class="foot">
+        <div class="cell"><div class="k">Category</div><div class="v">${esc(qrData.categoryCode)}</div></div>
+        <div class="cell"><div class="k">UOM</div><div class="v">${esc(qrData.uom)}</div></div>
+        <div class="cell"><div class="k">Rack / Bin</div><div class="v">${esc(qrData.storageLocation || '—')}</div></div>
+      </div>
     </div><script>window.onload=function(){window.print();setTimeout(function(){window.close();},300);};</script></body></html>`);
     win.document.close();
   };
@@ -1363,25 +1407,108 @@ export default function RmItemsPage() {
 
       {/* Printable Rack / Bin QR Sticker Modal */}
       {qrData && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl border border-slate-200 w-full max-w-sm p-5 space-y-4 text-xs">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-2">
-              <h3 className="text-sm font-bold text-slate-900">Rack / Bin QR Sticker</h3>
-              <button type="button" onClick={() => setQrData(null)} className="p-1 text-slate-400 cursor-pointer"><X className="w-4 h-4" /></button>
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-[1px] flex items-center justify-center p-4"
+          onClick={() => setQrData(null)}
+        >
+          <div
+            className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-[460px] overflow-hidden text-xs"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Modal Header */}
+            <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900 leading-tight">Rack / Bin QR Label</h3>
+                <p className="text-[11px] text-slate-500 mt-0.5">Scan with phone camera to open item details</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setQrData(null)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
+                aria-label="Close"
+              >
+                <X className="w-4 h-4" />
+              </button>
             </div>
-            <div className="border-2 border-slate-900 rounded-xl p-4 text-center space-y-2">
-              <div className="text-[10px] font-bold uppercase tracking-widest text-slate-500">R.F. Electrotech • RM Store</div>
-              <img src={qrData.qrDataUrl} alt={qrData.itemCode} className="w-44 h-44 mx-auto" />
-              <div className="font-mono text-xl font-extrabold text-slate-900">{qrData.itemCode}</div>
-              <div className="text-xs font-semibold text-slate-800">{qrData.itemName}</div>
-              <div className="text-[10px] text-slate-500 border-t border-dashed border-slate-300 pt-2">
-                {qrData.categoryCode} • {qrData.uom}{qrData.storageLocation ? ` • Loc: ${qrData.storageLocation}` : ''}
+
+            {/* Label Preview Area */}
+            <div className="p-5 bg-slate-50/80">
+              <div className="bg-white border border-slate-900/80 rounded-lg overflow-hidden shadow-xs">
+                <div className="bg-slate-900 text-white px-3.5 py-2 flex items-center justify-between text-[9px] font-bold tracking-[0.12em] uppercase">
+                  <span>R.F. Electrotech</span>
+                  <span className="text-slate-300 font-semibold tracking-[0.08em]">RM Store • Bin Label</span>
+                </div>
+
+                <div className="p-4 flex items-center gap-4">
+                  <div className="w-[120px] h-[120px] shrink-0 rounded-md border border-slate-200 bg-white p-1.5 flex items-center justify-center">
+                    <img
+                      src={qrData.qrDataUrl}
+                      alt={`QR ${qrData.itemCode}`}
+                      className="w-full h-full object-contain"
+                    />
+                  </div>
+                  <div className="min-w-0 flex-1 space-y-1.5">
+                    <div>
+                      <div className="text-[9px] font-bold uppercase tracking-[0.1em] text-slate-400">
+                        Material Code
+                      </div>
+                      <div className="font-mono text-[22px] font-extrabold text-slate-900 leading-tight tracking-tight">
+                        {qrData.itemCode}
+                      </div>
+                    </div>
+                    <p className="text-[11.5px] font-semibold text-slate-700 leading-snug break-words">
+                      {qrData.itemName}
+                    </p>
+                    {qrData.subCategory1 && (
+                      <div className="text-[10px] text-slate-500 truncate">
+                        {qrData.subCategory1}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-3 border-t border-slate-200 bg-slate-50 divide-x divide-slate-200">
+                  <div className="px-3 py-2">
+                    <div className="text-[8px] font-bold uppercase tracking-[0.08em] text-slate-400">Category</div>
+                    <div className="font-mono text-[11px] font-bold text-slate-900 mt-0.5 truncate">{qrData.categoryCode}</div>
+                  </div>
+                  <div className="px-3 py-2">
+                    <div className="text-[8px] font-bold uppercase tracking-[0.08em] text-slate-400">UOM</div>
+                    <div className="font-mono text-[11px] font-bold text-slate-900 mt-0.5 truncate">{qrData.uom}</div>
+                  </div>
+                  <div className="px-3 py-2">
+                    <div className="text-[8px] font-bold uppercase tracking-[0.08em] text-slate-400">Rack / Bin</div>
+                    <div className="font-mono text-[11px] font-bold text-slate-900 mt-0.5 truncate">{qrData.storageLocation || '—'}</div>
+                  </div>
+                </div>
               </div>
             </div>
-            <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setQrData(null)} className="px-4 py-2 rounded-lg border border-slate-200 font-semibold cursor-pointer">Close</button>
-              <button type="button" onClick={printQrSticker} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-slate-900 text-white font-semibold cursor-pointer">
-                <Printer className="w-3.5 h-3.5" /> Print Sticker
+
+            {/* Footer Actions */}
+            <div className="px-5 py-3.5 border-t border-slate-100 flex items-center justify-between gap-2 bg-white">
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={copyQrCode}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-700 font-semibold hover:bg-slate-50 transition-colors cursor-pointer"
+                >
+                  {qrCopied ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                  {qrCopied ? 'Copied' : 'Copy Code'}
+                </button>
+                <button
+                  type="button"
+                  onClick={downloadQrPng}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-700 font-semibold hover:bg-slate-50 transition-colors cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" /> PNG
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={printQrSticker}
+                className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-slate-900 text-white font-semibold hover:bg-slate-800 transition-colors cursor-pointer"
+              >
+                <Printer className="w-3.5 h-3.5" /> Print Label
               </button>
             </div>
           </div>
