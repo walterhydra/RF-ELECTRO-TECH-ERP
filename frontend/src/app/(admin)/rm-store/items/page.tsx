@@ -49,6 +49,7 @@ export default function RmItemsPage() {
   const [showModal, setShowModal] = useState(false);
   const [form, setForm] = useState(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
+  const [modalError, setModalError] = useState('');
   const [codeBreakdown, setCodeBreakdown] = useState<any>(null);
   const [codeLoading, setCodeLoading] = useState(false);
   const [manualCodeEdited, setManualCodeEdited] = useState(false);
@@ -203,6 +204,7 @@ export default function RmItemsPage() {
   const openCreate = () => {
     const firstCatId = categories[0]?.id || '';
     setEditing(null);
+    setModalError('');
     setManualCodeEdited(false);
     setAddingNewSc1(false);
     setAddingNewSc2(false);
@@ -213,6 +215,7 @@ export default function RmItemsPage() {
 
   const openEdit = (it: any) => {
     setEditing(it);
+    setModalError('');
     setManualCodeEdited(true);
     setAddingNewSc1(false);
     setAddingNewSc2(false);
@@ -241,13 +244,21 @@ export default function RmItemsPage() {
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
-    setError('');
+    setModalError('');
     try {
+      const minQty = Number(form.minStockLevel || 0);
+      const avgQty = Number(form.avgStockLevel || 0);
+      const maxQty = Number(form.maxStockLevel || 0);
+      if (maxQty > 0 && (minQty > maxQty || avgQty > maxQty)) {
+        setModalError('Max Stock Level must be greater than or equal to Min and Avg Stock Levels.');
+        setSaving(false);
+        return;
+      }
       const payload = {
         ...form,
-        minStockLevel: Number(form.minStockLevel || 0),
-        avgStockLevel: Number(form.avgStockLevel || 0),
-        maxStockLevel: Number(form.maxStockLevel || 0),
+        minStockLevel: minQty,
+        avgStockLevel: avgQty,
+        maxStockLevel: maxQty,
         shelfLifeDays: form.shelfLifeDays ? Number(form.shelfLifeDays) : null,
         nearExpiryDays: Number(form.nearExpiryDays || 30),
         preferredSupplierId: form.preferredSupplierId || null,
@@ -260,9 +271,10 @@ export default function RmItemsPage() {
         await fetchApi('/rm-store/items', { method: 'POST', body: JSON.stringify(payload) });
       }
       setShowModal(false);
+      setModalError('');
       loadData();
     } catch (err: any) {
-      setError(err?.message || 'Save failed');
+      setModalError(err?.message || 'Save failed');
     } finally {
       setSaving(false);
     }
@@ -384,6 +396,11 @@ export default function RmItemsPage() {
               <h3 className="text-sm font-bold">{editing ? `Edit Item — ${editing.itemCode}` : 'Add New RM Item'}</h3>
               <button type="button" onClick={() => setShowModal(false)} className="p-1 text-slate-400 cursor-pointer"><X className="w-4 h-4" /></button>
             </div>
+            {modalError && (
+              <div className="bg-rose-50 border border-rose-200 text-rose-800 px-3 py-2 rounded-lg text-xs font-semibold">
+                {modalError}
+              </div>
+            )}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <label className="space-y-1">
                 <span className="font-semibold">Main Category (RFMS1–RFMS10) *</span>

@@ -38,7 +38,7 @@ export default function RmDocumentsPage() {
         fetchApi('/rm-store/items'),
       ]);
       setDocs(Array.isArray(d) ? d : []);
-      setItems(Array.isArray(its) ? its : []);
+      setItems(Array.isArray(its) ? its.filter((it: any) => it.isActive !== false) : []);
     } catch (err: any) {
       setError(err?.message || 'Failed to load documents');
     } finally {
