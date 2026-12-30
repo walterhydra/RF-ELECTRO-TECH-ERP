@@ -1,12 +1,17 @@
 'use client';
 
 import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react';
-import { Download, Edit2, Plus, Sparkles, X } from 'lucide-react';
+import { Download, Edit2, ExternalLink, Eye, Plus, Sparkles, Trash2, X } from 'lucide-react';
 import {
   canRmManageMasters,
   exportRowsToExcelCsv,
   formatCurrency,
+  formatDate,
+  formatDateTime,
   formatQty,
+  isRmSuperAdmin,
+  resolveRmUploadUrl,
+  RM_STATUS_BADGE,
   rmFetchJson as fetchApi,
 } from '@/components/rm-store/rm-utils';
 import { RmStoreHeader } from '@/components/rm-store/RmStoreHeader';
@@ -36,14 +41,21 @@ export default function RmItemsPage() {
   const [taxonomy, setTaxonomy] = useState<any[]>([]);
   const [suppliers, setSuppliers] = useState<any[]>([]);
   const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [categoryId, setCategoryId] = useState('');
   const [subCat1Filter, setSubCat1Filter] = useState('');
   const [subCat2Filter, setSubCat2Filter] = useState('');
   const [statusFilter, setStatusFilter] = useState('ACTIVE');
   const [stockStatus, setStockStatus] = useState('');
+  const [sortBy, setSortBy] = useState<'CODE_ASC' | 'NEWEST' | 'NAME_ASC'>('CODE_ASC');
+  const [recentItemCode, setRecentItemCode] = useState('');
+  const [successMsg, setSuccessMsg] = useState('');
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState('');
   const [role, setRole] = useState('');
+
+  const [detail, setDetail] = useState<any>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
 
   const [editing, setEditing] = useState<any>(null);
   const [showModal, setShowModal] = useState(false);
@@ -56,6 +68,7 @@ export default function RmItemsPage() {
   const [addingNewSc1, setAddingNewSc1] = useState(false);
   const [addingNewSc2, setAddingNewSc2] = useState(false);
   const codeReqIdRef = useRef(0);
+  const listReqIdRef = useRef(0);
 
   useEffect(() => {
     setRole(localStorage.getItem('userRole') || '');
@@ -64,34 +77,84 @@ export default function RmItemsPage() {
     if (sp.get('categoryId')) setCategoryId(sp.get('categoryId')!);
   }, []);
 
-  const loadData = useCallback(async () => {
-    setIsLoading(true);
-    setError('');
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedSearch(search), 250);
+    return () => clearTimeout(t);
+  }, [search]);
+
+  const loadMeta = useCallback(async () => {
     try {
-      const qs = new URLSearchParams();
-      if (search) qs.set('search', search);
-      if (categoryId) qs.set('categoryId', categoryId);
-      if (stockStatus) qs.set('stockStatus', stockStatus);
-      const [its, cats, sups, tax] = await Promise.all([
-        fetchApi(`/rm-store/items${qs.toString() ? `?${qs}` : ''}`),
+      const [cats, sups, tax] = await Promise.all([
         fetchApi('/rm-store/categories'),
         fetchApi('/rm-store/suppliers'),
         fetchApi('/rm-store/items/taxonomy'),
       ]);
-      setItems(Array.isArray(its) ? its : []);
       setCategories(Array.isArray(cats) ? cats : []);
       setSuppliers(Array.isArray(sups) ? sups : []);
       setTaxonomy(Array.isArray(tax) ? tax : []);
+    } catch {
+      // Meta errors surface on primary load or user refresh
+    }
+  }, []);
+
+  const loadItems = useCallback(async () => {
+    const reqId = ++listReqIdRef.current;
+    setIsLoading(true);
+    setError('');
+    try {
+      const qs = new URLSearchParams();
+      if (debouncedSearch.trim()) qs.set('search', debouncedSearch.trim());
+      if (categoryId) qs.set('categoryId', categoryId);
+      if (stockStatus) qs.set('stockStatus', stockStatus);
+      const its = await fetchApi(`/rm-store/items${qs.toString() ? `?${qs}` : ''}`);
+      if (reqId !== listReqIdRef.current) return;
+      setItems(Array.isArray(its) ? its : []);
     } catch (err: any) {
+      if (reqId !== listReqIdRef.current) return;
       setError(err?.message || 'Failed to load item master');
     } finally {
-      setIsLoading(false);
+      if (reqId === listReqIdRef.current) setIsLoading(false);
     }
-  }, [search, categoryId, stockStatus]);
+  }, [debouncedSearch, categoryId, stockStatus]);
+
+  const loadData = useCallback(async () => {
+    await Promise.all([loadMeta(), loadItems()]);
+  }, [loadMeta, loadItems]);
 
   useEffect(() => {
-    loadData();
-  }, [loadData]);
+    loadMeta();
+  }, [loadMeta]);
+
+  useEffect(() => {
+    loadItems();
+  }, [loadItems]);
+
+  const openDetail = async (id: string) => {
+    setDetailLoading(true);
+    setError('');
+    try {
+      const data = await fetchApi(`/rm-store/items/${id}`);
+      setDetail(data);
+    } catch (err: any) {
+      setError(err?.message || 'Failed to load item detail');
+    } finally {
+      setDetailLoading(false);
+    }
+  };
+
+  const handleDelete = async (it: any) => {
+    if (!confirm(`Delete item "${it.itemCode} — ${it.itemName}"?\n(Only allowed when item has zero linked ERP history.)`)) return;
+    setError('');
+    setSuccessMsg('');
+    try {
+      await fetchApi(`/rm-store/items/${it.id}`, { method: 'DELETE' });
+      setSuccessMsg(`Deleted ${it.itemCode} — ${it.itemName}`);
+      if (recentItemCode === it.itemCode) setRecentItemCode('');
+      loadData();
+    } catch (err: any) {
+      setError(err?.message || 'Delete failed');
+    }
+  };
 
   const filterTaxCat = taxonomy.find((t) => t.categoryId === categoryId);
   const filterSc1Options: any[] = useMemo(() => {
@@ -127,14 +190,31 @@ export default function RmItemsPage() {
   }, [filterSc1Options, items, subCat1Filter]);
 
   const filteredItems = useMemo(() => {
-    return items.filter((it) => {
+    const list = items.filter((it) => {
       if (statusFilter === 'ACTIVE' && it.isActive === false) return false;
       if (statusFilter === 'INACTIVE' && it.isActive !== false) return false;
       if (subCat1Filter && String(it.subCategory1 || '').trim().toUpperCase() !== subCat1Filter.trim().toUpperCase()) return false;
       if (subCat2Filter && String(it.subCategory2 || '').trim().toUpperCase() !== subCat2Filter.trim().toUpperCase()) return false;
       return true;
     });
-  }, [items, statusFilter, subCat1Filter, subCat2Filter]);
+    const sorted = [...list].sort((a, b) => {
+      if (recentItemCode) {
+        const aRecent = a.itemCode === recentItemCode ? 1 : 0;
+        const bRecent = b.itemCode === recentItemCode ? 1 : 0;
+        if (aRecent !== bRecent) return bRecent - aRecent;
+      }
+      if (sortBy === 'NEWEST') {
+        const ta = new Date(a.createdAt || 0).getTime();
+        const tb = new Date(b.createdAt || 0).getTime();
+        if (ta !== tb) return tb - ta;
+      }
+      if (sortBy === 'NAME_ASC') {
+        return String(a.itemName || '').localeCompare(String(b.itemName || ''));
+      }
+      return String(a.itemCode || '').localeCompare(String(b.itemCode || ''));
+    });
+    return sorted;
+  }, [items, statusFilter, subCat1Filter, subCat2Filter, sortBy, recentItemCode]);
 
   const handleExportCsv = () => {
     exportRowsToExcelCsv(
@@ -249,6 +329,20 @@ export default function RmItemsPage() {
       const minQty = Number(form.minStockLevel || 0);
       const avgQty = Number(form.avgStockLevel || 0);
       const maxQty = Number(form.maxStockLevel || 0);
+      const unitPrice = Number(form.unitPrice || 0);
+      const shelfLife = form.shelfLifeDays !== '' ? Number(form.shelfLifeDays) : null;
+      const nearExpiry = Number(form.nearExpiryDays || 30);
+      const stdCons = form.standardConsumptionPerSqm !== '' ? Number(form.standardConsumptionPerSqm) : null;
+      if (minQty < 0 || avgQty < 0 || maxQty < 0 || unitPrice < 0 || (stdCons !== null && stdCons < 0)) {
+        setModalError('Stock levels, unit price, and consumption rate cannot be negative.');
+        setSaving(false);
+        return;
+      }
+      if ((shelfLife !== null && shelfLife < 1) || nearExpiry < 1) {
+        setModalError('Shelf life and near-expiry alert days must be at least 1.');
+        setSaving(false);
+        return;
+      }
       if (maxQty > 0 && (minQty > maxQty || avgQty > maxQty)) {
         setModalError('Max Stock Level must be greater than or equal to Min and Avg Stock Levels.');
         setSaving(false);
@@ -259,16 +353,27 @@ export default function RmItemsPage() {
         minStockLevel: minQty,
         avgStockLevel: avgQty,
         maxStockLevel: maxQty,
-        shelfLifeDays: form.shelfLifeDays ? Number(form.shelfLifeDays) : null,
-        nearExpiryDays: Number(form.nearExpiryDays || 30),
+        shelfLifeDays: shelfLife,
+        nearExpiryDays: nearExpiry,
         preferredSupplierId: form.preferredSupplierId || null,
-        unitPrice: Number(form.unitPrice || 0),
-        standardConsumptionPerSqm: form.standardConsumptionPerSqm !== '' ? Number(form.standardConsumptionPerSqm) : null,
+        unitPrice,
+        standardConsumptionPerSqm: stdCons,
       };
       if (editing) {
         await fetchApi(`/rm-store/items/${editing.id}`, { method: 'PATCH', body: JSON.stringify(payload) });
+        setSuccessMsg(`Updated ${payload.itemCode.toUpperCase()} — ${payload.itemName}`);
+        setRecentItemCode(payload.itemCode.toUpperCase());
       } else {
-        await fetchApi('/rm-store/items', { method: 'POST', body: JSON.stringify(payload) });
+        const created = await fetchApi('/rm-store/items', { method: 'POST', body: JSON.stringify(payload) });
+        const createdCode = String(created?.itemCode || payload.itemCode).toUpperCase();
+        setRecentItemCode(createdCode);
+        setSuccessMsg(`Added ${createdCode} — ${payload.itemName} (shown at top of list)`);
+        setSearch('');
+        setCategoryId('');
+        setSubCat1Filter('');
+        setSubCat2Filter('');
+        setStockStatus('');
+        setStatusFilter('ACTIVE');
       }
       setShowModal(false);
       setModalError('');
@@ -302,6 +407,12 @@ export default function RmItemsPage() {
       />
 
       {error && <div className="bg-rose-50 border border-rose-200 text-rose-800 px-4 py-2 rounded-lg text-xs font-semibold">{error}</div>}
+      {successMsg && (
+        <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 px-4 py-2 rounded-lg text-xs font-semibold flex items-center justify-between gap-2">
+          <span>{successMsg}</span>
+          <button type="button" onClick={() => setSuccessMsg('')} className="text-emerald-700 hover:underline cursor-pointer">Dismiss</button>
+        </div>
+      )}
 
       <div className="bg-white border border-slate-200 rounded-xl p-3 flex flex-wrap items-center gap-2.5 text-xs">
         <input placeholder="Search code, name, sub-category, location..." value={search} onChange={(e) => setSearch(e.target.value)} className="px-3 py-1.5 border border-slate-200 rounded-lg min-w-[230px]" />
@@ -328,6 +439,29 @@ export default function RmItemsPage() {
           <option value="INACTIVE">Inactive Only</option>
           <option value="ALL">All Status</option>
         </select>
+        <select value={sortBy} onChange={(e) => setSortBy(e.target.value as any)} className="px-3 py-1.5 border border-slate-200 rounded-lg" title="Sort Order">
+          <option value="CODE_ASC">Sort: Code (A–Z)</option>
+          <option value="NEWEST">Sort: Newest First</option>
+          <option value="NAME_ASC">Sort: Name (A–Z)</option>
+        </select>
+        {(search || categoryId || subCat1Filter || subCat2Filter || stockStatus || statusFilter !== 'ACTIVE' || sortBy !== 'CODE_ASC') && (
+          <button
+            type="button"
+            onClick={() => {
+              setSearch('');
+              setDebouncedSearch('');
+              setCategoryId('');
+              setSubCat1Filter('');
+              setSubCat2Filter('');
+              setStockStatus('');
+              setStatusFilter('ACTIVE');
+              setSortBy('CODE_ASC');
+            }}
+            className="text-blue-600 font-semibold hover:underline cursor-pointer"
+          >
+            Reset
+          </button>
+        )}
         <span className="ml-auto px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 font-semibold font-mono">
           Showing {filteredItems.length} of {items.length}
         </span>
@@ -351,9 +485,12 @@ export default function RmItemsPage() {
             </thead>
             <tbody className="divide-y divide-slate-100">
               {filteredItems.map((it) => (
-                <tr key={it.id} className={`hover:bg-slate-50 ${it.isActive === false ? 'opacity-60 bg-slate-50/60' : ''}`}>
+                <tr key={it.id} className={`hover:bg-slate-50 ${it.isActive === false ? 'opacity-60 bg-slate-50/60' : it.itemCode === recentItemCode ? 'bg-emerald-50/60' : ''}`}>
                   <td className="py-3 px-3 font-mono font-bold text-slate-900">
                     {it.itemCode}
+                    {it.itemCode === recentItemCode && it.isActive !== false && (
+                      <span className="ml-1.5 inline-block px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[9px] font-sans uppercase">New</span>
+                    )}
                     {it.isActive === false && (
                       <span className="ml-1.5 inline-block px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 text-[9px] font-sans uppercase">Inactive</span>
                     )}
@@ -376,9 +513,19 @@ export default function RmItemsPage() {
                     <div>{formatCurrency(it.avgUnitCost)}</div>
                     <div className="text-[10px] text-slate-500">{formatCurrency(it.stockValue)}</div>
                   </td>
-                  <td className="py-3 px-3 text-right">
+                  <td className="py-3 px-3 text-right whitespace-nowrap space-x-1">
+                    <button type="button" onClick={() => openDetail(it.id)} disabled={detailLoading} className="p-1.5 rounded border border-slate-200 hover:bg-slate-100 cursor-pointer" title="View History, Batches & SOP Docs">
+                      <Eye className="w-3.5 h-3.5" />
+                    </button>
                     {canRmManageMasters(role) && (
-                      <button type="button" onClick={() => openEdit(it)} className="p-1.5 rounded border border-slate-200 hover:bg-slate-100 cursor-pointer"><Edit2 className="w-3.5 h-3.5" /></button>
+                      <button type="button" onClick={() => openEdit(it)} className="p-1.5 rounded border border-slate-200 hover:bg-slate-100 cursor-pointer" title="Edit Item">
+                        <Edit2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                    {isRmSuperAdmin(role) && (
+                      <button type="button" onClick={() => handleDelete(it)} className="p-1.5 rounded border border-rose-200 text-rose-600 hover:bg-rose-50 cursor-pointer" title="Delete unused item (Admin only)">
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
                     )}
                   </td>
                 </tr>
@@ -572,24 +719,24 @@ export default function RmItemsPage() {
               <div className="grid grid-cols-3 gap-2 sm:col-span-2">
                 <label className="space-y-1">
                   <span className="font-semibold">Min Stock</span>
-                  <input type="number" step="any" value={form.minStockLevel} onChange={(e) => setForm({ ...form, minStockLevel: e.target.value })} className="w-full px-2.5 py-2 border border-slate-200 rounded-lg" />
+                  <input type="number" min="0" step="any" value={form.minStockLevel} onChange={(e) => setForm({ ...form, minStockLevel: e.target.value })} className="w-full px-2.5 py-2 border border-slate-200 rounded-lg" />
                 </label>
                 <label className="space-y-1">
                   <span className="font-semibold">Avg Stock</span>
-                  <input type="number" step="any" value={form.avgStockLevel} onChange={(e) => setForm({ ...form, avgStockLevel: e.target.value })} className="w-full px-2.5 py-2 border border-slate-200 rounded-lg" />
+                  <input type="number" min="0" step="any" value={form.avgStockLevel} onChange={(e) => setForm({ ...form, avgStockLevel: e.target.value })} className="w-full px-2.5 py-2 border border-slate-200 rounded-lg" />
                 </label>
                 <label className="space-y-1">
                   <span className="font-semibold">Max Stock</span>
-                  <input type="number" step="any" value={form.maxStockLevel} onChange={(e) => setForm({ ...form, maxStockLevel: e.target.value })} className="w-full px-2.5 py-2 border border-slate-200 rounded-lg" />
+                  <input type="number" min="0" step="any" value={form.maxStockLevel} onChange={(e) => setForm({ ...form, maxStockLevel: e.target.value })} className="w-full px-2.5 py-2 border border-slate-200 rounded-lg" />
                 </label>
               </div>
               <label className="space-y-1">
                 <span className="font-semibold">Shelf Life (Days, if applicable)</span>
-                <input type="number" value={form.shelfLifeDays} onChange={(e) => setForm({ ...form, shelfLifeDays: e.target.value })} className="w-full px-3 py-2 border border-slate-200 rounded-lg" />
+                <input type="number" min="1" value={form.shelfLifeDays} onChange={(e) => setForm({ ...form, shelfLifeDays: e.target.value })} className="w-full px-3 py-2 border border-slate-200 rounded-lg" />
               </label>
               <label className="space-y-1">
                 <span className="font-semibold">Near-Expiry Alert Days</span>
-                <input type="number" value={form.nearExpiryDays} onChange={(e) => setForm({ ...form, nearExpiryDays: e.target.value })} className="w-full px-3 py-2 border border-slate-200 rounded-lg" />
+                <input type="number" min="1" value={form.nearExpiryDays} onChange={(e) => setForm({ ...form, nearExpiryDays: e.target.value })} className="w-full px-3 py-2 border border-slate-200 rounded-lg" />
               </label>
               <label className="space-y-1">
                 <span className="font-semibold">Storage Location</span>
@@ -599,16 +746,22 @@ export default function RmItemsPage() {
                 <span className="font-semibold">Preferred Supplier</span>
                 <select value={form.preferredSupplierId} onChange={(e) => setForm({ ...form, preferredSupplierId: e.target.value })} className="w-full px-3 py-2 border border-slate-200 rounded-lg">
                   <option value="">None</option>
-                  {suppliers.map((s) => <option key={s.id} value={s.id}>{s.supplierCode} — {s.name}</option>)}
+                  {suppliers
+                    .filter((s) => s.isActive !== false || s.id === form.preferredSupplierId)
+                    .map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.supplierCode} — {s.name}{s.isActive === false ? ' (Inactive)' : ''}
+                      </option>
+                    ))}
                 </select>
               </label>
               <label className="space-y-1">
                 <span className="font-semibold">Default Unit Price (₹)</span>
-                <input type="number" step="any" value={form.unitPrice} onChange={(e) => setForm({ ...form, unitPrice: e.target.value })} className="w-full px-3 py-2 border border-slate-200 rounded-lg" />
+                <input type="number" min="0" step="any" value={form.unitPrice} onChange={(e) => setForm({ ...form, unitPrice: e.target.value })} className="w-full px-3 py-2 border border-slate-200 rounded-lg" />
               </label>
               <label className="space-y-1">
                 <span className="font-semibold">Std Consumption per SQM</span>
-                <input type="number" step="any" value={form.standardConsumptionPerSqm} onChange={(e) => setForm({ ...form, standardConsumptionPerSqm: e.target.value })} placeholder="Optional (for Std vs Actual)" className="w-full px-3 py-2 border border-slate-200 rounded-lg" />
+                <input type="number" min="0" step="any" value={form.standardConsumptionPerSqm} onChange={(e) => setForm({ ...form, standardConsumptionPerSqm: e.target.value })} placeholder="Optional (for Std vs Actual)" className="w-full px-3 py-2 border border-slate-200 rounded-lg" />
               </label>
               {editing && (
                 <label className="flex items-center gap-2 sm:col-span-2 px-3 py-2 rounded-lg border border-slate-200 bg-slate-50 cursor-pointer">
@@ -628,6 +781,95 @@ export default function RmItemsPage() {
               <button type="submit" disabled={saving} className="px-4 py-2 rounded-lg bg-slate-900 text-white font-semibold cursor-pointer">{saving ? 'Saving...' : 'Save Item'}</button>
             </div>
           </form>
+        </div>
+      )}
+
+      {detail && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl border border-slate-200 w-full max-w-4xl max-h-[88vh] overflow-auto p-5 space-y-4 text-xs">
+            <div className="flex items-start justify-between border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900 font-mono">
+                  {detail.itemCode} — <span className="font-sans">{detail.itemName}</span>
+                </h3>
+                <p className="text-slate-500 mt-0.5">
+                  {detail.category?.code} • {detail.category?.name}
+                  {[detail.subCategory1, detail.subCategory2].filter(Boolean).length > 0 && ` / ${[detail.subCategory1, detail.subCategory2].filter(Boolean).join(' / ')}`}
+                  {' • '}UOM: <strong>{detail.uom}</strong>
+                </p>
+              </div>
+              <button type="button" onClick={() => setDetail(null)} className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer"><X className="w-4 h-4" /></button>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-center">
+              {[
+                { label: 'Live', val: detail.stockBucket?.liveQty || 0, cls: 'bg-emerald-50 border-emerald-200 text-emerald-800' },
+                { label: 'Hold', val: detail.stockBucket?.holdQty || 0, cls: 'bg-amber-50 border-amber-200 text-amber-800' },
+                { label: 'Rejected', val: detail.stockBucket?.rejectedQty || 0, cls: 'bg-rose-50 border-rose-200 text-rose-800' },
+                { label: 'Expired', val: detail.stockBucket?.expiredQty || 0, cls: 'bg-rose-50 border-rose-300 text-rose-900' },
+                { label: 'Scrap', val: detail.stockBucket?.scrapQty || 0, cls: 'bg-slate-100 border-slate-200 text-slate-800' },
+              ].map((b) => (
+                <div key={b.label} className={`border rounded-lg p-2 ${b.cls}`}>
+                  <div className="text-[10px] uppercase font-semibold">{b.label}</div>
+                  <div className="text-sm font-mono font-bold">{formatQty(b.val, detail.uom)}</div>
+                </div>
+              ))}
+            </div>
+
+            <div>
+              <h4 className="font-bold text-slate-800 mb-1.5">Linked SOP / TDS / MSDS Documents ({detail.documents?.length || 0})</h4>
+              {(detail.documents || []).length === 0 ? (
+                <p className="text-slate-400">No documents uploaded for this item yet.</p>
+              ) : (
+                <div className="flex flex-wrap gap-2">
+                  {detail.documents.map((doc: any) => (
+                    <a key={doc.id} href={resolveRmUploadUrl(doc.fileUrl)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-slate-200 bg-slate-50 hover:bg-slate-100 text-blue-700 font-semibold">
+                      [{doc.docType}] {doc.title} ({doc.version}) {doc.isLatestApproved ? '✓' : '(Archived)'} <ExternalLink className="w-3 h-3" />
+                    </a>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div>
+              <h4 className="font-bold text-slate-800 mb-1.5">Batches & Expiry ({detail.batches?.length || 0})</h4>
+              <table className="w-full text-left border border-slate-200 rounded-lg overflow-hidden">
+                <thead className="bg-slate-50 text-slate-500 uppercase"><tr><th className="p-2">Batch</th><th className="p-2">Expiry</th><th className="p-2 text-right">Live</th><th className="p-2 text-right">Hold / Rej / Exp</th><th className="p-2 text-center">Status</th></tr></thead>
+                <tbody className="divide-y divide-slate-100">
+                  {(detail.batches || []).map((bt: any) => (
+                    <tr key={bt.id}>
+                      <td className="p-2 font-mono">{bt.batchNo}</td>
+                      <td className="p-2">{formatDate(bt.expiryDate)}</td>
+                      <td className="p-2 text-right font-mono font-semibold text-emerald-700">{formatQty(bt.availableQty, detail.uom)}</td>
+                      <td className="p-2 text-right font-mono">{bt.holdQty || 0} / {bt.rejectedQty || 0} / {bt.expiredQty || 0}</td>
+                      <td className="p-2 text-center"><span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${RM_STATUS_BADGE[bt.status] || ''}`}>{bt.status}</span></td>
+                    </tr>
+                  ))}
+                  {(detail.batches || []).length === 0 && <tr><td colSpan={5} className="p-3 text-center text-slate-400">No batches received yet.</td></tr>}
+                </tbody>
+              </table>
+            </div>
+
+            <div>
+              <h4 className="font-bold text-slate-800 mb-1.5">Recent Stock Transactions ({detail.transactions?.length || 0})</h4>
+              <table className="w-full text-left border border-slate-200 rounded-lg overflow-hidden">
+                <thead className="bg-slate-50 text-slate-500 uppercase"><tr><th className="p-2">Date</th><th className="p-2">Type</th><th className="p-2">Bucket</th><th className="p-2 text-right">Qty</th><th className="p-2 text-right">Balance</th><th className="p-2">Ref / User</th></tr></thead>
+                <tbody className="divide-y divide-slate-100">
+                  {(detail.transactions || []).map((tx: any) => (
+                    <tr key={tx.id}>
+                      <td className="p-2">{formatDateTime(tx.createdAt)}</td>
+                      <td className="p-2 font-mono">{tx.txType}</td>
+                      <td className="p-2">{tx.bucket}</td>
+                      <td className={`p-2 text-right font-mono font-bold ${tx.direction === 'IN' ? 'text-emerald-700' : 'text-rose-600'}`}>{tx.direction === 'IN' ? '+' : '-'}{tx.qty}</td>
+                      <td className="p-2 text-right font-mono">{tx.balanceAfter}</td>
+                      <td className="p-2 text-[11px]">{tx.sourceRef || '—'} • {tx.createdBy?.name || '—'}</td>
+                    </tr>
+                  ))}
+                  {(detail.transactions || []).length === 0 && <tr><td colSpan={6} className="p-3 text-center text-slate-400">No transactions yet.</td></tr>}
+                </tbody>
+              </table>
+            </div>
+          </div>
         </div>
       )}
     </div>

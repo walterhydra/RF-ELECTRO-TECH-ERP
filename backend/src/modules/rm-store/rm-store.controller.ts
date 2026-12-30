@@ -107,6 +107,12 @@ export class RmStoreController {
     return this.service.updateItem(id, body, req.user);
   }
 
+  @Delete('items/:id')
+  @ApiOperation({ summary: 'Delete unused RM Item (Admin only; blocked if history exists)' })
+  deleteItem(@Param('id') id: string, @Request() req: any) {
+    return this.service.deleteItem(id, req.user);
+  }
+
   // SOP / TDS / MSDS Documents (C)
   @Get('documents')
   listDocuments(

@@ -911,6 +911,12 @@ export class RmStoreService {
     if (!itemCode || !itemName || !categoryId || !uom) {
       throw new BadRequestException('Item Code, Item Name, Main Category, and UOM are required.');
     }
+    const subCat1 = body.subCategory1?.trim() || null;
+    const subCat2 = body.subCategory2?.trim() || null;
+    if (subCat2 && !subCat1) {
+      throw new BadRequestException('Sub Category 1 is required when specifying Sub Category 2.');
+    }
+
     const dup = await this.prisma.rmItem.findUnique({ where: { itemCode } });
     if (dup) throw new ConflictException(`Item Code "${itemCode}" already exists.`);
 
@@ -920,8 +926,8 @@ export class RmStoreService {
           itemCode,
           itemName,
           categoryId,
-          subCategory1: body.subCategory1?.trim() || null,
-          subCategory2: body.subCategory2?.trim() || null,
+          subCategory1: subCat1,
+          subCategory2: subCat2,
           uom,
           minStockLevel: Math.max(0, num(body.minStockLevel)),
           avgStockLevel: Math.max(0, num(body.avgStockLevel)),
@@ -960,14 +966,20 @@ export class RmStoreService {
       }
     }
 
+    const nextSc1 = body.subCategory1 !== undefined ? body.subCategory1?.trim() || null : existing.subCategory1;
+    const nextSc2 = body.subCategory2 !== undefined ? body.subCategory2?.trim() || null : existing.subCategory2;
+    if (nextSc2 && !nextSc1) {
+      throw new BadRequestException('Sub Category 1 is required when specifying Sub Category 2.');
+    }
+
     return this.prisma.rmItem.update({
       where: { id },
       data: {
         itemCode: body.itemCode ? String(body.itemCode).trim().toUpperCase() : undefined,
         itemName: body.itemName ? String(body.itemName).trim() : undefined,
         categoryId: body.categoryId || undefined,
-        subCategory1: body.subCategory1 !== undefined ? body.subCategory1?.trim() || null : undefined,
-        subCategory2: body.subCategory2 !== undefined ? body.subCategory2?.trim() || null : undefined,
+        subCategory1: body.subCategory1 !== undefined ? nextSc1 : undefined,
+        subCategory2: body.subCategory2 !== undefined ? nextSc2 : undefined,
         uom: body.uom ? String(body.uom).trim() : undefined,
         minStockLevel: body.minStockLevel !== undefined ? Math.max(0, num(body.minStockLevel)) : undefined,
         avgStockLevel: body.avgStockLevel !== undefined ? Math.max(0, num(body.avgStockLevel)) : undefined,
@@ -992,6 +1004,44 @@ export class RmStoreService {
       },
       include: { category: true, preferredSupplier: true, stockBucket: true },
     });
+  }
+
+  async deleteItem(id: string, user: any) {
+    if (!canDeleteGateEntry(user)) {
+      throw new ForbiddenException('Only Admin (SUPER_ADMIN) can delete items.');
+    }
+    const item = await this.prisma.rmItem.findUnique({
+      where: { id },
+      include: {
+        _count: {
+          select: {
+            gateEntries: true,
+            iqcLogs: true,
+            batches: true,
+            transactions: true,
+            issues: true,
+            returns: true,
+            scrapRecords: true,
+            purchaseRequests: true,
+            documents: true,
+          },
+        },
+      },
+    });
+    if (!item) throw new NotFoundException('Item not found');
+
+    const totalRefs = Object.values(item._count).reduce((sum, v) => sum + v, 0);
+    if (totalRefs > 0) {
+      throw new BadRequestException(
+        `Cannot delete "${item.itemCode}" because it has linked ERP history (${totalRefs} record(s)). Mark it Inactive instead.`,
+      );
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.rmStockBucket.deleteMany({ where: { itemId: id } });
+      await tx.rmItem.delete({ where: { id } });
+    });
+    return { success: true, message: `Item ${item.itemCode} deleted.` };
   }
 
   // ── SOP / TDS / MSDS Technical Documents (C) ─────────────────────────────

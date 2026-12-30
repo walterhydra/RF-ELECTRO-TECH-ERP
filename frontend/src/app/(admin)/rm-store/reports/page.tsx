@@ -161,8 +161,10 @@ export default function RmReportsPage() {
   const [status, setStatus] = useState('');
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState('');
+  const [generatedAt, setGeneratedAt] = useState('');
 
   useEffect(() => {
+    setGeneratedAt(new Date().toLocaleString('en-IN'));
     const sp = new URLSearchParams(window.location.search);
     if (sp.get('type')) setReportType(sp.get('type')!);
     if (sp.get('categoryId')) setCategoryId(sp.get('categoryId')!);
@@ -273,7 +275,7 @@ export default function RmReportsPage() {
       {/* Print header */}
       <div className="hidden print:block mb-4">
         <h2 className="text-lg font-bold">R.F. ELECTROTECH — RM Store: {reportLabel}</h2>
-        <p className="text-xs text-slate-600">Generated: {new Date().toLocaleString('en-IN')}</p>
+        <p className="text-xs text-slate-600">Generated: {generatedAt}</p>
       </div>
 
       {/* Report Table */}
