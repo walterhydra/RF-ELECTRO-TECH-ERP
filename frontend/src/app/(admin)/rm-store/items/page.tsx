@@ -168,6 +168,11 @@ export default function RmItemsPage() {
   useEffect(() => {
     setRole(localStorage.getItem('userRole') || '');
     const sp = new URLSearchParams(window.location.search);
+    if (sp.get('search')) {
+      const q = sp.get('search')!;
+      setSearch(q);
+      setDebouncedSearch(q);
+    }
     if (sp.get('stockStatus')) setStockStatus(sp.get('stockStatus')!);
     if (sp.get('categoryId')) setCategoryId(sp.get('categoryId')!);
   }, []);
