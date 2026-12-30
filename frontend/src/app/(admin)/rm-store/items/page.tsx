@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState, useCallback } from 'react';
-import { Edit2, Plus, X } from 'lucide-react';
+import { Edit2, Plus, Sparkles, X } from 'lucide-react';
 import { rmFetchJson as fetchApi } from '@/components/rm-store/rm-utils';
 import { RmStoreHeader } from '@/components/rm-store/RmStoreHeader';
 import { canRmManageMasters, formatCurrency, formatQty } from '@/components/rm-store/rm-utils';
@@ -27,6 +27,7 @@ const EMPTY_FORM = {
 export default function RmItemsPage() {
   const [items, setItems] = useState<any[]>([]);
   const [categories, setCategories] = useState<any[]>([]);
+  const [taxonomy, setTaxonomy] = useState<any[]>([]);
   const [suppliers, setSuppliers] = useState<any[]>([]);
   const [search, setSearch] = useState('');
   const [categoryId, setCategoryId] = useState('');
@@ -39,6 +40,11 @@ export default function RmItemsPage() {
   const [showModal, setShowModal] = useState(false);
   const [form, setForm] = useState(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
+  const [codeBreakdown, setCodeBreakdown] = useState<any>(null);
+  const [codeLoading, setCodeLoading] = useState(false);
+  const [manualCodeEdited, setManualCodeEdited] = useState(false);
+  const [addingNewSc1, setAddingNewSc1] = useState(false);
+  const [addingNewSc2, setAddingNewSc2] = useState(false);
 
   useEffect(() => {
     setRole(localStorage.getItem('userRole') || '');
@@ -55,14 +61,16 @@ export default function RmItemsPage() {
       if (search) qs.set('search', search);
       if (categoryId) qs.set('categoryId', categoryId);
       if (stockStatus) qs.set('stockStatus', stockStatus);
-      const [its, cats, sups] = await Promise.all([
+      const [its, cats, sups, tax] = await Promise.all([
         fetchApi(`/rm-store/items${qs.toString() ? `?${qs}` : ''}`),
         fetchApi('/rm-store/categories'),
         fetchApi('/rm-store/suppliers'),
+        fetchApi('/rm-store/items/taxonomy'),
       ]);
       setItems(Array.isArray(its) ? its : []);
       setCategories(Array.isArray(cats) ? cats : []);
       setSuppliers(Array.isArray(sups) ? sups : []);
+      setTaxonomy(Array.isArray(tax) ? tax : []);
     } catch (err: any) {
       setError(err?.message || 'Failed to load item master');
     } finally {
@@ -74,14 +82,60 @@ export default function RmItemsPage() {
     loadData();
   }, [loadData]);
 
+  const activeTaxCat = taxonomy.find((t) => t.categoryId === form.categoryId);
+  const sc1Options: any[] = activeTaxCat?.subCategories1 || [];
+  const activeTaxSc1 = sc1Options.find(
+    (s) => s.name.trim().toUpperCase() === form.subCategory1.trim().toUpperCase(),
+  );
+  const sc2Options: any[] = activeTaxSc1?.subCategories2 || [];
+
+  const fetchNextCode = useCallback(async (catId: string, sc1: string, sc2: string, forceApply = false) => {
+    if (!catId) return;
+    setCodeLoading(true);
+    try {
+      const qs = new URLSearchParams({ categoryId: catId });
+      if (sc1.trim()) qs.set('subCategory1', sc1.trim());
+      if (sc2.trim()) qs.set('subCategory2', sc2.trim());
+      const res = await fetchApi(`/rm-store/items/next-code?${qs.toString()}`);
+      if (res?.itemCode) {
+        setCodeBreakdown(res.breakdown || null);
+        if (forceApply || !manualCodeEdited) {
+          setForm((prev) => ({ ...prev, itemCode: res.itemCode }));
+        }
+      }
+    } catch {
+      // Non-fatal: user can still type code manually
+    } finally {
+      setCodeLoading(false);
+    }
+  }, [manualCodeEdited]);
+
+  useEffect(() => {
+    if (showModal && !editing && form.categoryId) {
+      const timer = setTimeout(() => {
+        fetchNextCode(form.categoryId, form.subCategory1, form.subCategory2, false);
+      }, 180);
+      return () => clearTimeout(timer);
+    }
+  }, [showModal, editing, form.categoryId, form.subCategory1, form.subCategory2, fetchNextCode]);
+
   const openCreate = () => {
+    const firstCatId = categories[0]?.id || '';
     setEditing(null);
-    setForm({ ...EMPTY_FORM, categoryId: categories[0]?.id || '' });
+    setManualCodeEdited(false);
+    setAddingNewSc1(false);
+    setAddingNewSc2(false);
+    setCodeBreakdown(null);
+    setForm({ ...EMPTY_FORM, categoryId: firstCatId });
     setShowModal(true);
   };
 
   const openEdit = (it: any) => {
     setEditing(it);
+    setManualCodeEdited(true);
+    setAddingNewSc1(false);
+    setAddingNewSc2(false);
+    setCodeBreakdown(null);
     setForm({
       itemCode: it.itemCode || '',
       itemName: it.itemName || '',
@@ -224,31 +278,166 @@ export default function RmItemsPage() {
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <label className="space-y-1">
-                <span className="font-semibold">Item Code *</span>
-                <input required value={form.itemCode} onChange={(e) => setForm({ ...form, itemCode: e.target.value })} placeholder="e.g. RM-CCL-16" className="w-full px-3 py-2 border border-slate-200 rounded-lg font-mono uppercase" />
-              </label>
-              <label className="space-y-1">
-                <span className="font-semibold">Item Name *</span>
-                <input required value={form.itemName} onChange={(e) => setForm({ ...form, itemName: e.target.value })} className="w-full px-3 py-2 border border-slate-200 rounded-lg" />
-              </label>
-              <label className="space-y-1">
                 <span className="font-semibold">Main Category (RFMS1–RFMS10) *</span>
-                <select required value={form.categoryId} onChange={(e) => setForm({ ...form, categoryId: e.target.value })} className="w-full px-3 py-2 border border-slate-200 rounded-lg">
+                <select
+                  required
+                  value={form.categoryId}
+                  onChange={(e) => {
+                    setAddingNewSc1(false);
+                    setAddingNewSc2(false);
+                    setManualCodeEdited(false);
+                    setForm({ ...form, categoryId: e.target.value, subCategory1: '', subCategory2: '' });
+                  }}
+                  className="w-full px-3 py-2 border border-slate-200 rounded-lg"
+                >
                   <option value="">Select Category</option>
                   {categories.map((c) => <option key={c.id} value={c.id}>{c.code} — {c.name}</option>)}
                 </select>
               </label>
               <label className="space-y-1">
+                <span className="font-semibold">Item Name *</span>
+                <input required value={form.itemName} onChange={(e) => setForm({ ...form, itemName: e.target.value })} placeholder="e.g. DS FR-4 1.6 MM, 18 MIC" className="w-full px-3 py-2 border border-slate-200 rounded-lg" />
+              </label>
+              <div className="space-y-1">
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold">Sub Category 1</span>
+                  {!addingNewSc1 ? (
+                    <button
+                      type="button"
+                      onClick={() => { setAddingNewSc1(true); setForm({ ...form, subCategory1: '', subCategory2: '' }); }}
+                      className="text-[10px] font-semibold text-blue-600 hover:underline cursor-pointer"
+                    >
+                      + New Sub Cat 1
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => { setAddingNewSc1(false); setForm({ ...form, subCategory1: '', subCategory2: '' }); }}
+                      className="text-[10px] font-semibold text-slate-500 hover:underline cursor-pointer"
+                    >
+                      Choose Existing
+                    </button>
+                  )}
+                </div>
+                {addingNewSc1 ? (
+                  <input
+                    value={form.subCategory1}
+                    onChange={(e) => { setManualCodeEdited(false); setForm({ ...form, subCategory1: e.target.value, subCategory2: '' }); }}
+                    placeholder="Enter new Sub Category 1"
+                    className="w-full px-3 py-2 border border-blue-300 bg-blue-50/40 rounded-lg"
+                  />
+                ) : (
+                  <select
+                    value={sc1Options.some((s) => s.name === form.subCategory1) ? form.subCategory1 : (form.subCategory1 ? '__CUSTOM__' : '')}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (val === '__NEW__') {
+                        setAddingNewSc1(true);
+                        setForm({ ...form, subCategory1: '', subCategory2: '' });
+                        return;
+                      }
+                      setAddingNewSc2(false);
+                      setManualCodeEdited(false);
+                      setForm({ ...form, subCategory1: val === '__CUSTOM__' ? form.subCategory1 : val, subCategory2: '' });
+                    }}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-lg"
+                  >
+                    <option value="">None (code digit: 0)</option>
+                    {sc1Options.map((s) => (
+                      <option key={s.name} value={s.name}>{s.num}. {s.name}</option>
+                    ))}
+                    {form.subCategory1 && !sc1Options.some((s) => s.name === form.subCategory1) && (
+                      <option value="__CUSTOM__">{form.subCategory1}</option>
+                    )}
+                    <option value="__NEW__">+ Add New Sub Category 1...</option>
+                  </select>
+                )}
+              </div>
+              <div className="space-y-1">
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold">Sub Category 2</span>
+                  {form.subCategory1 && !addingNewSc2 && (
+                    <button
+                      type="button"
+                      onClick={() => { setAddingNewSc2(true); setForm({ ...form, subCategory2: '' }); }}
+                      className="text-[10px] font-semibold text-blue-600 hover:underline cursor-pointer"
+                    >
+                      + New Sub Cat 2
+                    </button>
+                  )}
+                  {addingNewSc2 && (
+                    <button
+                      type="button"
+                      onClick={() => { setAddingNewSc2(false); setForm({ ...form, subCategory2: '' }); }}
+                      className="text-[10px] font-semibold text-slate-500 hover:underline cursor-pointer"
+                    >
+                      Choose Existing
+                    </button>
+                  )}
+                </div>
+                {addingNewSc2 ? (
+                  <input
+                    value={form.subCategory2}
+                    onChange={(e) => { setManualCodeEdited(false); setForm({ ...form, subCategory2: e.target.value }); }}
+                    placeholder="Enter new Sub Category 2"
+                    className="w-full px-3 py-2 border border-blue-300 bg-blue-50/40 rounded-lg"
+                  />
+                ) : (
+                  <select
+                    disabled={!form.subCategory1}
+                    value={sc2Options.some((s) => s.name === form.subCategory2) ? form.subCategory2 : (form.subCategory2 ? '__CUSTOM__' : '')}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (val === '__NEW__') {
+                        setAddingNewSc2(true);
+                        setForm({ ...form, subCategory2: '' });
+                        return;
+                      }
+                      setManualCodeEdited(false);
+                      setForm({ ...form, subCategory2: val === '__CUSTOM__' ? form.subCategory2 : val });
+                    }}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-lg disabled:bg-slate-50 disabled:text-slate-400"
+                  >
+                    <option value="">None (code digit: 0)</option>
+                    {sc2Options.map((s) => (
+                      <option key={s.name} value={s.name}>{s.num}. {s.name}</option>
+                    ))}
+                    {form.subCategory2 && !sc2Options.some((s) => s.name === form.subCategory2) && (
+                      <option value="__CUSTOM__">{form.subCategory2}</option>
+                    )}
+                    {form.subCategory1 && <option value="__NEW__">+ Add New Sub Category 2...</option>}
+                  </select>
+                )}
+              </div>
+              <div className="space-y-1">
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold">Item Code (RFMS Format) *</span>
+                  {!editing && (
+                    <button
+                      type="button"
+                      onClick={() => { setManualCodeEdited(false); fetchNextCode(form.categoryId, form.subCategory1, form.subCategory2, true); }}
+                      className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-700 hover:underline cursor-pointer"
+                    >
+                      <Sparkles className="w-3 h-3" /> {codeLoading ? 'Generating...' : 'Auto-Generate'}
+                    </button>
+                  )}
+                </div>
+                <input
+                  required
+                  value={form.itemCode}
+                  onChange={(e) => { setManualCodeEdited(true); setForm({ ...form, itemCode: e.target.value.toUpperCase() }); }}
+                  placeholder="e.g. RFMS11101"
+                  className="w-full px-3 py-2 border border-slate-200 rounded-lg font-mono uppercase font-bold"
+                />
+                {!editing && codeBreakdown && (
+                  <div className="text-[10px] text-slate-600 bg-slate-50 border border-slate-200 rounded-md px-2 py-1 font-mono">
+                    {codeBreakdown.brand} · Main <b>{codeBreakdown.mainNum}</b> · SC1 <b>{codeBreakdown.sc1Num}</b>{codeBreakdown.isNewSc1 ? ' (new)' : ''} · SC2 <b>{codeBreakdown.sc2Num}</b>{codeBreakdown.isNewSc2 ? ' (new)' : ''} · Serial <b>{codeBreakdown.serial}</b>
+                  </div>
+                )}
+              </div>
+              <label className="space-y-1">
                 <span className="font-semibold">UOM (Unit of Measurement) *</span>
                 <input required value={form.uom} onChange={(e) => setForm({ ...form, uom: e.target.value })} placeholder="NOS, KG, LTR, SHEET, SQM" className="w-full px-3 py-2 border border-slate-200 rounded-lg" />
-              </label>
-              <label className="space-y-1">
-                <span className="font-semibold">Sub Category 1</span>
-                <input value={form.subCategory1} onChange={(e) => setForm({ ...form, subCategory1: e.target.value })} className="w-full px-3 py-2 border border-slate-200 rounded-lg" />
-              </label>
-              <label className="space-y-1">
-                <span className="font-semibold">Sub Category 2</span>
-                <input value={form.subCategory2} onChange={(e) => setForm({ ...form, subCategory2: e.target.value })} className="w-full px-3 py-2 border border-slate-200 rounded-lg" />
               </label>
               <div className="grid grid-cols-3 gap-2 sm:col-span-2">
                 <label className="space-y-1">

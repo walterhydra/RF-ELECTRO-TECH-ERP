@@ -1,0 +1,3127 @@
+[
+  {
+    "itemCode": "RFMS11101",
+    "itemName": "DS FR-4 1.0 MM, 12 MIC, L 1040 X W 1240 MM",
+    "categoryCode": "RFMS1",
+    "subCategory1": "LAMINATE (CCL)",
+    "subCategory2": "DS LAMINATE",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS11102",
+    "itemName": "DS FR-4 1.0 MM, 18 MIC, L 1040 X W 1240 MM",
+    "categoryCode": "RFMS1",
+    "subCategory1": "LAMINATE (CCL)",
+    "subCategory2": "DS LAMINATE",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS11103",
+    "itemName": "DS FR-4 1.0 MM, 35 MIC, L 1040 X W 1240 MM",
+    "categoryCode": "RFMS1",
+    "subCategory1": "LAMINATE (CCL)",
+    "subCategory2": "DS LAMINATE",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS11104",
+    "itemName": "DS FR-4 1.5 MM, 12 MIC, L 0940 X W 1245 MM",
+    "categoryCode": "RFMS1",
+    "subCategory1": "LAMINATE (CCL)",
+    "subCategory2": "DS LAMINATE",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS11105",
+    "itemName": "DS FR-4 1.5 MM, 12 MIC, L 1040 X W 1240 MM",
+    "categoryCode": "RFMS1",
+    "subCategory1": "LAMINATE (CCL)",
+    "subCategory2": "DS LAMINATE",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS11106",
+    "itemName": "DS FR-4 1.5 MM, 35 MIC, L 1040 X W 1240 MM",
+    "categoryCode": "RFMS1",
+    "subCategory1": "LAMINATE (CCL)",
+    "subCategory2": "DS LAMINATE",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS11107",
+    "itemName": "DS FR-4 1.6 MM, 12 MIC, L 1040 X W 1240 MM",
+    "categoryCode": "RFMS1",
+    "subCategory1": "LAMINATE (CCL)",
+    "subCategory2": "DS LAMINATE",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS11108",
+    "itemName": "DS FR-4 1.6 MM, 18 MIC, L 1040 X W 1240 MM",
+    "categoryCode": "RFMS1",
+    "subCategory1": "LAMINATE (CCL)",
+    "subCategory2": "DS LAMINATE",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS11109",
+    "itemName": "DS FR-4 1.6 MM, 35 MIC, L 1040 X W 1240 MM",
+    "categoryCode": "RFMS1",
+    "subCategory1": "LAMINATE (CCL)",
+    "subCategory2": "DS LAMINATE",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS11110",
+    "itemName": "DS FR-4 1.6 MM, 50 MIC, L 1040 X W 1240 MM",
+    "categoryCode": "RFMS1",
+    "subCategory1": "LAMINATE (CCL)",
+    "subCategory2": "DS LAMINATE",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS11111",
+    "itemName": "DS FR-4 1.6 MM, 70 MIC, L 1040 X W 1240 MM",
+    "categoryCode": "RFMS1",
+    "subCategory1": "LAMINATE (CCL)",
+    "subCategory2": "DS LAMINATE",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS11112",
+    "itemName": "DS FR-4 2.4 MM, 35 MIC, L 1040 X W 1240 MM",
+    "categoryCode": "RFMS1",
+    "subCategory1": "LAMINATE (CCL)",
+    "subCategory2": "DS LAMINATE",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS11113",
+    "itemName": "DS FR-4 2.4 MM, 35 MIC, L 0980 X W 1245 MM",
+    "categoryCode": "RFMS1",
+    "subCategory1": "LAMINATE (CCL)",
+    "subCategory2": "DS LAMINATE",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS11114",
+    "itemName": "DS CEM-3 1.6 MM, 12 MIC, L 0930 X W 1240 MM",
+    "categoryCode": "RFMS1",
+    "subCategory1": "LAMINATE (CCL)",
+    "subCategory2": "DS LAMINATE",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS11115",
+    "itemName": "DS CEM-3 1.6 MM, 12 MIC, L 1040 X W 1240 MM",
+    "categoryCode": "RFMS1",
+    "subCategory1": "LAMINATE (CCL)",
+    "subCategory2": "DS LAMINATE",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS11201",
+    "itemName": "SS FR-4 0.8 MM, 18 MIC, L 1040 X W 1240 MM",
+    "categoryCode": "RFMS1",
+    "subCategory1": "LAMINATE (CCL)",
+    "subCategory2": "SS LAMINATE",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS11202",
+    "itemName": "SS FR-4 1.0 MM, 18 MIC, L 1040 X W 1240 MM",
+    "categoryCode": "RFMS1",
+    "subCategory1": "LAMINATE (CCL)",
+    "subCategory2": "SS LAMINATE",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS11203",
+    "itemName": "SS FR-4 1.0 MM, 35 MIC, L 1040 X W 1240 MM",
+    "categoryCode": "RFMS1",
+    "subCategory1": "LAMINATE (CCL)",
+    "subCategory2": "SS LAMINATE",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS11204",
+    "itemName": "SS FR-4 1.5 MM, 25 MIC, L 1040 X W 1240 MM",
+    "categoryCode": "RFMS1",
+    "subCategory1": "LAMINATE (CCL)",
+    "subCategory2": "SS LAMINATE",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS11205",
+    "itemName": "SS FR-4 1.6 MM, 18 MIC, L 1040 X W 1240 MM",
+    "categoryCode": "RFMS1",
+    "subCategory1": "LAMINATE (CCL)",
+    "subCategory2": "SS LAMINATE",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS11206",
+    "itemName": "SS FR-4 1.6 MM, 35 MIC, L 1040 X W 1240 MM",
+    "categoryCode": "RFMS1",
+    "subCategory1": "LAMINATE (CCL)",
+    "subCategory2": "SS LAMINATE",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS11207",
+    "itemName": "SS FR-4 1.6 MM, 70 MIC, L 1040 X W 1240 MM",
+    "categoryCode": "RFMS1",
+    "subCategory1": "LAMINATE (CCL)",
+    "subCategory2": "SS LAMINATE",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS11208",
+    "itemName": "SS CEM-1 1.0 MM, 12 MIC, L 1030 X W 1230 MM",
+    "categoryCode": "RFMS1",
+    "subCategory1": "LAMINATE (CCL)",
+    "subCategory2": "SS LAMINATE",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS11209",
+    "itemName": "SS CEM-1 1.0 MM, 18 MIC, L 1030 X W 1230 MM",
+    "categoryCode": "RFMS1",
+    "subCategory1": "LAMINATE (CCL)",
+    "subCategory2": "SS LAMINATE",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS11210",
+    "itemName": "SS CEM-1 1.0 MM, 35 MIC, L 1030 X W 1230 MM",
+    "categoryCode": "RFMS1",
+    "subCategory1": "LAMINATE (CCL)",
+    "subCategory2": "SS LAMINATE",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS11211",
+    "itemName": "SS CEM-1 1.6 MM, 12 MIC, L 1030 X W 1230 MM",
+    "categoryCode": "RFMS1",
+    "subCategory1": "LAMINATE (CCL)",
+    "subCategory2": "SS LAMINATE",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS11212",
+    "itemName": "SS CEM-1 1.6 MM, 18 MIC, L 1030 X W 1230 MM",
+    "categoryCode": "RFMS1",
+    "subCategory1": "LAMINATE (CCL)",
+    "subCategory2": "SS LAMINATE",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS11213",
+    "itemName": "SS CEM-1 1.6 MM, 35 MIC, L 1030 X W 1230 MM (Y)",
+    "categoryCode": "RFMS1",
+    "subCategory1": "LAMINATE (CCL)",
+    "subCategory2": "SS LAMINATE",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS11214",
+    "itemName": "SS CEM-1 1.6 MM, 35 MIC, L 1030 X W 1230 MM (W)",
+    "categoryCode": "RFMS1",
+    "subCategory1": "LAMINATE (CCL)",
+    "subCategory2": "SS LAMINATE",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS11215",
+    "itemName": "SS CEM-1 1.6 MM, 35 MIC, L 1030 X W 1230 MM (PZ 22F)",
+    "categoryCode": "RFMS1",
+    "subCategory1": "LAMINATE (CCL)",
+    "subCategory2": "SS LAMINATE",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS11216",
+    "itemName": "SS MC 0.8 MM, 12 MIC, L 1000 X W 1200 MM",
+    "categoryCode": "RFMS1",
+    "subCategory1": "LAMINATE (CCL)",
+    "subCategory2": "SS LAMINATE",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS11217",
+    "itemName": "SS MC 0.8 MM, 15 MIC, L 1020 X W 1200 MM",
+    "categoryCode": "RFMS1",
+    "subCategory1": "LAMINATE (CCL)",
+    "subCategory2": "SS LAMINATE",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS11218",
+    "itemName": "SS MC 0.8 MM, 15 MIC, L 1130 X W 1280 MM",
+    "categoryCode": "RFMS1",
+    "subCategory1": "LAMINATE (CCL)",
+    "subCategory2": "SS LAMINATE",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS11219",
+    "itemName": "SS MC 0.8 MM, 15 MIC, L 1100 X W 1280 MM",
+    "categoryCode": "RFMS1",
+    "subCategory1": "LAMINATE (CCL)",
+    "subCategory2": "SS LAMINATE",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS11220",
+    "itemName": "SS MC 1.0 MM, 12 MIC, L 1100 X W 1200 MM",
+    "categoryCode": "RFMS1",
+    "subCategory1": "LAMINATE (CCL)",
+    "subCategory2": "SS LAMINATE",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS11221",
+    "itemName": "SS MC 1.0 MM, 15 MIC, L 1100 X W 1200 MM",
+    "categoryCode": "RFMS1",
+    "subCategory1": "LAMINATE (CCL)",
+    "subCategory2": "SS LAMINATE",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS11222",
+    "itemName": "SS MC 1.0 MM, 18 MIC, L 1100 X W 1200 MM",
+    "categoryCode": "RFMS1",
+    "subCategory1": "LAMINATE (CCL)",
+    "subCategory2": "SS LAMINATE",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS11223",
+    "itemName": "SS MC 1.0 MM, 18 MIC, L 1000 X W 1200 MM",
+    "categoryCode": "RFMS1",
+    "subCategory1": "LAMINATE (CCL)",
+    "subCategory2": "SS LAMINATE",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS11224",
+    "itemName": "SS MC 1.0 MM, 25 MIC, L 1000 X W 1200 MM",
+    "categoryCode": "RFMS1",
+    "subCategory1": "LAMINATE (CCL)",
+    "subCategory2": "SS LAMINATE",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS11225",
+    "itemName": "SS MC 1.0 MM, 35 MIC, L 0720 X W 1200 MM",
+    "categoryCode": "RFMS1",
+    "subCategory1": "LAMINATE (CCL)",
+    "subCategory2": "SS LAMINATE",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS11226",
+    "itemName": "SS MC 1.2 MM, 18 MIC, L 1000 X W 1200 MM",
+    "categoryCode": "RFMS1",
+    "subCategory1": "LAMINATE (CCL)",
+    "subCategory2": "SS LAMINATE",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS11227",
+    "itemName": "SS MC 1.5 MM, 25 MIC, L 1000 X W 1200 MM",
+    "categoryCode": "RFMS1",
+    "subCategory1": "LAMINATE (CCL)",
+    "subCategory2": "SS LAMINATE",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS11228",
+    "itemName": "SS MC 1.6 MM, 35 MIC, L 1000 X W 1200 MM",
+    "categoryCode": "RFMS1",
+    "subCategory1": "LAMINATE (CCL)",
+    "subCategory2": "SS LAMINATE",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS11229",
+    "itemName": "SS MC 1.6 MM, 70 MIC, L 1000 X W 1200 MM",
+    "categoryCode": "RFMS1",
+    "subCategory1": "LAMINATE (CCL)",
+    "subCategory2": "SS LAMINATE",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS11230",
+    "itemName": "SS XPC 1.2 MM, 18 MIC, L 1030 X W 1230 MM",
+    "categoryCode": "RFMS1",
+    "subCategory1": "LAMINATE (CCL)",
+    "subCategory2": "SS LAMINATE",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS11231",
+    "itemName": "SS XPC 1.2 MM, 18 MIC, L 1020 X W 120 MM",
+    "categoryCode": "RFMS1",
+    "subCategory1": "LAMINATE (CCL)",
+    "subCategory2": "SS LAMINATE",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS11232",
+    "itemName": "SS FR-4 1.6 MM, 25 MIC, L 1045 X W 1245 MM",
+    "categoryCode": "RFMS1",
+    "subCategory1": "LAMINATE (CCL)",
+    "subCategory2": "SS LAMINATE",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS11301",
+    "itemName": "MELAMINE BACKUP SHEETS",
+    "categoryCode": "RFMS1",
+    "subCategory1": "LAMINATE (CCL)",
+    "subCategory2": "OTHER LAMINATE SHEET",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS11302",
+    "itemName": "ALUMINIUM ENTRY FOIL",
+    "categoryCode": "RFMS1",
+    "subCategory1": "LAMINATE (CCL)",
+    "subCategory2": "OTHER LAMINATE SHEET",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS11303",
+    "itemName": "ALUMINIUM ENTRY SHEETS",
+    "categoryCode": "RFMS1",
+    "subCategory1": "LAMINATE (CCL)",
+    "subCategory2": "OTHER LAMINATE SHEET",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS12101",
+    "itemName": "DRY FILM KOLON (PK-2340) 8 INCH",
+    "categoryCode": "RFMS1",
+    "subCategory1": "PCB FILM",
+    "subCategory2": "DRY FILMS",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS12102",
+    "itemName": "DRY FILM KOLON (PK-2340) 10 INCH",
+    "categoryCode": "RFMS1",
+    "subCategory1": "PCB FILM",
+    "subCategory2": "DRY FILMS",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS12103",
+    "itemName": "DRY FILM KOLON (PK-2340) 12 INCH",
+    "categoryCode": "RFMS1",
+    "subCategory1": "PCB FILM",
+    "subCategory2": "DRY FILMS",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS12104",
+    "itemName": "DRY FILM KOLON (PK-2340) 14 INCH",
+    "categoryCode": "RFMS1",
+    "subCategory1": "PCB FILM",
+    "subCategory2": "DRY FILMS",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS12105",
+    "itemName": "DRY FILM KOLON (PK-2340) 16 INCH",
+    "categoryCode": "RFMS1",
+    "subCategory1": "PCB FILM",
+    "subCategory2": "DRY FILMS",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS12106",
+    "itemName": "DRY FILM KOLON (PK-2340) 18 INCH",
+    "categoryCode": "RFMS1",
+    "subCategory1": "PCB FILM",
+    "subCategory2": "DRY FILMS",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS12107",
+    "itemName": "DRY FILM KOLON (PK-2340) 20 INCH",
+    "categoryCode": "RFMS1",
+    "subCategory1": "PCB FILM",
+    "subCategory2": "DRY FILMS",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS12108",
+    "itemName": "DRY FILM KOLON (PK-2340) 22 INCH",
+    "categoryCode": "RFMS1",
+    "subCategory1": "PCB FILM",
+    "subCategory2": "DRY FILMS",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS12109",
+    "itemName": "DRY FILM KOLON (PK-2340) 24 INCH",
+    "categoryCode": "RFMS1",
+    "subCategory1": "PCB FILM",
+    "subCategory2": "DRY FILMS",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS12110",
+    "itemName": "DRYFILM Pho Film HC-1538 (8 INCH)",
+    "categoryCode": "RFMS1",
+    "subCategory1": "PCB FILM",
+    "subCategory2": "DRY FILMS",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS12111",
+    "itemName": "DRYFILM PhoFilm HC-1538 (10 INCH)",
+    "categoryCode": "RFMS1",
+    "subCategory1": "PCB FILM",
+    "subCategory2": "DRY FILMS",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS12112",
+    "itemName": "DRYFILM PhoFilm HC-1538 (12 INCH)",
+    "categoryCode": "RFMS1",
+    "subCategory1": "PCB FILM",
+    "subCategory2": "DRY FILMS",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS12113",
+    "itemName": "DRYFILM PhoFilm HC-1538 (14 INCH)",
+    "categoryCode": "RFMS1",
+    "subCategory1": "PCB FILM",
+    "subCategory2": "DRY FILMS",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS12114",
+    "itemName": "DRYFILM PhoFilm HC-1538 (16 INCH)",
+    "categoryCode": "RFMS1",
+    "subCategory1": "PCB FILM",
+    "subCategory2": "DRY FILMS",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS12115",
+    "itemName": "DRYFILM PhoFilm HC-1538 (18 INCH)",
+    "categoryCode": "RFMS1",
+    "subCategory1": "PCB FILM",
+    "subCategory2": "DRY FILMS",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS12116",
+    "itemName": "DRYFILM PhoFilm HC-1538 (20 INCH)",
+    "categoryCode": "RFMS1",
+    "subCategory1": "PCB FILM",
+    "subCategory2": "DRY FILMS",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS12117",
+    "itemName": "DRYFILM PhoFilm HC-1538 (22 INCH)",
+    "categoryCode": "RFMS1",
+    "subCategory1": "PCB FILM",
+    "subCategory2": "DRY FILMS",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS12201",
+    "itemName": "DAIZO FILM",
+    "categoryCode": "RFMS1",
+    "subCategory1": "PCB FILM",
+    "subCategory2": "DAIZO FILM",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS12301",
+    "itemName": "PROTECTOR FILM",
+    "categoryCode": "RFMS1",
+    "subCategory1": "PCB FILM",
+    "subCategory2": "PROTECTOR FILM",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS12401",
+    "itemName": "PHOTOTOOL PLOTTER FILM XPR-7S (0.175 MM)",
+    "categoryCode": "RFMS1",
+    "subCategory1": "PCB FILM",
+    "subCategory2": "PHOTO PLOTTER FILM",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS13001",
+    "itemName": "SOLDER BAR LEAD FREE (Sn99%)",
+    "categoryCode": "RFMS1",
+    "subCategory1": "SOLDER BAR",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS13002",
+    "itemName": "SOLDER BAR LEADED (Sn63%/Pb37%)",
+    "categoryCode": "RFMS1",
+    "subCategory1": "SOLDER BAR",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS14001",
+    "itemName": "PHOSPHORISED COPPER BALL-25 MM",
+    "categoryCode": "RFMS1",
+    "subCategory1": "PLATING ANODES",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS14002",
+    "itemName": "TIN BALL-25 MM",
+    "categoryCode": "RFMS1",
+    "subCategory1": "PLATING ANODES",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS14003",
+    "itemName": "NICKEL ANODE BAR",
+    "categoryCode": "RFMS1",
+    "subCategory1": "PLATING ANODES",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS15101",
+    "itemName": "PISM-GREEN (PSR-2000 CD 19G)",
+    "categoryCode": "RFMS1",
+    "subCategory1": "PCB INK",
+    "subCategory2": "SOLDER MASK INK",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS15102",
+    "itemName": "PISM-GREEN (KSM-6189-G33)",
+    "categoryCode": "RFMS1",
+    "subCategory1": "PCB INK",
+    "subCategory2": "SOLDER MASK INK",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS15103",
+    "itemName": "PISM-GREEN (CTSR-I PISM 8G02G)",
+    "categoryCode": "RFMS1",
+    "subCategory1": "PCB INK",
+    "subCategory2": "SOLDER MASK INK",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS15104",
+    "itemName": "PISM-BLACK (KSM-6189-BK31)",
+    "categoryCode": "RFMS1",
+    "subCategory1": "PCB INK",
+    "subCategory2": "SOLDER MASK INK",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS15105",
+    "itemName": "PISM-BLUE (UNION INKS)",
+    "categoryCode": "RFMS1",
+    "subCategory1": "PCB INK",
+    "subCategory2": "SOLDER MASK INK",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS15106",
+    "itemName": "PISM-BLACK (HT-50 MBK15)",
+    "categoryCode": "RFMS1",
+    "subCategory1": "PCB INK",
+    "subCategory2": "SOLDER MASK INK",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS15107",
+    "itemName": "PISM-COOL WHITE (NSR-9000M1/WT2008)",
+    "categoryCode": "RFMS1",
+    "subCategory1": "PCB INK",
+    "subCategory2": "SOLDER MASK INK",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS15108",
+    "itemName": "PISM-BLUISH WHITE (CTSR-I 1000 W01)",
+    "categoryCode": "RFMS1",
+    "subCategory1": "PCB INK",
+    "subCategory2": "SOLDER MASK INK",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS15109",
+    "itemName": "PISM-WARM WHITE (CTSR-I 1000 W22)",
+    "categoryCode": "RFMS1",
+    "subCategory1": "PCB INK",
+    "subCategory2": "SOLDER MASK INK",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS15110",
+    "itemName": "PISM-COOL WHITE (CTSR-I THERMAL W26)",
+    "categoryCode": "RFMS1",
+    "subCategory1": "PCB INK",
+    "subCategory2": "SOLDER MASK INK",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS15111",
+    "itemName": "UV-GREEN (CTSR-I UV968L)",
+    "categoryCode": "RFMS1",
+    "subCategory1": "PCB INK",
+    "subCategory2": "SOLDER MASK INK",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS15112",
+    "itemName": "UV-GREEN (KSM-180G GD)",
+    "categoryCode": "RFMS1",
+    "subCategory1": "PCB INK",
+    "subCategory2": "SOLDER MASK INK",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS15201",
+    "itemName": "UV-BLACK (HT-10 MBK)",
+    "categoryCode": "RFMS1",
+    "subCategory1": "PCB INK",
+    "subCategory2": "UV NOTATION INK",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS15202",
+    "itemName": "UV-BLACK (KSM-150 BK)",
+    "categoryCode": "RFMS1",
+    "subCategory1": "PCB INK",
+    "subCategory2": "UV NOTATION INK",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS15203",
+    "itemName": "UV-WHITE (KSM-150 W)",
+    "categoryCode": "RFMS1",
+    "subCategory1": "PCB INK",
+    "subCategory2": "UV NOTATION INK",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS15301",
+    "itemName": "CB (CTSR-I NJ-301D)",
+    "categoryCode": "RFMS1",
+    "subCategory1": "PCB INK",
+    "subCategory2": "CARBON INK",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS15302",
+    "itemName": "CB (DH-301)",
+    "categoryCode": "RFMS1",
+    "subCategory1": "PCB INK",
+    "subCategory2": "CARBON INK",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS15401",
+    "itemName": "UNION PEELABLE INK",
+    "categoryCode": "RFMS1",
+    "subCategory1": "PCB INK",
+    "subCategory2": "PEELABLE INK",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS15501",
+    "itemName": "UV-CIRCUIT (CTSR-I UV ER-I)",
+    "categoryCode": "RFMS1",
+    "subCategory1": "PCB INK",
+    "subCategory2": "UV CIRCUIT INK",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS15502",
+    "itemName": "UV-CIRCUIT (DH-2000 201BL)",
+    "categoryCode": "RFMS1",
+    "subCategory1": "PCB INK",
+    "subCategory2": "UV CIRCUIT INK",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS15503",
+    "itemName": "UV-CIRCUIT (KSM-UV201BL)",
+    "categoryCode": "RFMS1",
+    "subCategory1": "PCB INK",
+    "subCategory2": "UV CIRCUIT INK",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS15601",
+    "itemName": "SCREEN COATING (SPS BLUE)",
+    "categoryCode": "RFMS1",
+    "subCategory1": "PCB INK",
+    "subCategory2": "SCREEN COATING INK",
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21001",
+    "itemName": "0.25 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21002",
+    "itemName": "0.30 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21003",
+    "itemName": "0.35 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21004",
+    "itemName": "0.40 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21005",
+    "itemName": "0.45 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21006",
+    "itemName": "0.50 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21007",
+    "itemName": "0.55 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21008",
+    "itemName": "0.60 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21009",
+    "itemName": "0.65 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21010",
+    "itemName": "0.70 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21011",
+    "itemName": "0.75 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21012",
+    "itemName": "0.80 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21013",
+    "itemName": "0.85 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21014",
+    "itemName": "0.90 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21015",
+    "itemName": "0.95 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21016",
+    "itemName": "1.00 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21017",
+    "itemName": "1.05 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21018",
+    "itemName": "1.10 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21019",
+    "itemName": "1.15 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21020",
+    "itemName": "1.20 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21021",
+    "itemName": "1.25 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21022",
+    "itemName": "1.30 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21023",
+    "itemName": "1.35 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21024",
+    "itemName": "1.40 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21025",
+    "itemName": "1.45 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21026",
+    "itemName": "1.50 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21027",
+    "itemName": "1.55 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21028",
+    "itemName": "1.60 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21029",
+    "itemName": "1.65 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21030",
+    "itemName": "1.70 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21031",
+    "itemName": "1.75 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21032",
+    "itemName": "1.80 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21033",
+    "itemName": "1.85 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21034",
+    "itemName": "1.90 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21035",
+    "itemName": "1.95 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21036",
+    "itemName": "2.00 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21037",
+    "itemName": "2.05 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21038",
+    "itemName": "2.10 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21039",
+    "itemName": "2.15 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21040",
+    "itemName": "2.20 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21041",
+    "itemName": "2.25 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21042",
+    "itemName": "2.30 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21043",
+    "itemName": "2.35 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21044",
+    "itemName": "2.40 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21045",
+    "itemName": "2.45 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21046",
+    "itemName": "2.50 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21047",
+    "itemName": "2.55 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21048",
+    "itemName": "2.60 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21049",
+    "itemName": "2.65 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21050",
+    "itemName": "2.70 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21051",
+    "itemName": "2.75 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21052",
+    "itemName": "2.80 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21053",
+    "itemName": "2.85 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21054",
+    "itemName": "2.90 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21055",
+    "itemName": "2.95 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21056",
+    "itemName": "3.00 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21057",
+    "itemName": "3.05 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21058",
+    "itemName": "3.10 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21059",
+    "itemName": "3.15 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21060",
+    "itemName": "3.20 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21061",
+    "itemName": "3.25 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21062",
+    "itemName": "3.30 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21063",
+    "itemName": "3.35 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21064",
+    "itemName": "3.40 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21065",
+    "itemName": "3.45 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21066",
+    "itemName": "3.50 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21067",
+    "itemName": "3.55 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21068",
+    "itemName": "3.60 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21069",
+    "itemName": "3.65 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21070",
+    "itemName": "3.70 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21071",
+    "itemName": "3.75 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21072",
+    "itemName": "3.80 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21073",
+    "itemName": "3.85 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21074",
+    "itemName": "3.90 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21075",
+    "itemName": "3.95 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21076",
+    "itemName": "4.00 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21077",
+    "itemName": "4.05 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21078",
+    "itemName": "4.10 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21079",
+    "itemName": "4.15 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21080",
+    "itemName": "4.20 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21081",
+    "itemName": "4.25 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21082",
+    "itemName": "4.30 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21083",
+    "itemName": "4.35 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21084",
+    "itemName": "4.40 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21085",
+    "itemName": "4.45 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21086",
+    "itemName": "4.50 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21087",
+    "itemName": "4.55 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21088",
+    "itemName": "4.60 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21089",
+    "itemName": "4.65 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21090",
+    "itemName": "4.70 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21091",
+    "itemName": "4.75 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21092",
+    "itemName": "4.80 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21093",
+    "itemName": "4.85 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21094",
+    "itemName": "4.90 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21095",
+    "itemName": "4.95 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21096",
+    "itemName": "5.00 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21097",
+    "itemName": "5.05 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21098",
+    "itemName": "5.10 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS21099",
+    "itemName": "5.15 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS210100",
+    "legacyCode": "RFMS21100",
+    "itemName": "5.20 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS210101",
+    "legacyCode": "RFMS21101",
+    "itemName": "5.25 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS210102",
+    "legacyCode": "RFMS21102",
+    "itemName": "5.30 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS210103",
+    "legacyCode": "RFMS21103",
+    "itemName": "5.35 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS210104",
+    "legacyCode": "RFMS21104",
+    "itemName": "5.40 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS210105",
+    "legacyCode": "RFMS21105",
+    "itemName": "5.45 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS210106",
+    "legacyCode": "RFMS21106",
+    "itemName": "5.50 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS210107",
+    "legacyCode": "RFMS21107",
+    "itemName": "5.55 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS210108",
+    "legacyCode": "RFMS21108",
+    "itemName": "5.60 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS210109",
+    "legacyCode": "RFMS21109",
+    "itemName": "5.65 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS210110",
+    "legacyCode": "RFMS21110",
+    "itemName": "5.70 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS210111",
+    "legacyCode": "RFMS21111",
+    "itemName": "5.75 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS210112",
+    "legacyCode": "RFMS21112",
+    "itemName": "5.80 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS210113",
+    "legacyCode": "RFMS21113",
+    "itemName": "5.85 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS210114",
+    "legacyCode": "RFMS21114",
+    "itemName": "5.90 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS210115",
+    "legacyCode": "RFMS21115",
+    "itemName": "5.95 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS210116",
+    "legacyCode": "RFMS21116",
+    "itemName": "6.00 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS210117",
+    "legacyCode": "RFMS21117",
+    "itemName": "6.50 mm DRILL BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "DRILL BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS22001",
+    "itemName": "0.55  mm SLOT BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "SLOT BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS22002",
+    "itemName": "0.60  mm SLOT BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "SLOT BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS22003",
+    "itemName": "0.65  mm SLOT BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "SLOT BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS22004",
+    "itemName": "0.70  mm SLOT BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "SLOT BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS22005",
+    "itemName": "0.75  mm SLOT BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "SLOT BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS22006",
+    "itemName": "0.80  mm SLOT BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "SLOT BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS22007",
+    "itemName": "0.85  mm SLOT BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "SLOT BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS22008",
+    "itemName": "0.90  mm SLOT BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "SLOT BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS22009",
+    "itemName": "0.95  mm SLOT BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "SLOT BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS22010",
+    "itemName": "1.00  mm SLOT BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "SLOT BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS22011",
+    "itemName": "1.05  mm SLOT BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "SLOT BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS22012",
+    "itemName": "1.10  mm SLOT BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "SLOT BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS22013",
+    "itemName": "1.15  mm SLOT BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "SLOT BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS22014",
+    "itemName": "1.20  mm SLOT BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "SLOT BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS22015",
+    "itemName": "1.25  mm SLOT BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "SLOT BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS22016",
+    "itemName": "1.30  mm SLOT BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "SLOT BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS22017",
+    "itemName": "1.35  mm SLOT BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "SLOT BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS22018",
+    "itemName": "1.40  mm SLOT BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "SLOT BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS22019",
+    "itemName": "1.45  mm SLOT BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "SLOT BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS22020",
+    "itemName": "1.50  mm SLOT BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "SLOT BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS22021",
+    "itemName": "1.55  mm SLOT BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "SLOT BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS22022",
+    "itemName": "1.60  mm SLOT BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "SLOT BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS22023",
+    "itemName": "1.65  mm SLOT BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "SLOT BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS22024",
+    "itemName": "1.70  mm SLOT BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "SLOT BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS22025",
+    "itemName": "1.75  mm SLOT BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "SLOT BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS22026",
+    "itemName": "1.80  mm SLOT BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "SLOT BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS22027",
+    "itemName": "1.85  mm SLOT BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "SLOT BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS22028",
+    "itemName": "1.90  mm SLOT BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "SLOT BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS22029",
+    "itemName": "1.95  mm SLOT BIT",
+    "categoryCode": "RFMS2",
+    "subCategory1": "SLOT BIT",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS23001",
+    "itemName": "1.00 mm FR-4",
+    "categoryCode": "RFMS2",
+    "subCategory1": "GLASS (FR-4) ROUTER",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS23002",
+    "itemName": "1.10 mm FR-4",
+    "categoryCode": "RFMS2",
+    "subCategory1": "GLASS (FR-4) ROUTER",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS23003",
+    "itemName": "1.20 mm FR-4",
+    "categoryCode": "RFMS2",
+    "subCategory1": "GLASS (FR-4) ROUTER",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS23004",
+    "itemName": "1.30 mm FR-4",
+    "categoryCode": "RFMS2",
+    "subCategory1": "GLASS (FR-4) ROUTER",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS23005",
+    "itemName": "1.40 mm FR-4",
+    "categoryCode": "RFMS2",
+    "subCategory1": "GLASS (FR-4) ROUTER",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS23006",
+    "itemName": "1.50 mm FR-4",
+    "categoryCode": "RFMS2",
+    "subCategory1": "GLASS (FR-4) ROUTER",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS23007",
+    "itemName": "1.60 mm FR-4",
+    "categoryCode": "RFMS2",
+    "subCategory1": "GLASS (FR-4) ROUTER",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS23008",
+    "itemName": "1.65 mm FR-4",
+    "categoryCode": "RFMS2",
+    "subCategory1": "GLASS (FR-4) ROUTER",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS23009",
+    "itemName": "1.80 mm FR-4",
+    "categoryCode": "RFMS2",
+    "subCategory1": "GLASS (FR-4) ROUTER",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS23010",
+    "itemName": "1.90 mm FR-4",
+    "categoryCode": "RFMS2",
+    "subCategory1": "GLASS (FR-4) ROUTER",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS23011",
+    "itemName": "2.00 mm FR-4",
+    "categoryCode": "RFMS2",
+    "subCategory1": "GLASS (FR-4) ROUTER",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS23012",
+    "itemName": "2.20 mm FR-4",
+    "categoryCode": "RFMS2",
+    "subCategory1": "GLASS (FR-4) ROUTER",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS23013",
+    "itemName": "2.40 mm FR-4",
+    "categoryCode": "RFMS2",
+    "subCategory1": "GLASS (FR-4) ROUTER",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS31001",
+    "itemName": "DML (EC NanoCarbite LS:CONDITIONER)",
+    "categoryCode": "RFMS3",
+    "subCategory1": "DML",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS31002",
+    "itemName": "DML (EC NanoCarbite LS:CONDITIONER 9B)",
+    "categoryCode": "RFMS3",
+    "subCategory1": "DML",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS31003",
+    "itemName": "DML (EC NanoCarbite LS:DISPERSION)",
+    "categoryCode": "RFMS3",
+    "subCategory1": "DML",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS31004",
+    "itemName": "DML (AMMONIA SOLUTION LR)",
+    "categoryCode": "RFMS3",
+    "subCategory1": "DML",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS32001",
+    "itemName": "PIT-PISM (BUTOXY ETHENOL LR)",
+    "categoryCode": "RFMS3",
+    "subCategory1": "PIT-PISM",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS32002",
+    "itemName": "PIT-PISM (PETROL)",
+    "categoryCode": "RFMS3",
+    "subCategory1": "PIT-PISM",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS32003",
+    "itemName": "PIT-PISM (ISOPROPYL ALCOHOL-IPA)",
+    "categoryCode": "RFMS3",
+    "subCategory1": "PIT-PISM",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS32004",
+    "itemName": "PIT-PISM (SODIUM CARBONATE ANHYDROUS LR)",
+    "categoryCode": "RFMS3",
+    "subCategory1": "PIT-PISM",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS32005",
+    "itemName": "PIT-PISM (ANTIFOAM 915)",
+    "categoryCode": "RFMS3",
+    "subCategory1": "PIT-PISM",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS32006",
+    "itemName": "PIT-PISM (ANTIFOAM COMMERCIAL)",
+    "categoryCode": "RFMS3",
+    "subCategory1": "PIT-PISM",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS33001",
+    "itemName": "EPL (ERNE Cu 412 BRIGHTENER)",
+    "categoryCode": "RFMS3",
+    "subCategory1": "PLATING",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS33002",
+    "itemName": "EPL (ERNE Cu 412 STARTER)",
+    "categoryCode": "RFMS3",
+    "subCategory1": "PLATING",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS33003",
+    "itemName": "EPL (GINPLATE AD 482)",
+    "categoryCode": "RFMS3",
+    "subCategory1": "PLATING",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS33004",
+    "itemName": "EPL (STANNOLUME CARRIER ADDITIVE)",
+    "categoryCode": "RFMS3",
+    "subCategory1": "PLATING",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS33005",
+    "itemName": "EPL (STANNOLUME BRIGHTENER)",
+    "categoryCode": "RFMS3",
+    "subCategory1": "PLATING",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS33006",
+    "itemName": "EPL (STANNOUS SULPHATE)",
+    "categoryCode": "RFMS3",
+    "subCategory1": "PLATING",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS33007",
+    "itemName": "EPL (NITRIC ACID COMMERCIAL)",
+    "categoryCode": "RFMS3",
+    "subCategory1": "PLATING",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS33008",
+    "itemName": "EPL (COPPER SULPHATE)",
+    "categoryCode": "RFMS3",
+    "subCategory1": "PLATING",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS34001",
+    "itemName": "ETCHING (AMMONICAL ETCHENT)",
+    "categoryCode": "RFMS3",
+    "subCategory1": "ETCHING",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS34002",
+    "itemName": "ETCHING (TIN STRIPPER)",
+    "categoryCode": "RFMS3",
+    "subCategory1": "ETCHING",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS35001",
+    "itemName": "HASL (REALITY PCB FLUX)",
+    "categoryCode": "RFMS3",
+    "subCategory1": "HASL",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS35002",
+    "itemName": "HASL (QUENCH AIDE 96)",
+    "categoryCode": "RFMS3",
+    "subCategory1": "HASL",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS35003",
+    "itemName": "HASL (DROSS REDUCER)",
+    "categoryCode": "RFMS3",
+    "subCategory1": "HASL",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS36001",
+    "itemName": "OSP-LAC (SIMARK CHEM OSP)",
+    "categoryCode": "RFMS3",
+    "subCategory1": "OSP-LAC",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS36002",
+    "itemName": "OSP-LAC (REALITY CLEAR LACQUER)",
+    "categoryCode": "RFMS3",
+    "subCategory1": "OSP-LAC",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS36003",
+    "itemName": "OSP-LAC (THINNERTH-37)",
+    "categoryCode": "RFMS3",
+    "subCategory1": "OSP-LAC",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS36004",
+    "itemName": "OSP-LAC (SURPOL-50 RC)",
+    "categoryCode": "RFMS3",
+    "subCategory1": "OSP-LAC",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS36005",
+    "itemName": "OSP-LAC (SURPOL-37 RC)",
+    "categoryCode": "RFMS3",
+    "subCategory1": "OSP-LAC",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS37001",
+    "itemName": "DESMEAR (MAGNUM S-450)",
+    "categoryCode": "RFMS3",
+    "subCategory1": "DESMEAR",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS37002",
+    "itemName": "DESMEAR (MAGNUM N-599)",
+    "categoryCode": "RFMS3",
+    "subCategory1": "DESMEAR",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS37003",
+    "itemName": "DESMEAR (MAGNUM N-402)",
+    "categoryCode": "RFMS3",
+    "subCategory1": "DESMEAR",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS37004",
+    "itemName": "DESMEAR (MAGNUM N-501)",
+    "categoryCode": "RFMS3",
+    "subCategory1": "DESMEAR",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS38001",
+    "itemName": "BROWN OXIDE (PREPBOND)",
+    "categoryCode": "RFMS3",
+    "subCategory1": "BROWN OXIDE",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS38002",
+    "itemName": "BROWN OXIDE (MAGNABOND 400 PART A)",
+    "categoryCode": "RFMS3",
+    "subCategory1": "BROWN OXIDE",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS38003",
+    "itemName": "BROWN OXIDE (MAGNABOND 400 PART B)",
+    "categoryCode": "RFMS3",
+    "subCategory1": "BROWN OXIDE",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS38004",
+    "itemName": "BROWN OXIDE (QUANTUM ETCH)",
+    "categoryCode": "RFMS3",
+    "subCategory1": "BROWN OXIDE",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS39001",
+    "itemName": "OTHER CHEMICAL (SODIUM PER SULFATE)",
+    "categoryCode": "RFMS3",
+    "subCategory1": "OTHER CHEMICAL",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS39002",
+    "itemName": "OTHER CHEMICAL (SULPHURIC ACID LR)",
+    "categoryCode": "RFMS3",
+    "subCategory1": "OTHER CHEMICAL",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS39003",
+    "itemName": "OTHER CHEMICAL (SODIUM HYDROXIDE:CAUSTIC SODA FLAKES)",
+    "categoryCode": "RFMS3",
+    "subCategory1": "OTHER CHEMICAL",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS39004",
+    "itemName": "OTHER CHEMICAL (ANTITARNISH CU-856)",
+    "categoryCode": "RFMS3",
+    "subCategory1": "OTHER CHEMICAL",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS39005",
+    "itemName": "OTHER CHEMICAL (REDUCER RC 052)",
+    "categoryCode": "RFMS3",
+    "subCategory1": "OTHER CHEMICAL",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS39006",
+    "itemName": "PLOTTER (FIXER UR-F1)",
+    "categoryCode": "RFMS3",
+    "subCategory1": "OTHER CHEMICAL",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS39007",
+    "itemName": "PLOTTER (DEVELOPER QR-D1)",
+    "categoryCode": "RFMS3",
+    "subCategory1": "OTHER CHEMICAL",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS41001",
+    "itemName": "4 feet CNC machine motion card",
+    "categoryCode": "RFMS4",
+    "subCategory1": "ELECTRICAL",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS41002",
+    "itemName": "Bt CNC machine motion card",
+    "categoryCode": "RFMS4",
+    "subCategory1": "ELECTRICAL",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS41003",
+    "itemName": "V cut CNC machine conveyor stepper motor",
+    "categoryCode": "RFMS4",
+    "subCategory1": "ELECTRICAL",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS41004",
+    "itemName": "V cut CNC cutter stepper motor",
+    "categoryCode": "RFMS4",
+    "subCategory1": "ELECTRICAL",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS41005",
+    "itemName": "V cut CNC stepper motor drive",
+    "categoryCode": "RFMS4",
+    "subCategory1": "ELECTRICAL",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS41006",
+    "itemName": "V cut CNC cutter stepper motor VFD",
+    "categoryCode": "RFMS4",
+    "subCategory1": "ELECTRICAL",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS42001",
+    "itemName": "Automatic routing spindle collets",
+    "categoryCode": "RFMS4",
+    "subCategory1": "MECHANICAL",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS42002",
+    "itemName": "Automatic drilling spindle collets",
+    "categoryCode": "RFMS4",
+    "subCategory1": "MECHANICAL",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS42003",
+    "itemName": "Bt CNC tool pot",
+    "categoryCode": "RFMS4",
+    "subCategory1": "MECHANICAL",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS42004",
+    "itemName": "Chicen CNC tool pot",
+    "categoryCode": "RFMS4",
+    "subCategory1": "MECHANICAL",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS42005",
+    "itemName": "Chicen CNC spindle Westwind d1722 spindle collets",
+    "categoryCode": "RFMS4",
+    "subCategory1": "MECHANICAL",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS42006",
+    "itemName": "Chicen CNC Westwind d1722 bearing, rotor, thruster set",
+    "categoryCode": "RFMS4",
+    "subCategory1": "MECHANICAL",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS42007",
+    "itemName": "Mania CNC gripper collet",
+    "categoryCode": "RFMS4",
+    "subCategory1": "MECHANICAL",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS42008",
+    "itemName": "High speed ceramic bearing 2RS double Z (7001, 7002, 7003, 7202, 7203)",
+    "categoryCode": "RFMS4",
+    "subCategory1": "MECHANICAL",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS42009",
+    "itemName": "PVA roller 16 x 40 = 720",
+    "categoryCode": "RFMS4",
+    "subCategory1": "MECHANICAL",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS42010",
+    "itemName": "PVA roller 20 x 40 = 720",
+    "categoryCode": "RFMS4",
+    "subCategory1": "MECHANICAL",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS42011",
+    "itemName": "1 HP vertical pump titanium shaft 3 phase",
+    "categoryCode": "RFMS4",
+    "subCategory1": "MECHANICAL",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS42012",
+    "itemName": "2 HP vertical pump titanium shaft 3 phase",
+    "categoryCode": "RFMS4",
+    "subCategory1": "MECHANICAL",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS42013",
+    "itemName": "3 HP vertical pump titanium shaft 3 phase",
+    "categoryCode": "RFMS4",
+    "subCategory1": "MECHANICAL",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS42014",
+    "itemName": "7.5 HP vertical pump with titanium shaft",
+    "categoryCode": "RFMS4",
+    "subCategory1": "MECHANICAL",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS43001",
+    "itemName": "IR lamp",
+    "categoryCode": "RFMS4",
+    "subCategory1": "LIGHTINGS",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS43002",
+    "itemName": "UV lamp",
+    "categoryCode": "RFMS4",
+    "subCategory1": "LIGHTINGS",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS47001",
+    "itemName": "Chemical pressure gauge",
+    "categoryCode": "RFMS4",
+    "subCategory1": "PLUMBING",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS410001",
+    "itemName": "10 mm carbon rod",
+    "categoryCode": "RFMS4",
+    "subCategory1": "OTHERS (MAINTENANCE)",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS50001",
+    "legacyCode": "RFM50001",
+    "itemName": "HARD BROOM (Jhadu)",
+    "categoryCode": "RFMS5",
+    "subCategory1": null,
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS50002",
+    "legacyCode": "RFM50002",
+    "itemName": "SOFT BROOM (Jhadu)",
+    "categoryCode": "RFMS5",
+    "subCategory1": null,
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS50003",
+    "legacyCode": "RFM50003",
+    "itemName": "DRY MOP",
+    "categoryCode": "RFMS5",
+    "subCategory1": null,
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS50004",
+    "legacyCode": "RFM50004",
+    "itemName": "DUST PAN (Supadi)",
+    "categoryCode": "RFMS5",
+    "subCategory1": null,
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS50005",
+    "legacyCode": "RFM50005",
+    "itemName": "FLOOR WIPER 16 INCH",
+    "categoryCode": "RFMS5",
+    "subCategory1": null,
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS50006",
+    "legacyCode": "RFM50006",
+    "itemName": "FLOOR WIPER 10 INCH",
+    "categoryCode": "RFMS5",
+    "subCategory1": null,
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS50007",
+    "legacyCode": "RFM50007",
+    "itemName": "PHENYLE BOTTLE",
+    "categoryCode": "RFMS5",
+    "subCategory1": null,
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS50008",
+    "legacyCode": "RFM50008",
+    "itemName": "POCKET AIR FRESHNER",
+    "categoryCode": "RFMS5",
+    "subCategory1": null,
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS50009",
+    "legacyCode": "RFM50009",
+    "itemName": "TOILET CLEANER",
+    "categoryCode": "RFMS5",
+    "subCategory1": null,
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS50010",
+    "legacyCode": "RFM50010",
+    "itemName": "HANDWASH",
+    "categoryCode": "RFMS5",
+    "subCategory1": null,
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS50011",
+    "legacyCode": "RFM50011",
+    "itemName": "GLASS CLEANER",
+    "categoryCode": "RFMS5",
+    "subCategory1": null,
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS50012",
+    "legacyCode": "RFM50012",
+    "itemName": "NAPHTHALENE BALLS",
+    "categoryCode": "RFMS5",
+    "subCategory1": null,
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS50013",
+    "legacyCode": "RFM50013",
+    "itemName": "DRY CLOTH POCHA",
+    "categoryCode": "RFMS5",
+    "subCategory1": null,
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS60001",
+    "legacyCode": "RFMS6001",
+    "itemName": "Surgical cap",
+    "categoryCode": "RFMS6",
+    "subCategory1": null,
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS60002",
+    "legacyCode": "RFMS6002",
+    "itemName": "Shoe cover",
+    "categoryCode": "RFMS6",
+    "subCategory1": null,
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS60003",
+    "legacyCode": "RFMS6003",
+    "itemName": "Nose mask",
+    "categoryCode": "RFMS6",
+    "subCategory1": null,
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS60004",
+    "legacyCode": "RFMS6004",
+    "itemName": "Ear bud",
+    "categoryCode": "RFMS6",
+    "subCategory1": null,
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS60005",
+    "legacyCode": "RFMS6005",
+    "itemName": "Safety goggles",
+    "categoryCode": "RFMS6",
+    "subCategory1": null,
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS60006",
+    "legacyCode": "RFMS6006",
+    "itemName": "Safety shoes",
+    "categoryCode": "RFMS6",
+    "subCategory1": null,
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS60007",
+    "legacyCode": "RFMS6007",
+    "itemName": "Lint free cloths",
+    "categoryCode": "RFMS6",
+    "subCategory1": null,
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS60008",
+    "legacyCode": "RFMS6008",
+    "itemName": "Cleaning brush",
+    "categoryCode": "RFMS6",
+    "subCategory1": null,
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS71001",
+    "itemName": "Thymol Blue Indicator",
+    "categoryCode": "RFMS7",
+    "subCategory1": "LAB CHEMICALS",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS71002",
+    "itemName": "0.1 N H2SO4",
+    "categoryCode": "RFMS7",
+    "subCategory1": "LAB CHEMICALS",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS71003",
+    "itemName": "25 % H2SO4",
+    "categoryCode": "RFMS7",
+    "subCategory1": "LAB CHEMICALS",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS71004",
+    "itemName": "0.1 N Ferrous Ammonium Sulphate",
+    "categoryCode": "RFMS7",
+    "subCategory1": "LAB CHEMICALS",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS71005",
+    "itemName": "Ferroin Indicator",
+    "categoryCode": "RFMS7",
+    "subCategory1": "LAB CHEMICALS",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS71006",
+    "itemName": "0.1 N Ammonium Cerric Nitrate",
+    "categoryCode": "RFMS7",
+    "subCategory1": "LAB CHEMICALS",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS71007",
+    "itemName": "0.1 N Sodium Thiosulphate",
+    "categoryCode": "RFMS7",
+    "subCategory1": "LAB CHEMICALS",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS71008",
+    "itemName": "Potassium Iodide",
+    "categoryCode": "RFMS7",
+    "subCategory1": "LAB CHEMICALS",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS71009",
+    "itemName": "Concentrated Sulfuric Acid",
+    "categoryCode": "RFMS7",
+    "subCategory1": "LAB CHEMICALS",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS71010",
+    "itemName": "0.1 N Potassium Permanganate",
+    "categoryCode": "RFMS7",
+    "subCategory1": "LAB CHEMICALS",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS71011",
+    "itemName": "Methyl Orange Indicator",
+    "categoryCode": "RFMS7",
+    "subCategory1": "LAB CHEMICALS",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS71012",
+    "itemName": "1 M NaOH",
+    "categoryCode": "RFMS7",
+    "subCategory1": "LAB CHEMICALS",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS71013",
+    "itemName": "Ammonia Solution LR Grade",
+    "categoryCode": "RFMS7",
+    "subCategory1": "LAB CHEMICALS",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS71014",
+    "itemName": "Murexide Indicator",
+    "categoryCode": "RFMS7",
+    "subCategory1": "LAB CHEMICALS",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS71015",
+    "itemName": "0.1 N EDTA",
+    "categoryCode": "RFMS7",
+    "subCategory1": "LAB CHEMICALS",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS71016",
+    "itemName": "5 M Sulfuric Acid",
+    "categoryCode": "RFMS7",
+    "subCategory1": "LAB CHEMICALS",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS71017",
+    "itemName": "Potassium Iodide",
+    "categoryCode": "RFMS7",
+    "subCategory1": "LAB CHEMICALS",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS71018",
+    "itemName": "Potassium Thiocyanate",
+    "categoryCode": "RFMS7",
+    "subCategory1": "LAB CHEMICALS",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS71019",
+    "itemName": "1 % Starch Solution",
+    "categoryCode": "RFMS7",
+    "subCategory1": "LAB CHEMICALS",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS71020",
+    "itemName": "2 % Starch Solution",
+    "categoryCode": "RFMS7",
+    "subCategory1": "LAB CHEMICALS",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS71021",
+    "itemName": "0.1 N HCl",
+    "categoryCode": "RFMS7",
+    "subCategory1": "LAB CHEMICALS",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS71022",
+    "itemName": "Sodium Sulphite",
+    "categoryCode": "RFMS7",
+    "subCategory1": "LAB CHEMICALS",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS71023",
+    "itemName": "0.1 N NaOH",
+    "categoryCode": "RFMS7",
+    "subCategory1": "LAB CHEMICALS",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS71024",
+    "itemName": "Phenolphthalein Indicator",
+    "categoryCode": "RFMS7",
+    "subCategory1": "LAB CHEMICALS",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS71025",
+    "itemName": "0.1 N Silver Nitrate",
+    "categoryCode": "RFMS7",
+    "subCategory1": "LAB CHEMICALS",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS71026",
+    "itemName": "0.1 N Iodine",
+    "categoryCode": "RFMS7",
+    "subCategory1": "LAB CHEMICALS",
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS90001",
+    "legacyCode": "RFMS9001",
+    "itemName": "Blue Pen",
+    "categoryCode": "RFMS9",
+    "subCategory1": null,
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS90002",
+    "legacyCode": "RFMS9002",
+    "itemName": "Red Pen",
+    "categoryCode": "RFMS9",
+    "subCategory1": null,
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS90003",
+    "legacyCode": "RFMS9003",
+    "itemName": "Green Pen",
+    "categoryCode": "RFMS9",
+    "subCategory1": null,
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS90004",
+    "legacyCode": "RFMS9004",
+    "itemName": "CD Marker Black",
+    "categoryCode": "RFMS9",
+    "subCategory1": null,
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS90005",
+    "legacyCode": "RFMS9005",
+    "itemName": "CD Marker Green",
+    "categoryCode": "RFMS9",
+    "subCategory1": null,
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS90006",
+    "legacyCode": "RFMS9006",
+    "itemName": "CD Marker Blue",
+    "categoryCode": "RFMS9",
+    "subCategory1": null,
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS90007",
+    "legacyCode": "RFMS9007",
+    "itemName": "Permanent Marker Black",
+    "categoryCode": "RFMS9",
+    "subCategory1": null,
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS90008",
+    "legacyCode": "RFMS9008",
+    "itemName": "Highlighter Yellow",
+    "categoryCode": "RFMS9",
+    "subCategory1": null,
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS90009",
+    "legacyCode": "RFMS9009",
+    "itemName": "Highlighter Green",
+    "categoryCode": "RFMS9",
+    "subCategory1": null,
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS90010",
+    "legacyCode": "RFMS9010",
+    "itemName": "File Cover",
+    "categoryCode": "RFMS9",
+    "subCategory1": null,
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS90011",
+    "legacyCode": "RFMS9011",
+    "itemName": "Box File",
+    "categoryCode": "RFMS9",
+    "subCategory1": null,
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS90012",
+    "legacyCode": "RFMS9012",
+    "itemName": "Office File",
+    "categoryCode": "RFMS9",
+    "subCategory1": null,
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS90013",
+    "legacyCode": "RFMS9013",
+    "itemName": "A4 Size Paper Bunch",
+    "categoryCode": "RFMS9",
+    "subCategory1": null,
+    "subCategory2": null,
+    "uom": "NOS"
+  },
+  {
+    "itemCode": "RFMS90014",
+    "legacyCode": "RFMS9014",
+    "itemName": "Film Lifafa",
+    "categoryCode": "RFMS9",
+    "subCategory1": null,
+    "subCategory2": null,
+    "uom": "NOS"
+  }
+]

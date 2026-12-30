@@ -25,7 +25,7 @@ import {
 
 const RM_MAIN_CATEGORIES = [
   { code: 'RFMS1', name: 'RAW MATERIAL', sortOrder: 1 },
-  { code: 'RFMS2', name: 'CNC MATERIAL', sortOrder: 2 },
+  { code: 'RFMS2', name: 'CNC DEP MATERIAL', sortOrder: 2 },
   { code: 'RFMS3', name: 'CHEMICAL', sortOrder: 3 },
   { code: 'RFMS4', name: 'MAINTENANCE', sortOrder: 4 },
   { code: 'RFMS5', name: 'HOUSE KEEPING', sortOrder: 5 },
@@ -33,8 +33,85 @@ const RM_MAIN_CATEGORIES = [
   { code: 'RFMS7', name: 'PCB LAB', sortOrder: 7 },
   { code: 'RFMS8', name: 'CONSUMABLES', sortOrder: 8 },
   { code: 'RFMS9', name: 'STATIONERY', sortOrder: 9 },
-  { code: 'RFMS10', name: 'OTHER', sortOrder: 10 },
+  { code: 'RFMS10', name: 'OTHER MATERIAL', sortOrder: 10 },
 ];
+
+const RFMS_SUBCATEGORY_TAXONOMY: Record<
+  string,
+  Array<{ num: number; name: string; subCategories2: Array<{ num: number; name: string }> }>
+> = {
+  RFMS1: [
+    {
+      num: 1,
+      name: 'LAMINATE (CCL)',
+      subCategories2: [
+        { num: 1, name: 'DS LAMINATE' },
+        { num: 2, name: 'SS LAMINATE' },
+        { num: 3, name: 'OTHER LAMINATE SHEET' },
+      ],
+    },
+    {
+      num: 2,
+      name: 'PCB FILM',
+      subCategories2: [
+        { num: 1, name: 'DRY FILMS' },
+        { num: 2, name: 'DAIZO FILM' },
+        { num: 3, name: 'PROTECTOR FILM' },
+        { num: 4, name: 'PHOTO PLOTTER FILM' },
+      ],
+    },
+    { num: 3, name: 'SOLDER BAR', subCategories2: [] },
+    { num: 4, name: 'PLATING ANODES', subCategories2: [] },
+    {
+      num: 5,
+      name: 'PCB INK',
+      subCategories2: [
+        { num: 1, name: 'SOLDER MASK INK' },
+        { num: 2, name: 'UV NOTATION INK' },
+        { num: 3, name: 'CARBON INK' },
+        { num: 4, name: 'PEELABLE INK' },
+        { num: 5, name: 'UV CIRCUIT INK' },
+        { num: 6, name: 'SCREEN COATING INK' },
+      ],
+    },
+  ],
+  RFMS2: [
+    { num: 1, name: 'DRILL BIT', subCategories2: [] },
+    { num: 2, name: 'SLOT BIT', subCategories2: [] },
+    { num: 3, name: 'GLASS (FR-4) ROUTER', subCategories2: [] },
+    { num: 4, name: 'METAL (AL) ROUTER', subCategories2: [] },
+    { num: 5, name: 'CUTTER BLADE', subCategories2: [] },
+  ],
+  RFMS3: [
+    { num: 1, name: 'DML', subCategories2: [] },
+    { num: 2, name: 'PIT-PISM', subCategories2: [] },
+    { num: 3, name: 'PLATING', subCategories2: [] },
+    { num: 4, name: 'ETCHING', subCategories2: [] },
+    { num: 5, name: 'HASL', subCategories2: [] },
+    { num: 6, name: 'OSP-LAC', subCategories2: [] },
+    { num: 7, name: 'DESMEAR', subCategories2: [] },
+    { num: 8, name: 'BROWN OXIDE', subCategories2: [] },
+    { num: 9, name: 'OTHER CHEMICAL', subCategories2: [] },
+  ],
+  RFMS4: [
+    { num: 1, name: 'ELECTRICAL', subCategories2: [] },
+    { num: 2, name: 'MECHANICAL', subCategories2: [] },
+    { num: 3, name: 'LIGHTINGS', subCategories2: [] },
+    { num: 4, name: 'TOOLS', subCategories2: [] },
+    { num: 5, name: 'HARDWARE', subCategories2: [] },
+    { num: 6, name: 'LUBRICANTS', subCategories2: [] },
+    { num: 7, name: 'PLUMBING', subCategories2: [] },
+    { num: 8, name: 'HVAC', subCategories2: [] },
+    { num: 9, name: 'PAINTS & COATINGS', subCategories2: [] },
+    { num: 10, name: 'OTHERS (MAINTENANCE)', subCategories2: [] },
+  ],
+  RFMS5: [],
+  RFMS6: [],
+  RFMS7: [{ num: 1, name: 'LAB CHEMICALS', subCategories2: [] }],
+  RFMS8: [],
+  RFMS9: [],
+  RFMS10: [],
+};
 
 @Injectable()
 export class RmStoreService {
@@ -524,6 +601,183 @@ export class RmStoreService {
         isActive: body.isActive !== undefined ? Boolean(body.isActive) : undefined,
       },
     });
+  }
+
+  private normLabel(value?: string | null): string {
+    return String(value || '').trim().toUpperCase().replace(/\s+/g, ' ');
+  }
+
+  private async buildTaxonomyMap() {
+    const [categories, dbItems] = await Promise.all([
+      this.prisma.rmCategory.findMany({ orderBy: { sortOrder: 'asc' } }),
+      this.prisma.rmItem.findMany({
+        select: { categoryId: true, subCategory1: true, subCategory2: true, itemCode: true },
+        orderBy: { itemCode: 'asc' },
+      }),
+    ]);
+
+    const catById = new Map(categories.map((c) => [c.id, c]));
+    const taxonomy: Record<
+      string,
+      {
+        categoryId: string;
+        categoryCode: string;
+        categoryName: string;
+        mainNum: number;
+        subCategories1: Array<{ num: number; name: string; subCategories2: Array<{ num: number; name: string }> }>;
+      }
+    > = {};
+
+    for (const c of categories) {
+      const m = c.code.match(/^RFMS(\d+)$/);
+      const baseSc1 = (RFMS_SUBCATEGORY_TAXONOMY[c.code] || []).map((s1) => ({
+        num: s1.num,
+        name: s1.name,
+        subCategories2: s1.subCategories2.map((s2) => ({ ...s2 })),
+      }));
+      taxonomy[c.code] = {
+        categoryId: c.id,
+        categoryCode: c.code,
+        categoryName: c.name,
+        mainNum: m ? Number(m[1]) : c.sortOrder,
+        subCategories1: baseSc1,
+      };
+    }
+
+    // Include any new custom Sub Category 1/2 already saved in DB
+    for (const it of dbItems) {
+      const cat = catById.get(it.categoryId);
+      if (!cat || !taxonomy[cat.code]) continue;
+      const sc1Name = String(it.subCategory1 || '').trim();
+      if (!sc1Name) continue;
+      const bucket = taxonomy[cat.code].subCategories1;
+      let sc1 = bucket.find((x) => this.normLabel(x.name) === this.normLabel(sc1Name));
+      if (!sc1) {
+        const nextNum = bucket.reduce((mx, x) => Math.max(mx, x.num), 0) + 1;
+        sc1 = { num: nextNum, name: sc1Name, subCategories2: [] };
+        bucket.push(sc1);
+      }
+      const sc2Name = String(it.subCategory2 || '').trim();
+      if (sc2Name) {
+        let sc2 = sc1.subCategories2.find((x) => this.normLabel(x.name) === this.normLabel(sc2Name));
+        if (!sc2) {
+          const nextNum2 = sc1.subCategories2.reduce((mx, x) => Math.max(mx, x.num), 0) + 1;
+          sc2 = { num: nextNum2, name: sc2Name };
+          sc1.subCategories2.push(sc2);
+        }
+      }
+    }
+
+    return { categories, taxonomy };
+  }
+
+  async getItemTaxonomy() {
+    await this.ensureCategories();
+    const { taxonomy } = await this.buildTaxonomyMap();
+    return Object.values(taxonomy);
+  }
+
+  async getNextItemCode(params: { categoryId?: string; subCategory1?: string; subCategory2?: string }) {
+    if (!params.categoryId) {
+      throw new BadRequestException('categoryId is required');
+    }
+    const { categories, taxonomy } = await this.buildTaxonomyMap();
+    const cat = categories.find((c) => c.id === params.categoryId);
+    if (!cat || !taxonomy[cat.code]) {
+      throw new NotFoundException('RM Category not found');
+    }
+
+    const entry = taxonomy[cat.code];
+    const mainNum = entry.mainNum;
+    const reqSc1 = String(params.subCategory1 || '').trim();
+    const reqSc2 = String(params.subCategory2 || '').trim();
+
+    let sc1Num = 0;
+    let sc2Num = 0;
+    let sc1Label = 'None';
+    let sc2Label = 'None';
+    let isNewSc1 = false;
+    let isNewSc2 = false;
+
+    if (reqSc1) {
+      const foundSc1 = entry.subCategories1.find((x) => this.normLabel(x.name) === this.normLabel(reqSc1));
+      if (foundSc1) {
+        sc1Num = foundSc1.num;
+        sc1Label = foundSc1.name;
+        if (reqSc2) {
+          const foundSc2 = foundSc1.subCategories2.find((x) => this.normLabel(x.name) === this.normLabel(reqSc2));
+          if (foundSc2) {
+            sc2Num = foundSc2.num;
+            sc2Label = foundSc2.name;
+          } else {
+            sc2Num = foundSc1.subCategories2.reduce((mx, x) => Math.max(mx, x.num), 0) + 1;
+            sc2Label = reqSc2;
+            isNewSc2 = true;
+          }
+        }
+      } else {
+        sc1Num = entry.subCategories1.reduce((mx, x) => Math.max(mx, x.num), 0) + 1;
+        sc1Label = reqSc1;
+        isNewSc1 = true;
+        if (reqSc2) {
+          sc2Num = 1;
+          sc2Label = reqSc2;
+          isNewSc2 = true;
+        }
+      }
+    }
+
+    const prefix = `RFMS${mainNum}${sc1Num}${sc2Num}`;
+    const existingCodes = await this.prisma.rmItem.findMany({
+      where: { categoryId: cat.id, itemCode: { startsWith: prefix } },
+      select: { itemCode: true },
+    });
+
+    let maxSerial = 0;
+    const usedSet = new Set<string>();
+    for (const row of existingCodes) {
+      usedSet.add(row.itemCode.toUpperCase());
+      const suffix = row.itemCode.slice(prefix.length);
+      if (/^\d+$/.test(suffix)) {
+        // Serial numbers are always at least 2 digits (01..99, 100+).
+        // This prevents RFMS41006 (ELECTRICAL #6) from matching prefix RFMS4100 (OTHERS #10).
+        if (suffix.length < 2) {
+          continue;
+        }
+        // Ignore codes belonging to a 2-digit SC1 (e.g. RFMS410001 has suffix "001" when checking RFMS410)
+        if (sc1Num === 1 && suffix.length >= 3 && suffix.startsWith('0') && row.itemCode.startsWith(`RFMS${mainNum}10`)) {
+          continue;
+        }
+        const n = Number(suffix);
+        if (Number.isFinite(n) && n > maxSerial) maxSerial = n;
+      }
+    }
+
+    let nextSerial = maxSerial + 1;
+    let serialStr = nextSerial < 100 ? String(nextSerial).padStart(2, '0') : String(nextSerial);
+    let itemCode = `${prefix}${serialStr}`;
+    while (usedSet.has(itemCode)) {
+      nextSerial++;
+      serialStr = nextSerial < 100 ? String(nextSerial).padStart(2, '0') : String(nextSerial);
+      itemCode = `${prefix}${serialStr}`;
+    }
+
+    return {
+      itemCode,
+      prefix,
+      breakdown: {
+        brand: 'RFMS',
+        mainNum,
+        mainCategory: cat.name,
+        sc1Num,
+        subCategory1: sc1Label,
+        sc2Num,
+        subCategory2: sc2Label,
+        serial: serialStr,
+        isNewSc1,
+        isNewSc2,
+      },
+    };
   }
 
   // ── Item Master (A) ──────────────────────────────────────────────────────

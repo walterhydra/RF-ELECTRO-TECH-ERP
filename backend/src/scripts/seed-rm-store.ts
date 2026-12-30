@@ -5,7 +5,7 @@ const prisma = new PrismaClient();
 
 export const RM_CATEGORIES = [
   { code: 'RFMS1', name: 'RAW MATERIAL', sortOrder: 1, description: 'Copper clad laminates, prepreg, copper foil, core boards' },
-  { code: 'RFMS2', name: 'CNC MATERIAL', sortOrder: 2, description: 'Drill bits, router bits, backup boards, entry sheets' },
+  { code: 'RFMS2', name: 'CNC DEP MATERIAL', sortOrder: 2, description: 'Drill bits, slot bits, router bits, cutter blades, CNC consumables' },
   { code: 'RFMS3', name: 'CHEMICAL', sortOrder: 3, description: 'Etchants, plating solutions, developers, strippers, acids' },
   { code: 'RFMS4', name: 'MAINTENANCE', sortOrder: 4, description: 'Spare parts, bearings, sensors, motors, belts, tools' },
   { code: 'RFMS5', name: 'HOUSE KEEPING', sortOrder: 5, description: 'Cleaning supplies, wipers, disinfectants, floor care' },
@@ -13,7 +13,7 @@ export const RM_CATEGORIES = [
   { code: 'RFMS7', name: 'PCB LAB', sortOrder: 7, description: 'Microsection resins, lab glassware, testing reagents' },
   { code: 'RFMS8', name: 'CONSUMABLES', sortOrder: 8, description: 'Tapes, gloves, filters, solder mask inks, legend inks, packing' },
   { code: 'RFMS9', name: 'STATIONERY', sortOrder: 9, description: 'Paper, markers, labels, files, printer toners, registers' },
-  { code: 'RFMS10', name: 'OTHER', sortOrder: 10, description: 'Miscellaneous inventory materials' },
+  { code: 'RFMS10', name: 'OTHER MATERIAL', sortOrder: 10, description: 'Miscellaneous inventory materials' },
 ];
 
 async function main() {

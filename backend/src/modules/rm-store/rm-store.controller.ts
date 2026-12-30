@@ -67,6 +67,22 @@ export class RmStoreController {
   }
 
   // Items (A)
+  @Get('items/taxonomy')
+  @ApiOperation({ summary: 'Get RFMS Sub Category 1 & 2 taxonomy for structured item codes' })
+  getItemTaxonomy() {
+    return this.service.getItemTaxonomy();
+  }
+
+  @Get('items/next-code')
+  @ApiOperation({ summary: 'Auto-generate next sequential RFMS Material Code' })
+  getNextItemCode(
+    @Query('categoryId') categoryId?: string,
+    @Query('subCategory1') subCategory1?: string,
+    @Query('subCategory2') subCategory2?: string,
+  ) {
+    return this.service.getNextItemCode({ categoryId, subCategory1, subCategory2 });
+  }
+
   @Get('items')
   listItems(
     @Query('search') search?: string,
