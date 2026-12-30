@@ -1573,7 +1573,7 @@ export class RmStoreService {
   }
 
   // ── Material Issue & Return (5) with HARD EXPIRY BLOCK (6) ───────────────
-  async listIssues(params: { itemId?: string; departmentId?: string; jobCardId?: string; date?: string; month?: string }) {
+  async listIssues(params: { itemId?: string; departmentId?: string; jobCardId?: string; date?: string; month?: string; take?: number }) {
     const where: any = {};
     if (params.itemId) where.itemId = params.itemId;
     if (params.departmentId) where.departmentId = params.departmentId;
@@ -1584,7 +1584,7 @@ export class RmStoreService {
     return this.prisma.rmMaterialIssue.findMany({
       where,
       orderBy: { issuedAt: 'desc' },
-      take: 200,
+      ...(params.take !== 0 ? { take: params.take ?? 200 } : {}),
       include: {
         item: { select: { id: true, itemCode: true, itemName: true, uom: true, category: { select: { code: true, name: true } } } },
         batch: { select: { batchNo: true, expiryDate: true } },
@@ -1616,6 +1616,7 @@ export class RmStoreService {
       }
 
       let selectedBatch: any = null;
+      const batchDeductions: Array<{ batch: any; deductQty: number }> = [];
       if (body.batchId) {
         selectedBatch = await tx.rmBatch.findUnique({ where: { id: body.batchId } });
         if (!selectedBatch || selectedBatch.itemId !== item.id) {
@@ -1630,23 +1631,27 @@ export class RmStoreService {
         if (selectedBatch.status !== 'LIVE' || selectedBatch.availableQty < qty) {
           throw new BadRequestException(`Batch "${selectedBatch.batchNo}" does not have sufficient Live stock (${selectedBatch.availableQty} ${item.uom}).`);
         }
+        batchDeductions.push({ batch: selectedBatch, deductQty: qty });
       } else {
-        // Auto-select FEFO (First Expired, First Out) non-expired LIVE batch if batches exist
+        // Multi-batch FEFO (First Expired, First Out) deduction across non-expired LIVE batches
         const liveBatches = await tx.rmBatch.findMany({
           where: { itemId: item.id, status: 'LIVE', availableQty: { gt: 0 } },
           orderBy: [{ expiryDate: 'asc' }, { createdAt: 'asc' }],
         });
-        const validBatch = liveBatches.find((b) => {
+        const nonExpiredBatches = liveBatches.filter((b) => {
           const d = calcDaysRemaining(b.expiryDate);
-          return (d === null || d >= 0) && b.availableQty >= qty;
+          return d === null || d >= 0;
         });
-        if (validBatch) selectedBatch = validBatch;
-        else if (liveBatches.length > 0) {
-          selectedBatch = liveBatches.find((b) => {
-            const d = calcDaysRemaining(b.expiryDate);
-            return d === null || d >= 0;
-          }) || null;
+        let remaining = qty;
+        for (const b of nonExpiredBatches) {
+          if (remaining <= 0) break;
+          const takeQty = round2(Math.min(remaining, b.availableQty));
+          if (takeQty > 0) {
+            batchDeductions.push({ batch: b, deductQty: takeQty });
+            remaining = round2(remaining - takeQty);
+          }
         }
+        selectedBatch = batchDeductions[0]?.batch || null;
       }
 
       // Compute standardQty from Production JobCard SQM if linked
@@ -1680,11 +1685,10 @@ export class RmStoreService {
         include: { item: true, department: true, jobCard: { select: { jobCardNo: true } } },
       });
 
-      if (selectedBatch) {
-        const dec = Math.min(qty, selectedBatch.availableQty);
-        const rem = round2(Math.max(0, selectedBatch.availableQty - dec));
+      for (const { batch, deductQty } of batchDeductions) {
+        const rem = round2(Math.max(0, batch.availableQty - deductQty));
         await tx.rmBatch.update({
-          where: { id: selectedBatch.id },
+          where: { id: batch.id },
           data: { availableQty: rem, status: rem <= 0 ? 'DEPLETED' : 'LIVE' },
         });
       }
@@ -2226,7 +2230,7 @@ export class RmStoreService {
       case 'stock-valuation':
         return { reportType, rows: await this.getInventoryOverview({ categoryId: params.categoryId, search: params.search, bucket: params.bucket }, userId) };
       case 'material-issue':
-        return { reportType, rows: await this.listIssues({ itemId: params.itemId, departmentId: params.departmentId, date: params.date, month: params.month }) };
+        return { reportType, rows: await this.listIssues({ itemId: params.itemId, departmentId: params.departmentId, date: params.date, month: params.month, take: 0 }) };
       case 'material-return':
         return { reportType, rows: await this.listReturns({ itemId: params.itemId, departmentId: params.departmentId, date: params.date, month: params.month }) };
       case 'iqc-status':
