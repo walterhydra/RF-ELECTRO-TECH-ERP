@@ -175,15 +175,40 @@ export class RmStoreService {
     }
   }
 
-  private async nextSeqNumber(prefix: string, model: 'gate' | 'issue' | 'return' | 'scrap' | 'pr'): Promise<string> {
+  private async nextSeqNumber(
+    prefix: string,
+    model: 'gate' | 'issue' | 'return' | 'scrap' | 'pr',
+    db: any = this.prisma,
+  ): Promise<string> {
     const year = new Date().getFullYear();
-    let count = 0;
-    if (model === 'gate') count = await this.prisma.rmGateEntry.count();
-    if (model === 'issue') count = await this.prisma.rmMaterialIssue.count();
-    if (model === 'return') count = await this.prisma.rmMaterialReturn.count();
-    if (model === 'scrap') count = await this.prisma.rmScrapRecord.count();
-    if (model === 'pr') count = await this.prisma.rmPurchaseRequest.count();
-    return formatDocNumber(prefix, count + 1, new Date(year, 0, 1));
+    const codePrefix = `${prefix}-${year}-`;
+    let existingCodes: string[] = [];
+    if (model === 'gate') {
+      const rows = await db.rmGateEntry.findMany({ where: { entryNo: { startsWith: codePrefix } }, select: { entryNo: true } });
+      existingCodes = rows.map((r: any) => r.entryNo);
+    } else if (model === 'issue') {
+      const rows = await db.rmMaterialIssue.findMany({ where: { issueNo: { startsWith: codePrefix } }, select: { issueNo: true } });
+      existingCodes = rows.map((r: any) => r.issueNo);
+    } else if (model === 'return') {
+      const rows = await db.rmMaterialReturn.findMany({ where: { returnNo: { startsWith: codePrefix } }, select: { returnNo: true } });
+      existingCodes = rows.map((r: any) => r.returnNo);
+    } else if (model === 'scrap') {
+      const rows = await db.rmScrapRecord.findMany({ where: { scrapNo: { startsWith: codePrefix } }, select: { scrapNo: true } });
+      existingCodes = rows.map((r: any) => r.scrapNo);
+    } else if (model === 'pr') {
+      const rows = await db.rmPurchaseRequest.findMany({ where: { prNo: { startsWith: codePrefix } }, select: { prNo: true } });
+      existingCodes = rows.map((r: any) => r.prNo);
+    }
+
+    let maxSeq = 0;
+    for (const code of existingCodes) {
+      const suffix = String(code || '').slice(codePrefix.length);
+      if (/^\d+$/.test(suffix)) {
+        const n = Number(suffix);
+        if (Number.isFinite(n) && n > maxSeq) maxSeq = n;
+      }
+    }
+    return formatDocNumber(prefix, maxSeq + 1, new Date(year, 0, 1));
   }
 
   private async ensureBucket(tx: any, itemId: string, fallbackUnitCost = 0) {
@@ -210,8 +235,7 @@ export class RmStoreService {
 
     const targetQty = Math.max(item.maxStockLevel || item.avgStockLevel || item.minStockLevel * 2, item.minStockLevel) - liveQty;
     const requestedQty = round2(Math.max(targetQty, 1));
-    const prCount = await tx.rmPurchaseRequest.count();
-    const prNo = formatDocNumber('PR', prCount + 1);
+    const prNo = await this.nextSeqNumber('PR', 'pr', tx);
     const pr = await tx.rmPurchaseRequest.create({
       data: {
         prNo,
@@ -1238,6 +1262,9 @@ export class RmStoreService {
       holdQty = totalQty;
     }
 
+    if (approvedQty < 0 || rejectedQty < 0 || holdQty < 0) {
+      throw new BadRequestException('IQC Approved, Rejected, and Hold quantities cannot be negative.');
+    }
     if (Math.abs(approvedQty + rejectedQty + holdQty - totalQty) > 0.01) {
       throw new BadRequestException(`Approved (${approvedQty}) + Rejected (${rejectedQty}) + Hold (${holdQty}) must equal verified quantity (${totalQty}).`);
     }
@@ -1415,7 +1442,12 @@ export class RmStoreService {
       const batch = await tx.rmBatch.findUnique({ where: { id: batchId }, include: { item: true } });
       if (!batch || batch.holdQty <= 0) throw new BadRequestException('No Hold quantity available on this batch.');
 
-      const qty = round2(body.qty ? Math.min(num(body.qty), batch.holdQty) : batch.holdQty);
+      const requestedQty =
+        body.qty !== undefined && body.qty !== null && body.qty !== '' ? round2(num(body.qty)) : batch.holdQty;
+      if (requestedQty <= 0) {
+        throw new BadRequestException('Release quantity must be greater than zero.');
+      }
+      const qty = round2(Math.min(requestedQty, batch.holdQty));
       const bucket = await this.ensureBucket(tx, batch.itemId, batch.unitCost);
       const nextHold = round2(Math.max(0, batch.holdQty - qty));
 
@@ -1628,8 +1660,7 @@ export class RmStoreService {
       }
 
       const unitCost = (bucket.avgUnitCost || 0) > 0 ? bucket.avgUnitCost : item.unitPrice || 0;
-      const issueCount = await tx.rmMaterialIssue.count();
-      const issueNo = formatDocNumber('ISS', issueCount + 1);
+      const issueNo = await this.nextSeqNumber('ISS', 'issue', tx);
 
       const issue = await tx.rmMaterialIssue.create({
         data: {
@@ -1731,8 +1762,7 @@ export class RmStoreService {
       const item = await tx.rmItem.findUnique({ where: { id: itemId } });
       if (!item) throw new NotFoundException('Item not found');
 
-      const retCount = await tx.rmMaterialReturn.count();
-      const returnNo = formatDocNumber('RET', retCount + 1);
+      const returnNo = await this.nextSeqNumber('RET', 'return', tx);
 
       const ret = await tx.rmMaterialReturn.create({
         data: {
@@ -1889,8 +1919,7 @@ export class RmStoreService {
         throw new BadRequestException(`Insufficient ${sourceBucket} stock (${bucket[field] || 0} ${item.uom}) to scrap ${qty}.`);
       }
 
-      const cnt = await tx.rmScrapRecord.count();
-      const scrapNo = formatDocNumber('SCR', cnt + 1);
+      const scrapNo = await this.nextSeqNumber('SCR', 'scrap', tx);
       const scrap = await tx.rmScrapRecord.create({
         data: {
           scrapNo,
@@ -1947,11 +1976,21 @@ export class RmStoreService {
     }
 
     return this.prisma.$transaction(async (tx) => {
-      const scrap = await tx.rmScrapRecord.findUnique({ where: { id } });
+      const scrap = await tx.rmScrapRecord.findUnique({ where: { id }, include: { item: true } });
       if (!scrap) throw new NotFoundException('Scrap record not found');
 
+      const allowedScrapTransitions: Record<string, string[]> = {
+        PENDING_APPROVAL: ['APPROVED', 'REJECTED'],
+        APPROVED: ['DISPOSED'],
+        DISPOSED: [],
+        REJECTED: [],
+      };
+      if (!(allowedScrapTransitions[scrap.status] || []).includes(status)) {
+        throw new BadRequestException(`Invalid scrap status transition from "${scrap.status}" to "${status}".`);
+      }
+
       if (status === 'REJECTED' && scrap.status === 'PENDING_APPROVAL') {
-        // Restore qty back to source bucket
+        // Restore qty back to source bucket and write audit ledger entry
         const bucket = await this.ensureBucket(tx, scrap.itemId);
         const fieldMap: Record<string, 'liveQty' | 'rejectedQty' | 'holdQty' | 'expiredQty'> = {
           LIVE: 'liveQty',
@@ -1960,11 +1999,31 @@ export class RmStoreService {
           EXPIRED: 'expiredQty',
         };
         const field = fieldMap[scrap.sourceBucket] || 'liveQty';
+        const restoredBalance = round2((bucket[field] || 0) + scrap.qty);
+        const unitCost = (bucket.avgUnitCost || 0) > 0 ? bucket.avgUnitCost : scrap.item?.unitPrice || 0;
         await tx.rmStockBucket.update({
           where: { id: bucket.id },
           data: {
-            [field]: round2((bucket[field] || 0) + scrap.qty),
+            [field]: restoredBalance,
             scrapQty: round2(Math.max(0, bucket.scrapQty - scrap.qty)),
+          },
+        });
+        await tx.rmStockTransaction.create({
+          data: {
+            itemId: scrap.itemId,
+            batchId: scrap.batchId || null,
+            txType: 'SCRAP_REJECT_RESTORE',
+            bucket: scrap.sourceBucket,
+            direction: 'IN',
+            qty: scrap.qty,
+            unitCost,
+            totalValue: round2(scrap.qty * unitCost),
+            balanceAfter: restoredBalance,
+            sourceType: 'SCRAP',
+            sourceRef: scrap.scrapNo,
+            departmentId: scrap.departmentId || null,
+            remarks: body.remarks?.trim() || `Scrap rejected — qty restored to ${scrap.sourceBucket}.`,
+            createdById: user.id,
           },
         });
       }
@@ -2057,6 +2116,20 @@ export class RmStoreService {
     }
     if ((status === 'APPROVED' || status === 'REJECTED') && !canApproveScrapOrPr(user)) {
       throw new ForbiddenException('Only Super Admin or Production Planner can approve/reject Purchase Requests.');
+    }
+
+    const existingPr = await this.prisma.rmPurchaseRequest.findUnique({ where: { id } });
+    if (!existingPr) throw new NotFoundException('Purchase Request not found');
+
+    const allowedPrTransitions: Record<string, string[]> = {
+      PENDING_APPROVAL: ['APPROVED', 'REJECTED'],
+      APPROVED: ['PO_PLACED', 'REJECTED'],
+      PO_PLACED: ['RECEIVED'],
+      RECEIVED: [],
+      REJECTED: [],
+    };
+    if (!(allowedPrTransitions[existingPr.status] || []).includes(status)) {
+      throw new BadRequestException(`Invalid Purchase Request transition from "${existingPr.status}" to "${status}".`);
     }
 
     return this.prisma.rmPurchaseRequest.update({

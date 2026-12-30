@@ -17,6 +17,7 @@ export default function RmScrapPage() {
   const [showCreate, setShowCreate] = useState(false);
   const [form, setForm] = useState({ itemId: '', sourceBucket: 'LIVE', scrapCategory: 'Damaged Material', qty: '', reason: '', departmentId: '' });
   const [saving, setSaving] = useState(false);
+  const [modalError, setModalError] = useState('');
 
   useEffect(() => {
     setRole(localStorage.getItem('userRole') || '');
@@ -46,17 +47,18 @@ export default function RmScrapPage() {
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
-    setError('');
+    setModalError('');
     try {
       await fetchApi('/rm-store/scraps', {
         method: 'POST',
         body: JSON.stringify({ ...form, qty: Number(form.qty), departmentId: form.departmentId || undefined }),
       });
       setShowCreate(false);
+      setModalError('');
       setForm({ itemId: '', sourceBucket: 'LIVE', scrapCategory: 'Damaged Material', qty: '', reason: '', departmentId: '' });
       loadData();
     } catch (err: any) {
-      setError(err?.message || 'Failed to create scrap entry');
+      setModalError(err?.message || 'Failed to create scrap entry');
     } finally {
       setSaving(false);
     }
@@ -84,7 +86,7 @@ export default function RmScrapPage() {
         isLoading={isLoading}
         actions={
           canRmVerifyStore(role) && (
-            <button type="button" onClick={() => setShowCreate(true)} className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold cursor-pointer">
+            <button type="button" onClick={() => { setModalError(''); setShowCreate(true); }} className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold cursor-pointer">
               <Plus className="w-3.5 h-3.5" /> New Scrap Entry
             </button>
           )
@@ -155,6 +157,11 @@ export default function RmScrapPage() {
               <h3 className="text-sm font-bold">New Scrap Material Entry</h3>
               <button type="button" onClick={() => setShowCreate(false)} className="p-1 text-slate-400 cursor-pointer"><X className="w-4 h-4" /></button>
             </div>
+            {modalError && (
+              <div className="bg-rose-50 border border-rose-200 text-rose-800 px-3 py-2 rounded-lg text-xs font-semibold">
+                {modalError}
+              </div>
+            )}
             <label className="block space-y-1">
               <span className="font-semibold">Item *</span>
               <select required value={form.itemId} onChange={(e) => setForm({ ...form, itemId: e.target.value })} className="w-full px-3 py-2 border border-slate-200 rounded-lg">

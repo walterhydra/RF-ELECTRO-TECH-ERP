@@ -43,6 +43,7 @@ export default function RmGateEntryPage() {
   const [photos, setPhotos] = useState<Array<{ data: string; fileName: string }>>([]);
   const [invoiceFile, setInvoiceFile] = useState<{ data: string; fileName: string } | null>(null);
   const [saving, setSaving] = useState(false);
+  const [modalError, setModalError] = useState('');
 
   const [verifyEntry, setVerifyEntry] = useState<any>(null);
   const [verifyForm, setVerifyForm] = useState({ storeStatus: 'OK', storeVerifiedQty: '', storeDiscrepancyNote: '' });
@@ -92,7 +93,7 @@ export default function RmGateEntryPage() {
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
-    setError('');
+    setModalError('');
     try {
       await fetchApi('/rm-store/gate-entries', {
         method: 'POST',
@@ -106,12 +107,13 @@ export default function RmGateEntryPage() {
         }),
       });
       setShowCreate(false);
+      setModalError('');
       setForm({ itemId: '', supplierId: '', receivedQty: '', unitPrice: '', invoiceNo: '', orderedBy: '', broughtBy: '', sentBy: '', batchNo: '', mfgDate: '', expiryDate: '' });
       setPhotos([]);
       setInvoiceFile(null);
       loadData();
     } catch (err: any) {
-      setError(err?.message || 'Failed to save gate entry');
+      setModalError(err?.message || 'Failed to save gate entry');
     } finally {
       setSaving(false);
     }
@@ -121,7 +123,7 @@ export default function RmGateEntryPage() {
     e.preventDefault();
     if (!verifyEntry) return;
     setSaving(true);
-    setError('');
+    setModalError('');
     try {
       await fetchApi(`/rm-store/gate-entries/${verifyEntry.id}/store-verify`, {
         method: 'PATCH',
@@ -132,9 +134,10 @@ export default function RmGateEntryPage() {
         }),
       });
       setVerifyEntry(null);
+      setModalError('');
       loadData();
     } catch (err: any) {
-      setError(err?.message || 'Failed to verify receipt');
+      setModalError(err?.message || 'Failed to verify receipt');
     } finally {
       setSaving(false);
     }
@@ -161,7 +164,7 @@ export default function RmGateEntryPage() {
           canRmEditGateEntry(role) && (
             <button
               type="button"
-              onClick={() => setShowCreate(true)}
+              onClick={() => { setModalError(''); setShowCreate(true); }}
               className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" />
@@ -264,6 +267,7 @@ export default function RmGateEntryPage() {
                       <button
                         type="button"
                         onClick={() => {
+                          setModalError('');
                           setVerifyEntry(en);
                           setVerifyForm({
                             storeStatus: en.storeStatus === 'MISMATCH' ? 'MISMATCH' : 'OK',
@@ -300,6 +304,11 @@ export default function RmGateEntryPage() {
               <h3 className="text-sm font-bold text-slate-900">Step 1: New Gate Entry (Security Team)</h3>
               <button type="button" onClick={() => setShowCreate(false)} className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer"><X className="w-4 h-4" /></button>
             </div>
+            {modalError && (
+              <div className="bg-rose-50 border border-rose-200 text-rose-800 px-3 py-2 rounded-lg text-xs font-semibold">
+                {modalError}
+              </div>
+            )}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
               <label className="space-y-1">
                 <span className="font-semibold text-slate-700">Item *</span>
@@ -382,6 +391,11 @@ export default function RmGateEntryPage() {
               <h3 className="text-sm font-bold text-slate-900">Step 2: Store Verification — {verifyEntry.entryNo}</h3>
               <button type="button" onClick={() => setVerifyEntry(null)} className="p-1 text-slate-400 cursor-pointer"><X className="w-4 h-4" /></button>
             </div>
+            {modalError && (
+              <div className="bg-rose-50 border border-rose-200 text-rose-800 px-3 py-2 rounded-lg text-xs font-semibold">
+                {modalError}
+              </div>
+            )}
             <div className="text-xs text-slate-600 bg-slate-50 p-3 rounded-lg">
               <strong>{verifyEntry.item?.itemName}</strong> • Gate Qty: {formatQty(verifyEntry.receivedQty, verifyEntry.item?.uom)}
             </div>

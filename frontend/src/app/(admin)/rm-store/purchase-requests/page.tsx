@@ -17,6 +17,7 @@ export default function RmPurchaseRequestsPage() {
   const [showCreate, setShowCreate] = useState(false);
   const [form, setForm] = useState({ itemId: '', departmentId: '', supplierId: '', requestedQty: '', remarks: '' });
   const [saving, setSaving] = useState(false);
+  const [modalError, setModalError] = useState('');
 
   useEffect(() => {
     setRole(localStorage.getItem('userRole') || '');
@@ -46,7 +47,7 @@ export default function RmPurchaseRequestsPage() {
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
-    setError('');
+    setModalError('');
     try {
       await fetchApi('/rm-store/purchase-requests', {
         method: 'POST',
@@ -58,10 +59,11 @@ export default function RmPurchaseRequestsPage() {
         }),
       });
       setShowCreate(false);
+      setModalError('');
       setForm({ itemId: '', departmentId: '', supplierId: '', requestedQty: '', remarks: '' });
       loadData();
     } catch (err: any) {
-      setError(err?.message || 'Failed to raise purchase request');
+      setModalError(err?.message || 'Failed to raise purchase request');
     } finally {
       setSaving(false);
     }
@@ -89,7 +91,7 @@ export default function RmPurchaseRequestsPage() {
         isLoading={isLoading}
         actions={
           canRmManageMasters(role) && (
-            <button type="button" onClick={() => setShowCreate(true)} className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold cursor-pointer">
+            <button type="button" onClick={() => { setModalError(''); setShowCreate(true); }} className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold cursor-pointer">
               <Plus className="w-3.5 h-3.5" /> Raise Purchase Request
             </button>
           )
@@ -163,6 +165,11 @@ export default function RmPurchaseRequestsPage() {
               <h3 className="text-sm font-bold">Raise Purchase Request</h3>
               <button type="button" onClick={() => setShowCreate(false)} className="p-1 text-slate-400 cursor-pointer"><X className="w-4 h-4" /></button>
             </div>
+            {modalError && (
+              <div className="bg-rose-50 border border-rose-200 text-rose-800 px-3 py-2 rounded-lg text-xs font-semibold">
+                {modalError}
+              </div>
+            )}
             <label className="block space-y-1"><span className="font-semibold">Item *</span><select required value={form.itemId} onChange={(e) => setForm({ ...form, itemId: e.target.value })} className="w-full px-3 py-2 border border-slate-200 rounded-lg"><option value="">Select Item</option>{lookups.items.map((it: any) => <option key={it.id} value={it.id}>{it.itemCode} — {it.itemName} (Live: {it.stockBucket?.liveQty || 0})</option>)}</select></label>
             <label className="block space-y-1"><span className="font-semibold">Requested Qty *</span><input type="number" step="any" required value={form.requestedQty} onChange={(e) => setForm({ ...form, requestedQty: e.target.value })} className="w-full px-3 py-2 border border-slate-200 rounded-lg" /></label>
             <label className="block space-y-1"><span className="font-semibold">Department</span><select value={form.departmentId} onChange={(e) => setForm({ ...form, departmentId: e.target.value })} className="w-full px-3 py-2 border border-slate-200 rounded-lg"><option value="">Select Dept</option>{lookups.departments.map((d: any) => <option key={d.id} value={d.id}>{d.name}</option>)}</select></label>

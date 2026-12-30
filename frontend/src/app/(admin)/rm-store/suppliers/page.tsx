@@ -1,10 +1,15 @@
 'use client';
 
 import React, { useEffect, useState, useCallback } from 'react';
-import { Edit2, Eye, Plus, X } from 'lucide-react';
-import { rmFetchJson as fetchApi } from '@/components/rm-store/rm-utils';
+import { Download, Edit2, Eye, Plus, X } from 'lucide-react';
+import {
+  canRmManageMasters,
+  exportRowsToExcelCsv,
+  formatDateTime,
+  formatQty,
+  rmFetchJson as fetchApi,
+} from '@/components/rm-store/rm-utils';
 import { RmStoreHeader } from '@/components/rm-store/RmStoreHeader';
-import { canRmManageMasters, formatDateTime, formatQty } from '@/components/rm-store/rm-utils';
 
 const EMPTY = { supplierCode: '', name: '', contactPerson: '', phone: '', email: '', gstNo: '', address: '', isActive: true };
 
@@ -72,6 +77,26 @@ export default function RmSuppliersPage() {
     }
   };
 
+  const handleExportCsv = () => {
+    exportRowsToExcelCsv(
+      `rm-suppliers-${new Date().toISOString().slice(0, 10)}.csv`,
+      ['Supplier Code', 'Supplier Name', 'Contact Person', 'Phone', 'Email', 'GST No', 'Address', 'Items', 'Inwards', 'PRs', 'Status'],
+      rows.map((s) => [
+        s.supplierCode,
+        s.name,
+        s.contactPerson || '',
+        s.phone || '',
+        s.email || '',
+        s.gstNo || '',
+        s.address || '',
+        s._count?.preferredItems || 0,
+        s._count?.gateEntries || 0,
+        s._count?.purchaseRequests || 0,
+        s.isActive === false ? 'INACTIVE' : 'ACTIVE',
+      ]),
+    );
+  };
+
   return (
     <div className="p-4 lg:p-6 space-y-4 max-w-[1680px] mx-auto">
       <RmStoreHeader
@@ -80,11 +105,16 @@ export default function RmSuppliersPage() {
         onRefresh={loadData}
         isLoading={isLoading}
         actions={
-          canRmManageMasters(role) && (
-            <button type="button" onClick={() => { setEditing(null); setModalError(''); setForm(EMPTY); setShowModal(true); }} className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold cursor-pointer">
-              <Plus className="w-3.5 h-3.5" /> Add Supplier
+          <div className="flex items-center gap-2">
+            <button type="button" onClick={handleExportCsv} disabled={rows.length === 0} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-700 text-xs font-semibold hover:bg-slate-50 disabled:opacity-50 cursor-pointer">
+              <Download className="w-3.5 h-3.5" /> Export Excel (CSV)
             </button>
-          )
+            {canRmManageMasters(role) && (
+              <button type="button" onClick={() => { setEditing(null); setModalError(''); setForm(EMPTY); setShowModal(true); }} className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold cursor-pointer">
+                <Plus className="w-3.5 h-3.5" /> Add Supplier
+              </button>
+            )}
+          </div>
         }
       />
 

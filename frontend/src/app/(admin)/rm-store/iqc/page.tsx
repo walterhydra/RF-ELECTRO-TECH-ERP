@@ -21,6 +21,7 @@ export default function RmIqcPage() {
   const [remarks, setRemarks] = useState('');
   const [reportFile, setReportFile] = useState<{ data: string; fileName: string } | null>(null);
   const [saving, setSaving] = useState(false);
+  const [modalError, setModalError] = useState('');
 
   useEffect(() => {
     setRole(localStorage.getItem('userRole') || '');
@@ -48,6 +49,7 @@ export default function RmIqcPage() {
   const openInspect = (row: any) => {
     const qty = row.storeVerifiedQty || row.receivedQty || 0;
     setSelected(row);
+    setModalError('');
     setStatus('APPROVED');
     setApprovedQty(String(qty));
     setRejectedQty('0');
@@ -60,7 +62,7 @@ export default function RmIqcPage() {
     e.preventDefault();
     if (!selected) return;
     setSaving(true);
-    setError('');
+    setModalError('');
     try {
       await fetchApi(`/rm-store/iqc/${selected.id}/inspect`, {
         method: 'POST',
@@ -75,9 +77,10 @@ export default function RmIqcPage() {
         }),
       });
       setSelected(null);
+      setModalError('');
       loadData();
     } catch (err: any) {
-      setError(err?.message || 'IQC submission failed');
+      setModalError(err?.message || 'IQC submission failed');
     } finally {
       setSaving(false);
     }
@@ -181,6 +184,11 @@ export default function RmIqcPage() {
               <h3 className="text-sm font-bold text-slate-900">IQC Inspection — {selected.entryNo}</h3>
               <button type="button" onClick={() => setSelected(null)} className="p-1 text-slate-400 cursor-pointer"><X className="w-4 h-4" /></button>
             </div>
+            {modalError && (
+              <div className="bg-rose-50 border border-rose-200 text-rose-800 px-3 py-2 rounded-lg text-xs font-semibold">
+                {modalError}
+              </div>
+            )}
             <div className="text-xs bg-slate-50 p-3 rounded-lg">
               <strong>{selected.item?.itemName}</strong> ({selected.item?.itemCode}) • Verified Qty: <strong>{formatQty(selected.storeVerifiedQty || selected.receivedQty, selected.item?.uom)}</strong>
             </div>

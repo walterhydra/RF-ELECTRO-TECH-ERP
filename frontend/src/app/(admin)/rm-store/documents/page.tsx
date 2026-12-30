@@ -20,6 +20,7 @@ export default function RmDocumentsPage() {
   const [form, setForm] = useState({ itemId: '', docType: 'SOP', title: '', version: 'v1.0' });
   const [fileObj, setFileObj] = useState<{ data: string; fileName: string } | null>(null);
   const [saving, setSaving] = useState(false);
+  const [modalError, setModalError] = useState('');
 
   useEffect(() => {
     setRole(localStorage.getItem('userRole') || '');
@@ -52,9 +53,9 @@ export default function RmDocumentsPage() {
 
   const handleUpload = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!fileObj) { setError('Please attach a document file.'); return; }
+    if (!fileObj) { setModalError('Please attach a document file.'); return; }
     setSaving(true);
-    setError('');
+    setModalError('');
     try {
       await fetchApi('/rm-store/documents', {
         method: 'POST',
@@ -65,7 +66,7 @@ export default function RmDocumentsPage() {
       setFileObj(null);
       loadData();
     } catch (err: any) {
-      setError(err?.message || 'Upload failed');
+      setModalError(err?.message || 'Upload failed');
     } finally {
       setSaving(false);
     }
@@ -80,7 +81,7 @@ export default function RmDocumentsPage() {
         isLoading={isLoading}
         actions={
           (canRmManageMasters(role) || canRmEditIqc(role)) && (
-            <button type="button" onClick={() => setShowModal(true)} className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold cursor-pointer">
+            <button type="button" onClick={() => { setModalError(''); setShowModal(true); }} className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold cursor-pointer">
               <Plus className="w-3.5 h-3.5" /> Upload New Version
             </button>
           )
@@ -153,6 +154,11 @@ export default function RmDocumentsPage() {
               <h3 className="text-sm font-bold">Upload Approved Document</h3>
               <button type="button" onClick={() => setShowModal(false)} className="p-1 text-slate-400 cursor-pointer"><X className="w-4 h-4" /></button>
             </div>
+            {modalError && (
+              <div className="bg-rose-50 border border-rose-200 text-rose-800 px-3 py-2 rounded-lg text-xs font-semibold">
+                {modalError}
+              </div>
+            )}
             <label className="block space-y-1">
               <span className="font-semibold">Item *</span>
               <select required value={form.itemId} onChange={(e) => setForm({ ...form, itemId: e.target.value })} className="w-full px-3 py-2 border border-slate-200 rounded-lg">

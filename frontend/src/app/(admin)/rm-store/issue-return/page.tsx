@@ -20,6 +20,7 @@ export default function RmIssueReturnPage() {
   const [showReturnModal, setShowReturnModal] = useState(false);
   const [retForm, setRetForm] = useState({ issueId: '', itemId: '', returnQty: '', returnedByName: '', reason: '' });
   const [saving, setSaving] = useState(false);
+  const [modalError, setModalError] = useState('');
 
   useEffect(() => {
     setRole(localStorage.getItem('userRole') || '');
@@ -51,7 +52,7 @@ export default function RmIssueReturnPage() {
   const submitIssue = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
-    setError('');
+    setModalError('');
     try {
       await fetchApi('/rm-store/issues', {
         method: 'POST',
@@ -63,10 +64,11 @@ export default function RmIssueReturnPage() {
         }),
       });
       setShowIssueModal(false);
+      setModalError('');
       setIssueForm({ itemId: '', departmentId: '', employeeName: '', jobCardId: '', issuedQty: '', remarks: '' });
       loadData();
     } catch (err: any) {
-      setError(err?.message || 'Issue failed');
+      setModalError(err?.message || 'Issue failed');
     } finally {
       setSaving(false);
     }
@@ -75,7 +77,7 @@ export default function RmIssueReturnPage() {
   const submitReturn = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
-    setError('');
+    setModalError('');
     try {
       await fetchApi('/rm-store/returns', {
         method: 'POST',
@@ -86,10 +88,11 @@ export default function RmIssueReturnPage() {
         }),
       });
       setShowReturnModal(false);
+      setModalError('');
       setRetForm({ issueId: '', itemId: '', returnQty: '', returnedByName: '', reason: '' });
       loadData();
     } catch (err: any) {
-      setError(err?.message || 'Return failed');
+      setModalError(err?.message || 'Return failed');
     } finally {
       setSaving(false);
     }
@@ -107,10 +110,10 @@ export default function RmIssueReturnPage() {
         actions={
           canRmVerifyStore(role) && (
             <div className="flex items-center gap-2">
-              <button type="button" onClick={() => setShowIssueModal(true)} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 cursor-pointer">
+              <button type="button" onClick={() => { setModalError(''); setShowIssueModal(true); }} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 cursor-pointer">
                 <ArrowUpRight className="w-3.5 h-3.5" /> Issue Material
               </button>
-              <button type="button" onClick={() => setShowReturnModal(true)} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 cursor-pointer">
+              <button type="button" onClick={() => { setModalError(''); setShowReturnModal(true); }} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 cursor-pointer">
                 <RotateCcw className="w-3.5 h-3.5" /> Record Return
               </button>
             </div>
@@ -206,6 +209,11 @@ export default function RmIssueReturnPage() {
               <h3 className="text-sm font-bold text-slate-900">Issue Material (Live Stock Only)</h3>
               <button type="button" onClick={() => setShowIssueModal(false)} className="p-1 text-slate-400 cursor-pointer"><X className="w-4 h-4" /></button>
             </div>
+            {modalError && (
+              <div className="bg-rose-50 border border-rose-200 text-rose-800 px-3 py-2 rounded-lg text-xs font-semibold">
+                {modalError}
+              </div>
+            )}
             <label className="block space-y-1">
               <span className="font-semibold">Item *</span>
               <select required value={issueForm.itemId} onChange={(e) => setIssueForm({ ...issueForm, itemId: e.target.value })} className="w-full px-3 py-2 border border-slate-200 rounded-lg">
@@ -267,6 +275,11 @@ export default function RmIssueReturnPage() {
               <h3 className="text-sm font-bold text-slate-900">Record Unused Material Return</h3>
               <button type="button" onClick={() => setShowReturnModal(false)} className="p-1 text-slate-400 cursor-pointer"><X className="w-4 h-4" /></button>
             </div>
+            {modalError && (
+              <div className="bg-rose-50 border border-rose-200 text-rose-800 px-3 py-2 rounded-lg text-xs font-semibold">
+                {modalError}
+              </div>
+            )}
             <label className="block space-y-1">
               <span className="font-semibold">Against Issue Entry</span>
               <select
