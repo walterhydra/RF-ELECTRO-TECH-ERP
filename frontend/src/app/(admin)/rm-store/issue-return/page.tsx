@@ -4,6 +4,7 @@ import React, { useEffect, useState, useCallback } from 'react';
 import { ArrowUpRight, RotateCcw, X } from 'lucide-react';
 import { rmFetchJson as fetchApi } from '@/components/rm-store/rm-utils';
 import { RmStoreHeader } from '@/components/rm-store/RmStoreHeader';
+import { RmItemSelect } from '@/components/rm-store/RmItemSelect';
 import { canRmVerifyStore, formatDate, formatDateTime, formatQty } from '@/components/rm-store/rm-utils';
 
 export default function RmIssueReturnPage() {
@@ -214,15 +215,17 @@ export default function RmIssueReturnPage() {
                 {modalError}
               </div>
             )}
-            <label className="block space-y-1">
+            <div className="block space-y-1">
               <span className="font-semibold">Item *</span>
-              <select required value={issueForm.itemId} onChange={(e) => setIssueForm({ ...issueForm, itemId: e.target.value })} className="w-full px-3 py-2 border border-slate-200 rounded-lg">
-                <option value="">Select Item</option>
-                {lookups.items.map((it: any) => (
-                  <option key={it.id} value={it.id}>{it.itemCode} — {it.itemName} (Live: {it.stockBucket?.liveQty || 0} {it.uom})</option>
-                ))}
-              </select>
-            </label>
+              <RmItemSelect
+                required
+                showStock
+                items={lookups.items}
+                value={issueForm.itemId}
+                onChange={(id) => setIssueForm({ ...issueForm, itemId: id })}
+                emptyLabel="Select Item"
+              />
+            </div>
             {selectedIssueItem && (
               <div className="text-[11px] bg-slate-50 px-3 py-2 rounded-lg text-slate-600">
                 Available Live Stock: <strong className="text-emerald-700">{formatQty(selectedIssueItem.stockBucket?.liveQty || 0, selectedIssueItem.uom)}</strong> • Min: {selectedIssueItem.minStockLevel}
@@ -297,13 +300,16 @@ export default function RmIssueReturnPage() {
               </select>
             </label>
             {!retForm.issueId && (
-              <label className="block space-y-1">
+              <div className="block space-y-1">
                 <span className="font-semibold">Item *</span>
-                <select required value={retForm.itemId} onChange={(e) => setRetForm({ ...retForm, itemId: e.target.value })} className="w-full px-3 py-2 border border-slate-200 rounded-lg">
-                  <option value="">Select Item</option>
-                  {lookups.items.map((it: any) => <option key={it.id} value={it.id}>{it.itemCode} — {it.itemName}</option>)}
-                </select>
-              </label>
+                <RmItemSelect
+                  required
+                  items={lookups.items}
+                  value={retForm.itemId}
+                  onChange={(id) => setRetForm({ ...retForm, itemId: id })}
+                  emptyLabel="Select Item"
+                />
+              </div>
             )}
             <div className="grid grid-cols-2 gap-2">
               <label className="space-y-1">

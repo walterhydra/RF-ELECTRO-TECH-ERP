@@ -83,6 +83,27 @@ export class RmStoreController {
     return this.service.getNextItemCode({ categoryId, subCategory1, subCategory2 });
   }
 
+  @Get('items/check-duplicate')
+  @ApiOperation({ summary: 'Check existing RM items with matching/similar name' })
+  checkDuplicateItemName(
+    @Query('name') name?: string,
+    @Query('excludeId') excludeId?: string,
+  ) {
+    return this.service.checkDuplicateItemName(name, excludeId);
+  }
+
+  @Post('items/bulk-upsert')
+  @ApiOperation({ summary: 'Bulk create or update RM Items from CSV/Excel template' })
+  bulkUpsertItems(@Body() body: any, @Request() req: any) {
+    return this.service.bulkUpsertItems(body, req.user);
+  }
+
+  @Get('items/:id/qr')
+  @ApiOperation({ summary: 'Generate printable QR sticker payload for an RM Item' })
+  getItemQr(@Param('id') id: string, @Query('origin') origin?: string) {
+    return this.service.getItemQr(id, origin);
+  }
+
   @Get('items')
   listItems(
     @Query('search') search?: string,

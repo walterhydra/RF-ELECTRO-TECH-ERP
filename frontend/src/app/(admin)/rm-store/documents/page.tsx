@@ -4,6 +4,7 @@ import React, { useEffect, useState, useCallback } from 'react';
 import { Download, ExternalLink, Plus, X } from 'lucide-react';
 import { rmFetchJson as fetchApi } from '@/components/rm-store/rm-utils';
 import { RmStoreHeader } from '@/components/rm-store/RmStoreHeader';
+import { RmItemSelect } from '@/components/rm-store/RmItemSelect';
 import { canRmEditIqc, canRmManageMasters, fileToBase64, formatDateTime, resolveRmUploadUrl } from '@/components/rm-store/rm-utils';
 
 export default function RmDocumentsPage() {
@@ -98,10 +99,13 @@ export default function RmDocumentsPage() {
           <option value="MSDS">MSDS</option>
           <option value="OTHER">OTHER</option>
         </select>
-        <select value={itemId} onChange={(e) => setItemId(e.target.value)} className="px-3 py-1.5 border border-slate-200 rounded-lg min-w-[220px]">
-          <option value="">All Items</option>
-          {items.map((it) => <option key={it.id} value={it.id}>{it.itemCode} — {it.itemName}</option>)}
-        </select>
+        <RmItemSelect
+          items={items}
+          value={itemId}
+          onChange={setItemId}
+          emptyLabel="All Items"
+          className="min-w-[260px]"
+        />
         <label className="inline-flex items-center gap-1.5 font-semibold text-slate-700 cursor-pointer">
           <input type="checkbox" checked={latestOnly} onChange={(e) => setLatestOnly(e.target.checked)} />
           Latest Approved Only
@@ -159,13 +163,16 @@ export default function RmDocumentsPage() {
                 {modalError}
               </div>
             )}
-            <label className="block space-y-1">
+            <div className="block space-y-1">
               <span className="font-semibold">Item *</span>
-              <select required value={form.itemId} onChange={(e) => setForm({ ...form, itemId: e.target.value })} className="w-full px-3 py-2 border border-slate-200 rounded-lg">
-                <option value="">Select Item</option>
-                {items.map((it) => <option key={it.id} value={it.id}>{it.itemCode} — {it.itemName}</option>)}
-              </select>
-            </label>
+              <RmItemSelect
+                required
+                items={items}
+                value={form.itemId}
+                onChange={(id) => setForm({ ...form, itemId: id })}
+                emptyLabel="Select Item"
+              />
+            </div>
             <div className="grid grid-cols-2 gap-2">
               <label className="space-y-1">
                 <span className="font-semibold">Doc Type *</span>

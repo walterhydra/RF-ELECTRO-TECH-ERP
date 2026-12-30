@@ -4,6 +4,7 @@ import React, { useEffect, useState, useCallback } from 'react';
 import { Plus, X } from 'lucide-react';
 import { rmFetchJson as fetchApi } from '@/components/rm-store/rm-utils';
 import { RmStoreHeader } from '@/components/rm-store/RmStoreHeader';
+import { RmItemSelect } from '@/components/rm-store/RmItemSelect';
 import { canRmApprove, canRmManageMasters, formatCurrency, formatDateTime, formatQty, RM_STATUS_BADGE } from '@/components/rm-store/rm-utils';
 
 export default function RmPurchaseRequestsPage() {
@@ -170,7 +171,17 @@ export default function RmPurchaseRequestsPage() {
                 {modalError}
               </div>
             )}
-            <label className="block space-y-1"><span className="font-semibold">Item *</span><select required value={form.itemId} onChange={(e) => setForm({ ...form, itemId: e.target.value })} className="w-full px-3 py-2 border border-slate-200 rounded-lg"><option value="">Select Item</option>{lookups.items.map((it: any) => <option key={it.id} value={it.id}>{it.itemCode} — {it.itemName} (Live: {it.stockBucket?.liveQty || 0})</option>)}</select></label>
+            <div className="block space-y-1">
+              <span className="font-semibold">Item *</span>
+              <RmItemSelect
+                required
+                showStock
+                items={lookups.items}
+                value={form.itemId}
+                onChange={(id) => setForm({ ...form, itemId: id })}
+                emptyLabel="Select Item"
+              />
+            </div>
             <label className="block space-y-1"><span className="font-semibold">Requested Qty *</span><input type="number" step="any" required value={form.requestedQty} onChange={(e) => setForm({ ...form, requestedQty: e.target.value })} className="w-full px-3 py-2 border border-slate-200 rounded-lg" /></label>
             <label className="block space-y-1"><span className="font-semibold">Department</span><select value={form.departmentId} onChange={(e) => setForm({ ...form, departmentId: e.target.value })} className="w-full px-3 py-2 border border-slate-200 rounded-lg"><option value="">Select Dept</option>{lookups.departments.map((d: any) => <option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
             <label className="block space-y-1"><span className="font-semibold">Preferred Supplier</span><select value={form.supplierId} onChange={(e) => setForm({ ...form, supplierId: e.target.value })} className="w-full px-3 py-2 border border-slate-200 rounded-lg"><option value="">Auto / Preferred</option>{lookups.suppliers.map((s: any) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>

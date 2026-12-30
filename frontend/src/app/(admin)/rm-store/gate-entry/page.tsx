@@ -4,6 +4,7 @@ import React, { useEffect, useState, useCallback } from 'react';
 import { CheckCircle2, Plus, Trash2, ShieldCheck, ExternalLink, X } from 'lucide-react';
 import { rmFetchJson as fetchApi } from '@/components/rm-store/rm-utils';
 import { RmStoreHeader } from '@/components/rm-store/RmStoreHeader';
+import { RmItemSelect } from '@/components/rm-store/RmItemSelect';
 import {
   canRmEditGateEntry,
   canRmVerifyStore,
@@ -180,12 +181,13 @@ export default function RmGateEntryPage() {
       <div className="bg-white border border-slate-200 rounded-xl p-3 flex flex-wrap items-center gap-2.5 text-xs">
         <input type="date" value={dateFilter} onChange={(e) => { setDateFilter(e.target.value); setMonthFilter(''); }} className="px-2.5 py-1.5 border border-slate-200 rounded-lg" />
         <input type="month" value={monthFilter} onChange={(e) => { setMonthFilter(e.target.value); setDateFilter(''); }} className="px-2.5 py-1.5 border border-slate-200 rounded-lg" />
-        <select value={itemFilter} onChange={(e) => setItemFilter(e.target.value)} className="px-2.5 py-1.5 border border-slate-200 rounded-lg min-w-[200px]">
-          <option value="">All Items</option>
-          {items.map((it) => (
-            <option key={it.id} value={it.id}>{it.itemCode} — {it.itemName}</option>
-          ))}
-        </select>
+        <RmItemSelect
+          items={items}
+          value={itemFilter}
+          onChange={setItemFilter}
+          emptyLabel="All Items"
+          className="min-w-[260px]"
+        />
         {(dateFilter || monthFilter || itemFilter) && (
           <button type="button" onClick={() => { setDateFilter(''); setMonthFilter(''); setItemFilter(''); }} className="text-blue-600 font-semibold hover:underline cursor-pointer">
             Clear
@@ -310,13 +312,16 @@ export default function RmGateEntryPage() {
               </div>
             )}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-              <label className="space-y-1">
+              <div className="space-y-1">
                 <span className="font-semibold text-slate-700">Item *</span>
-                <select required value={form.itemId} onChange={(e) => setForm({ ...form, itemId: e.target.value })} className="w-full px-3 py-2 border border-slate-200 rounded-lg">
-                  <option value="">Select Item</option>
-                  {items.map((it) => <option key={it.id} value={it.id}>{it.itemCode} — {it.itemName} ({it.uom})</option>)}
-                </select>
-              </label>
+                <RmItemSelect
+                  required
+                  items={items}
+                  value={form.itemId}
+                  onChange={(id) => setForm({ ...form, itemId: id })}
+                  emptyLabel="Select Item"
+                />
+              </div>
               <label className="space-y-1">
                 <span className="font-semibold text-slate-700">Supplier *</span>
                 <select required value={form.supplierId} onChange={(e) => setForm({ ...form, supplierId: e.target.value })} className="w-full px-3 py-2 border border-slate-200 rounded-lg">

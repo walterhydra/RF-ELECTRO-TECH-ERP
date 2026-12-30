@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react';
-import { Download, Edit2, ExternalLink, Eye, Plus, Sparkles, Trash2, X } from 'lucide-react';
+import { Check, Download, Edit2, ExternalLink, Eye, PencilLine, Plus, Printer, QrCode, Sparkles, Trash2, Upload, X } from 'lucide-react';
 import {
   canRmManageMasters,
   exportRowsToExcelCsv,
@@ -35,6 +35,74 @@ const EMPTY_FORM = {
   isActive: true,
 };
 
+function parseCsvRows(text: string): Array<Record<string, string>> {
+  const clean = text.replace(/^\uFEFF/, '');
+  const matrix: string[][] = [];
+  let row: string[] = [];
+  let cell = '';
+  let inQuotes = false;
+  for (let i = 0; i < clean.length; i++) {
+    const ch = clean[i];
+    if (inQuotes) {
+      if (ch === '"' && clean[i + 1] === '"') {
+        cell += '"';
+        i++;
+      } else if (ch === '"') {
+        inQuotes = false;
+      } else {
+        cell += ch;
+      }
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ',') {
+      row.push(cell);
+      cell = '';
+    } else if (ch === '\r' || ch === '\n') {
+      if (ch === '\r' && clean[i + 1] === '\n') i++;
+      row.push(cell);
+      if (row.some((v) => v.trim() !== '')) matrix.push(row);
+      row = [];
+      cell = '';
+    } else {
+      cell += ch;
+    }
+  }
+  row.push(cell);
+  if (row.some((v) => v.trim() !== '')) matrix.push(row);
+  if (matrix.length < 2) return [];
+
+  const headerMap = matrix[0].map((h) => h.trim().toLowerCase().replace(/[^a-z0-9]/g, ''));
+  const pickKey = (norm: string): string => {
+    if (norm === 'itemcode' || norm === 'code') return 'itemCode';
+    if (norm === 'itemname' || norm === 'name') return 'itemName';
+    if (norm === 'categorycode' || norm === 'maincategorycode' || norm === 'maincode') return 'categoryCode';
+    if (norm === 'subcategory1' || norm === 'subcat1') return 'subCategory1';
+    if (norm === 'subcategory2' || norm === 'subcat2') return 'subCategory2';
+    if (norm === 'uom') return 'uom';
+    if (norm === 'minstocklevel' || norm === 'minstock' || norm === 'min') return 'minStockLevel';
+    if (norm === 'avgstocklevel' || norm === 'avgstock' || norm === 'avg') return 'avgStockLevel';
+    if (norm === 'maxstocklevel' || norm === 'maxstock' || norm === 'max') return 'maxStockLevel';
+    if (norm === 'shelflifedays' || norm === 'shelflife') return 'shelfLifeDays';
+    if (norm === 'nearexpirydays' || norm === 'nearexpiry') return 'nearExpiryDays';
+    if (norm === 'storagelocation' || norm === 'location' || norm === 'rack') return 'storageLocation';
+    if (norm === 'preferredsuppliercode' || norm === 'suppliercode') return 'preferredSupplierCode';
+    if (norm === 'unitprice' || norm === 'unitpriceinr' || norm === 'rate' || norm === 'price') return 'unitPrice';
+    if (norm === 'standardconsumptionpersqm' || norm === 'stdconsumptionpersqm') return 'standardConsumptionPerSqm';
+    return '';
+  };
+
+  const out: Array<Record<string, string>> = [];
+  for (let r = 1; r < matrix.length; r++) {
+    const obj: Record<string, string> = {};
+    for (let c = 0; c < headerMap.length; c++) {
+      const k = pickKey(headerMap[c]);
+      if (k) obj[k] = (matrix[r][c] ?? '').trim();
+    }
+    if (obj.itemCode) out.push(obj);
+  }
+  return out;
+}
+
 export default function RmItemsPage() {
   const [items, setItems] = useState<any[]>([]);
   const [categories, setCategories] = useState<any[]>([]);
@@ -56,6 +124,32 @@ export default function RmItemsPage() {
 
   const [detail, setDetail] = useState<any>(null);
   const [detailLoading, setDetailLoading] = useState(false);
+
+  // Quick Inline Edit mode
+  const [quickEditMode, setQuickEditMode] = useState(false);
+  const [inlineDrafts, setInlineDrafts] = useState<Record<string, { uom: string; minStockLevel: string; avgStockLevel: string; maxStockLevel: string; storageLocation: string; unitPrice: string }>>({});
+  const [inlineSavingId, setInlineSavingId] = useState('');
+  const [inlineSavedId, setInlineSavedId] = useState('');
+
+  // Pagination
+  const [pageSize, setPageSize] = useState(50);
+  const [currentPage, setCurrentPage] = useState(1);
+
+  // Bulk Upload modal
+  const [showBulkModal, setShowBulkModal] = useState(false);
+  const [bulkRows, setBulkRows] = useState<Array<Record<string, string>>>([]);
+  const [bulkFileName, setBulkFileName] = useState('');
+  const [bulkUploading, setBulkUploading] = useState(false);
+  const [bulkResult, setBulkResult] = useState<any>(null);
+  const [bulkError, setBulkError] = useState('');
+
+  // QR Sticker modal
+  const [qrData, setQrData] = useState<any>(null);
+  const [qrLoadingId, setQrLoadingId] = useState('');
+
+  // Duplicate-name warning inside Add/Edit modal
+  const [dupMatches, setDupMatches] = useState<any[]>([]);
+  const dupReqIdRef = useRef(0);
 
   const [editing, setEditing] = useState<any>(null);
   const [showModal, setShowModal] = useState(false);
@@ -156,6 +250,184 @@ export default function RmItemsPage() {
     }
   };
 
+  const openQr = async (it: any) => {
+    setQrLoadingId(it.id);
+    setError('');
+    try {
+      const origin = typeof window !== 'undefined' ? window.location.origin : '';
+      const data = await fetchApi(`/rm-store/items/${it.id}/qr?origin=${encodeURIComponent(origin)}`);
+      setQrData(data);
+    } catch (err: any) {
+      setError(err?.message || 'Failed to generate QR sticker');
+    } finally {
+      setQrLoadingId('');
+    }
+  };
+
+  const printQrSticker = () => {
+    if (!qrData) return;
+    const win = window.open('', '_blank', 'width=420,height=420');
+    if (!win) {
+      window.print();
+      return;
+    }
+    const esc = (s: string) => String(s || '').replace(/[&<>"']/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]!));
+    win.document.write(`<!doctype html><html><head><title>${esc(qrData.itemCode)} QR</title><style>
+      body{font-family:system-ui,-apple-system,sans-serif;margin:0;padding:12px;display:flex;justify-content:center;align-items:center}
+      .sticker{width:280px;border:2px solid #0f172a;border-radius:10px;padding:12px;text-align:center}
+      .brand{font-size:10px;font-weight:700;letter-spacing:1.2px;color:#334155;text-transform:uppercase}
+      .code{font-family:monospace;font-size:20px;font-weight:800;color:#0f172a;margin:4px 0 2px}
+      .name{font-size:11px;font-weight:600;color:#1e293b;margin-bottom:6px;line-height:1.3}
+      .meta{font-size:10px;color:#475569;border-top:1px dashed #cbd5e1;padding-top:6px;margin-top:6px}
+      img{width:170px;height:170px;display:block;margin:6px auto}
+    </style></head><body><div class="sticker">
+      <div class="brand">R.F. Electrotech • RM Store</div>
+      <img src="${qrData.qrDataUrl}" alt="QR" />
+      <div class="code">${esc(qrData.itemCode)}</div>
+      <div class="name">${esc(qrData.itemName)}</div>
+      <div class="meta">${esc(qrData.categoryCode)} • ${esc(qrData.uom)}${qrData.storageLocation ? ` • Loc: ${esc(qrData.storageLocation)}` : ''}</div>
+    </div><script>window.onload=function(){window.print();setTimeout(function(){window.close();},300);};</script></body></html>`);
+    win.document.close();
+  };
+
+  const getDraft = (it: any) =>
+    inlineDrafts[it.id] || {
+      uom: it.uom || 'NOS',
+      minStockLevel: String(it.minStockLevel ?? 0),
+      avgStockLevel: String(it.avgStockLevel ?? 0),
+      maxStockLevel: String(it.maxStockLevel ?? 0),
+      storageLocation: it.storageLocation || '',
+      unitPrice: String(it.unitPrice ?? 0),
+    };
+
+  const updateDraft = (id: string, it: any, field: string, value: string) => {
+    setInlineDrafts((prev) => ({
+      ...prev,
+      [id]: { ...(prev[id] || getDraft(it)), [field]: value },
+    }));
+  };
+
+  const saveInlineRow = async (it: any) => {
+    const d = getDraft(it);
+    const minStockLevel = Number(d.minStockLevel || 0);
+    const avgStockLevel = Number(d.avgStockLevel || 0);
+    const maxStockLevel = Number(d.maxStockLevel || 0);
+    const unitPrice = Number(d.unitPrice || 0);
+    if (minStockLevel < 0 || avgStockLevel < 0 || maxStockLevel < 0 || unitPrice < 0) {
+      setError(`Row ${it.itemCode}: negative values are not allowed.`);
+      return;
+    }
+    if (maxStockLevel > 0 && (minStockLevel > maxStockLevel || avgStockLevel > maxStockLevel)) {
+      setError(`Row ${it.itemCode}: Max Stock must be >= Min and Avg Stock.`);
+      return;
+    }
+    setInlineSavingId(it.id);
+    setError('');
+    try {
+      await fetchApi(`/rm-store/items/${it.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          uom: d.uom.trim().toUpperCase() || 'NOS',
+          minStockLevel,
+          avgStockLevel,
+          maxStockLevel,
+          storageLocation: d.storageLocation.trim(),
+          unitPrice,
+        }),
+      });
+      setInlineSavedId(it.id);
+      setTimeout(() => setInlineSavedId((cur) => (cur === it.id ? '' : cur)), 2000);
+      loadItems();
+    } catch (err: any) {
+      setError(err?.message || `Failed to save ${it.itemCode}`);
+    } finally {
+      setInlineSavingId('');
+    }
+  };
+
+  const downloadBulkTemplate = () => {
+    exportRowsToExcelCsv(
+      `rm-item-master-bulk-template-${new Date().toISOString().slice(0, 10)}.csv`,
+      [
+        'itemCode',
+        'itemName',
+        'categoryCode',
+        'subCategory1',
+        'subCategory2',
+        'uom',
+        'minStockLevel',
+        'avgStockLevel',
+        'maxStockLevel',
+        'shelfLifeDays',
+        'nearExpiryDays',
+        'storageLocation',
+        'preferredSupplierCode',
+        'unitPrice',
+        'standardConsumptionPerSqm',
+      ],
+      items.map((it) => [
+        it.itemCode,
+        it.itemName,
+        it.category?.code || '',
+        it.subCategory1 || '',
+        it.subCategory2 || '',
+        it.uom || 'NOS',
+        it.minStockLevel ?? 0,
+        it.avgStockLevel ?? 0,
+        it.maxStockLevel ?? 0,
+        it.shelfLifeDays ?? '',
+        it.nearExpiryDays ?? 30,
+        it.storageLocation || '',
+        it.preferredSupplier?.supplierCode || '',
+        it.unitPrice ?? 0,
+        it.standardConsumptionPerSqm ?? '',
+      ]),
+    );
+  };
+
+  const handleBulkFileChange = async (file?: File | null) => {
+    setBulkError('');
+    setBulkResult(null);
+    if (!file) {
+      setBulkRows([]);
+      setBulkFileName('');
+      return;
+    }
+    try {
+      const txt = await file.text();
+      const parsed = parseCsvRows(txt);
+      if (parsed.length === 0) {
+        setBulkError('No valid rows found. Ensure row 1 has headers (itemCode, itemName, categoryCode, ...).');
+        setBulkRows([]);
+      } else {
+        setBulkRows(parsed);
+        setBulkFileName(file.name);
+      }
+    } catch {
+      setBulkError('Could not read CSV file.');
+    }
+  };
+
+  const handleBulkSubmit = async () => {
+    if (bulkRows.length === 0) return;
+    setBulkUploading(true);
+    setBulkError('');
+    setBulkResult(null);
+    try {
+      const res = await fetchApi('/rm-store/items/bulk-upsert', {
+        method: 'POST',
+        body: JSON.stringify({ rows: bulkRows }),
+      });
+      setBulkResult(res);
+      setSuccessMsg(`Bulk update complete: ${res.created || 0} created, ${res.updated || 0} updated${res.errors?.length ? `, ${res.errors.length} error(s)` : ''}.`);
+      loadData();
+    } catch (err: any) {
+      setBulkError(err?.message || 'Bulk upload failed');
+    } finally {
+      setBulkUploading(false);
+    }
+  };
+
   const filterTaxCat = taxonomy.find((t) => t.categoryId === categoryId);
   const filterSc1Options: any[] = useMemo(() => {
     if (filterTaxCat) return filterTaxCat.subCategories1 || [];
@@ -215,6 +487,44 @@ export default function RmItemsPage() {
     });
     return sorted;
   }, [items, statusFilter, subCat1Filter, subCat2Filter, sortBy, recentItemCode]);
+
+  const totalPages = pageSize === 0 ? 1 : Math.max(1, Math.ceil(filteredItems.length / pageSize));
+  const safePage = Math.min(currentPage, totalPages);
+  const paginatedItems = useMemo(() => {
+    if (pageSize === 0) return filteredItems;
+    const start = (safePage - 1) * pageSize;
+    return filteredItems.slice(start, start + pageSize);
+  }, [filteredItems, pageSize, safePage]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [debouncedSearch, categoryId, subCat1Filter, subCat2Filter, stockStatus, statusFilter, sortBy, pageSize]);
+
+  useEffect(() => {
+    if (!showModal) {
+      setDupMatches([]);
+      return;
+    }
+    const q = form.itemName.trim();
+    if (q.length < 3) {
+      setDupMatches([]);
+      return;
+    }
+    const timer = setTimeout(async () => {
+      const reqId = ++dupReqIdRef.current;
+      try {
+        const qs = new URLSearchParams({ name: q });
+        if (editing?.id) qs.set('excludeId', editing.id);
+        const matches = await fetchApi(`/rm-store/items/check-duplicate?${qs.toString()}`);
+        if (reqId === dupReqIdRef.current) {
+          setDupMatches(Array.isArray(matches) ? matches : []);
+        }
+      } catch {
+        // Non-fatal soft check
+      }
+    }, 280);
+    return () => clearTimeout(timer);
+  }, [showModal, form.itemName, editing?.id]);
 
   const handleExportCsv = () => {
     exportRowsToExcelCsv(
@@ -393,7 +703,27 @@ export default function RmItemsPage() {
         onRefresh={loadData}
         isLoading={isLoading}
         actions={
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
+            {canRmManageMasters(role) && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setQuickEditMode((q) => !q)}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer ${
+                    quickEditMode ? 'bg-amber-50 border-amber-300 text-amber-800' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                  }`}
+                >
+                  <PencilLine className="w-3.5 h-3.5" /> {quickEditMode ? 'Exit Quick Edit' : 'Quick Edit'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setBulkError(''); setBulkResult(null); setBulkRows([]); setBulkFileName(''); setShowBulkModal(true); }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-blue-200 bg-blue-50 text-blue-800 text-xs font-semibold hover:bg-blue-100 cursor-pointer"
+                >
+                  <Upload className="w-3.5 h-3.5" /> Bulk Update (CSV)
+                </button>
+              </>
+            )}
             <button type="button" onClick={handleExportCsv} disabled={filteredItems.length === 0} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-700 text-xs font-semibold hover:bg-slate-50 disabled:opacity-50 cursor-pointer">
               <Download className="w-3.5 h-3.5" /> Export Excel (CSV)
             </button>
@@ -484,8 +814,10 @@ export default function RmItemsPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {filteredItems.map((it) => (
-                <tr key={it.id} className={`hover:bg-slate-50 ${it.isActive === false ? 'opacity-60 bg-slate-50/60' : it.itemCode === recentItemCode ? 'bg-emerald-50/60' : ''}`}>
+              {paginatedItems.map((it) => {
+                const d = quickEditMode ? getDraft(it) : null;
+                return (
+                <tr key={it.id} className={`hover:bg-slate-50 ${it.isActive === false ? 'opacity-60 bg-slate-50/60' : inlineSavedId === it.id ? 'bg-emerald-50' : it.itemCode === recentItemCode ? 'bg-emerald-50/60' : ''}`}>
                   <td className="py-3 px-3 font-mono font-bold text-slate-900">
                     {it.itemCode}
                     {it.itemCode === recentItemCode && it.isActive !== false && (
@@ -501,40 +833,142 @@ export default function RmItemsPage() {
                     {(it.subCategory1 || it.subCategory2) && <div className="text-slate-500">{[it.subCategory1, it.subCategory2].filter(Boolean).join(' / ')}</div>}
                   </td>
                   <td className={`py-3 px-3 text-right font-mono font-bold ${it.isOutOfStock ? 'text-rose-600' : it.isBelowMin ? 'text-amber-600' : 'text-emerald-700'}`}>
-                    {formatQty(it.liveQty, it.uom)}
+                    {quickEditMode && d ? (
+                      <input
+                        list="rm-uom-options"
+                        value={d.uom}
+                        onChange={(e) => updateDraft(it.id, it, 'uom', e.target.value.toUpperCase())}
+                        className="w-20 px-1.5 py-1 border border-amber-300 rounded text-xs font-mono uppercase text-slate-900 bg-white"
+                        title="UOM"
+                      />
+                    ) : (
+                      formatQty(it.liveQty, it.uom)
+                    )}
                   </td>
-                  <td className="py-3 px-3 text-right font-mono text-slate-600">{it.minStockLevel} / {it.avgStockLevel} / {it.maxStockLevel}</td>
+                  <td className="py-3 px-3 text-right font-mono text-slate-600">
+                    {quickEditMode && d ? (
+                      <div className="inline-flex items-center gap-1">
+                        <input type="number" min="0" value={d.minStockLevel} onChange={(e) => updateDraft(it.id, it, 'minStockLevel', e.target.value)} className="w-14 px-1 py-1 border border-amber-300 rounded text-[11px] bg-white" title="Min" />
+                        <input type="number" min="0" value={d.avgStockLevel} onChange={(e) => updateDraft(it.id, it, 'avgStockLevel', e.target.value)} className="w-14 px-1 py-1 border border-amber-300 rounded text-[11px] bg-white" title="Avg" />
+                        <input type="number" min="0" value={d.maxStockLevel} onChange={(e) => updateDraft(it.id, it, 'maxStockLevel', e.target.value)} className="w-14 px-1 py-1 border border-amber-300 rounded text-[11px] bg-white" title="Max" />
+                      </div>
+                    ) : (
+                      `${it.minStockLevel} / ${it.avgStockLevel} / ${it.maxStockLevel}`
+                    )}
+                  </td>
                   <td className="py-3 px-3 text-right font-mono">{it.shelfLifeDays ? `${it.shelfLifeDays} d` : 'N/A'}</td>
                   <td className="py-3 px-3 text-[11px]">
-                    <div>{it.storageLocation || '—'}</div>
+                    {quickEditMode && d ? (
+                      <input value={d.storageLocation} onChange={(e) => updateDraft(it.id, it, 'storageLocation', e.target.value)} placeholder="Rack / Bin" className="w-28 px-1.5 py-1 border border-amber-300 rounded text-[11px] bg-white" />
+                    ) : (
+                      <div>{it.storageLocation || '—'}</div>
+                    )}
                     <div className="text-slate-500">{it.preferredSupplier?.name || '—'}</div>
                   </td>
                   <td className="py-3 px-3 text-right font-mono">
-                    <div>{formatCurrency(it.avgUnitCost)}</div>
-                    <div className="text-[10px] text-slate-500">{formatCurrency(it.stockValue)}</div>
+                    {quickEditMode && d ? (
+                      <input type="number" min="0" step="any" value={d.unitPrice} onChange={(e) => updateDraft(it.id, it, 'unitPrice', e.target.value)} className="w-20 px-1.5 py-1 border border-amber-300 rounded text-[11px] text-right bg-white" title="Unit Price (₹)" />
+                    ) : (
+                      <>
+                        <div>{formatCurrency(it.avgUnitCost)}</div>
+                        <div className="text-[10px] text-slate-500">{formatCurrency(it.stockValue)}</div>
+                      </>
+                    )}
                   </td>
                   <td className="py-3 px-3 text-right whitespace-nowrap space-x-1">
-                    <button type="button" onClick={() => openDetail(it.id)} disabled={detailLoading} className="p-1.5 rounded border border-slate-200 hover:bg-slate-100 cursor-pointer" title="View History, Batches & SOP Docs">
-                      <Eye className="w-3.5 h-3.5" />
-                    </button>
-                    {canRmManageMasters(role) && (
-                      <button type="button" onClick={() => openEdit(it)} className="p-1.5 rounded border border-slate-200 hover:bg-slate-100 cursor-pointer" title="Edit Item">
-                        <Edit2 className="w-3.5 h-3.5" />
+                    {quickEditMode && canRmManageMasters(role) ? (
+                      <button
+                        type="button"
+                        disabled={inlineSavingId === it.id}
+                        onClick={() => saveInlineRow(it)}
+                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded text-[11px] font-semibold cursor-pointer ${
+                          inlineSavedId === it.id ? 'bg-emerald-600 text-white' : 'bg-slate-900 text-white hover:bg-slate-800'
+                        }`}
+                      >
+                        <Check className="w-3 h-3" /> {inlineSavingId === it.id ? '...' : inlineSavedId === it.id ? 'Saved' : 'Save'}
                       </button>
-                    )}
-                    {isRmSuperAdmin(role) && (
-                      <button type="button" onClick={() => handleDelete(it)} className="p-1.5 rounded border border-rose-200 text-rose-600 hover:bg-rose-50 cursor-pointer" title="Delete unused item (Admin only)">
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                    ) : (
+                      <>
+                        <button type="button" onClick={() => openQr(it)} disabled={qrLoadingId === it.id} className="p-1.5 rounded border border-slate-200 hover:bg-slate-100 cursor-pointer" title="Print Rack / Bin QR Sticker">
+                          <QrCode className="w-3.5 h-3.5" />
+                        </button>
+                        <button type="button" onClick={() => openDetail(it.id)} disabled={detailLoading} className="p-1.5 rounded border border-slate-200 hover:bg-slate-100 cursor-pointer" title="View History, Batches & SOP Docs">
+                          <Eye className="w-3.5 h-3.5" />
+                        </button>
+                        {canRmManageMasters(role) && (
+                          <button type="button" onClick={() => openEdit(it)} className="p-1.5 rounded border border-slate-200 hover:bg-slate-100 cursor-pointer" title="Edit Item">
+                            <Edit2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                        {isRmSuperAdmin(role) && (
+                          <button type="button" onClick={() => handleDelete(it)} className="p-1.5 rounded border border-rose-200 text-rose-600 hover:bg-rose-50 cursor-pointer" title="Delete unused item (Admin only)">
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </>
                     )}
                   </td>
                 </tr>
-              ))}
+              );
+              })}
               {!isLoading && filteredItems.length === 0 && <tr><td colSpan={9} className="py-10 text-center text-slate-400">No items match the current filters.</td></tr>}
             </tbody>
           </table>
         </div>
+        {/* Pagination Footer */}
+        <div className="px-4 py-2.5 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex items-center gap-2 text-slate-600">
+            <span>Rows per page:</span>
+            <select
+              value={pageSize}
+              onChange={(e) => setPageSize(Number(e.target.value))}
+              className="px-2 py-1 border border-slate-200 rounded bg-white font-semibold"
+            >
+              <option value={25}>25</option>
+              <option value={50}>50</option>
+              <option value={100}>100</option>
+              <option value={0}>All</option>
+            </select>
+            <span className="font-mono text-slate-500">
+              {filteredItems.length === 0
+                ? '0 items'
+                : pageSize === 0
+                  ? `1–${filteredItems.length} of ${filteredItems.length}`
+                  : `${(safePage - 1) * pageSize + 1}–${Math.min(safePage * pageSize, filteredItems.length)} of ${filteredItems.length}`}
+            </span>
+          </div>
+          {pageSize > 0 && totalPages > 1 && (
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={safePage <= 1}
+                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                className="px-2.5 py-1 rounded border border-slate-200 bg-white font-semibold disabled:opacity-40 cursor-pointer"
+              >
+                Prev
+              </button>
+              <span className="font-mono text-slate-700">
+                Page {safePage} / {totalPages}
+              </span>
+              <button
+                type="button"
+                disabled={safePage >= totalPages}
+                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                className="px-2.5 py-1 rounded border border-slate-200 bg-white font-semibold disabled:opacity-40 cursor-pointer"
+              >
+                Next
+              </button>
+            </div>
+          )}
+        </div>
       </div>
+
+      {/* Shared UOM datalist available for both inline Quick Edit & Modal */}
+      <datalist id="rm-uom-options">
+        {['NOS', 'PCS', 'SHEET', 'KG', 'GM', 'LTR', 'ML', 'ROLL', 'BOX', 'SET', 'PKT', 'SQM', 'MTR', 'PAIR', 'BOTTLE'].map((u) => (
+          <option key={u} value={u} />
+        ))}
+      </datalist>
 
       {showModal && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
@@ -566,10 +1000,20 @@ export default function RmItemsPage() {
                   {categories.map((c) => <option key={c.id} value={c.id}>{c.code} — {c.name}</option>)}
                 </select>
               </label>
-              <label className="space-y-1">
+              <div className="space-y-1">
                 <span className="font-semibold">Item Name *</span>
                 <input required value={form.itemName} onChange={(e) => setForm({ ...form, itemName: e.target.value })} placeholder="e.g. DS FR-4 1.6 MM, 18 MIC" className="w-full px-3 py-2 border border-slate-200 rounded-lg" />
-              </label>
+                {dupMatches.length > 0 && (
+                  <div className="text-[10px] bg-amber-50 border border-amber-200 text-amber-900 rounded-md px-2 py-1 space-y-0.5">
+                    <div className="font-semibold">Similar item(s) already exist:</div>
+                    {dupMatches.map((m) => (
+                      <div key={m.id} className="truncate font-mono">
+                        {m.itemCode} — <span className="font-sans">{m.itemName}</span> ({m.category?.code}{m.isActive === false ? ', Inactive' : ''})
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
               <div className="space-y-1">
                 <div className="flex items-center justify-between">
                   <span className="font-semibold">Sub Category 1</span>
@@ -710,11 +1154,6 @@ export default function RmItemsPage() {
               <label className="space-y-1">
                 <span className="font-semibold">UOM (Unit of Measurement) *</span>
                 <input list="rm-uom-options" required value={form.uom} onChange={(e) => setForm({ ...form, uom: e.target.value.toUpperCase() })} placeholder="NOS, KG, LTR, SHEET, SQM" className="w-full px-3 py-2 border border-slate-200 rounded-lg uppercase" />
-                <datalist id="rm-uom-options">
-                  {['NOS', 'PCS', 'SHEET', 'KG', 'GM', 'LTR', 'ML', 'ROLL', 'BOX', 'SET', 'PKT', 'SQM', 'MTR', 'PAIR', 'BOTTLE'].map((u) => (
-                    <option key={u} value={u} />
-                  ))}
-                </datalist>
               </label>
               <div className="grid grid-cols-3 gap-2 sm:col-span-2">
                 <label className="space-y-1">
@@ -868,6 +1307,82 @@ export default function RmItemsPage() {
                   {(detail.transactions || []).length === 0 && <tr><td colSpan={6} className="p-3 text-center text-slate-400">No transactions yet.</td></tr>}
                 </tbody>
               </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Bulk CSV Import / Update Modal */}
+      {showBulkModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl border border-slate-200 w-full max-w-2xl max-h-[88vh] overflow-auto p-5 space-y-4 text-xs">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">Bulk Item Update / Import (Excel CSV)</h3>
+                <p className="text-[11px] text-slate-500">Download template, fill UOM / Min-Avg-Max / Price / Location / Shelf Life / Supplier Code, and upload once.</p>
+              </div>
+              <button type="button" onClick={() => setShowBulkModal(false)} className="p-1 text-slate-400 cursor-pointer"><X className="w-4 h-4" /></button>
+            </div>
+            {bulkError && <div className="bg-rose-50 border border-rose-200 text-rose-800 px-3 py-2 rounded-lg font-semibold">{bulkError}</div>}
+            <div className="flex flex-wrap items-center gap-2 bg-slate-50 border border-slate-200 rounded-xl p-3">
+              <button type="button" onClick={downloadBulkTemplate} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-slate-300 font-semibold hover:bg-slate-100 cursor-pointer">
+                <Download className="w-3.5 h-3.5" /> 1. Download Template ({items.length} Items)
+              </button>
+              <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 text-white font-semibold hover:bg-blue-700 cursor-pointer">
+                <Upload className="w-3.5 h-3.5" /> 2. Choose Updated CSV
+                <input type="file" accept=".csv,text/csv" onChange={(e) => handleBulkFileChange(e.target.files?.[0])} className="hidden" />
+              </label>
+              {bulkFileName && <span className="font-mono text-slate-700">{bulkFileName} ({bulkRows.length} rows ready)</span>}
+            </div>
+            <p className="text-[10px] text-slate-500">
+              Existing items are matched by <b>itemCode</b> and updated safely (<b>Live Stock balances are never overwritten</b>). Blank cells keep existing values. New rows require <b>itemCode</b>, <b>itemName</b>, and <b>categoryCode</b> (RFMS1–RFMS10).
+            </p>
+            {bulkResult && (
+              <div className="bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-xl p-3 space-y-2">
+                <div className="font-bold">
+                  Done: {bulkResult.created} created • {bulkResult.updated} updated • {bulkResult.skipped} skipped • {bulkResult.errors?.length || 0} error(s)
+                </div>
+                {bulkResult.errors?.length > 0 && (
+                  <div className="max-h-36 overflow-y-auto bg-white border border-rose-200 rounded p-2 text-[11px] text-rose-800 space-y-1">
+                    {bulkResult.errors.map((er: any, idx: number) => (
+                      <div key={idx} className="font-mono">Row {er.row} ({er.itemCode}): {er.message}</div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+              <button type="button" onClick={() => setShowBulkModal(false)} className="px-4 py-2 rounded-lg border border-slate-200 font-semibold cursor-pointer">Close</button>
+              <button type="button" disabled={bulkUploading || bulkRows.length === 0} onClick={handleBulkSubmit} className="px-4 py-2 rounded-lg bg-slate-900 text-white font-semibold disabled:opacity-40 cursor-pointer">
+                {bulkUploading ? 'Uploading...' : `3. Upload & Update (${bulkRows.length})`}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Printable Rack / Bin QR Sticker Modal */}
+      {qrData && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl border border-slate-200 w-full max-w-sm p-5 space-y-4 text-xs">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+              <h3 className="text-sm font-bold text-slate-900">Rack / Bin QR Sticker</h3>
+              <button type="button" onClick={() => setQrData(null)} className="p-1 text-slate-400 cursor-pointer"><X className="w-4 h-4" /></button>
+            </div>
+            <div className="border-2 border-slate-900 rounded-xl p-4 text-center space-y-2">
+              <div className="text-[10px] font-bold uppercase tracking-widest text-slate-500">R.F. Electrotech • RM Store</div>
+              <img src={qrData.qrDataUrl} alt={qrData.itemCode} className="w-44 h-44 mx-auto" />
+              <div className="font-mono text-xl font-extrabold text-slate-900">{qrData.itemCode}</div>
+              <div className="text-xs font-semibold text-slate-800">{qrData.itemName}</div>
+              <div className="text-[10px] text-slate-500 border-t border-dashed border-slate-300 pt-2">
+                {qrData.categoryCode} • {qrData.uom}{qrData.storageLocation ? ` • Loc: ${qrData.storageLocation}` : ''}
+              </div>
+            </div>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setQrData(null)} className="px-4 py-2 rounded-lg border border-slate-200 font-semibold cursor-pointer">Close</button>
+              <button type="button" onClick={printQrSticker} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-slate-900 text-white font-semibold cursor-pointer">
+                <Printer className="w-3.5 h-3.5" /> Print Sticker
+              </button>
             </div>
           </div>
         </div>

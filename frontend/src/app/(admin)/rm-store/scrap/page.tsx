@@ -4,6 +4,7 @@ import React, { useEffect, useState, useCallback } from 'react';
 import { Plus, X } from 'lucide-react';
 import { rmFetchJson as fetchApi } from '@/components/rm-store/rm-utils';
 import { RmStoreHeader } from '@/components/rm-store/RmStoreHeader';
+import { RmItemSelect } from '@/components/rm-store/RmItemSelect';
 import { canRmApprove, canRmVerifyStore, formatDateTime, formatQty, RM_STATUS_BADGE } from '@/components/rm-store/rm-utils';
 
 export default function RmScrapPage() {
@@ -162,13 +163,17 @@ export default function RmScrapPage() {
                 {modalError}
               </div>
             )}
-            <label className="block space-y-1">
+            <div className="block space-y-1">
               <span className="font-semibold">Item *</span>
-              <select required value={form.itemId} onChange={(e) => setForm({ ...form, itemId: e.target.value })} className="w-full px-3 py-2 border border-slate-200 rounded-lg">
-                <option value="">Select Item</option>
-                {lookups.items.map((it: any) => <option key={it.id} value={it.id}>{it.itemCode} — {it.itemName}</option>)}
-              </select>
-            </label>
+              <RmItemSelect
+                required
+                showStock
+                items={lookups.items}
+                value={form.itemId}
+                onChange={(id) => setForm({ ...form, itemId: id })}
+                emptyLabel="Select Item"
+              />
+            </div>
             <div className="grid grid-cols-2 gap-2">
               <label className="space-y-1">
                 <span className="font-semibold">Source Bucket *</span>

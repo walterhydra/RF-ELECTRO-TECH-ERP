@@ -4,6 +4,7 @@ import React, { useEffect, useState, useCallback } from 'react';
 import { Download, Printer } from 'lucide-react';
 import { rmFetchJson as fetchApi } from '@/components/rm-store/rm-utils';
 import { RmStoreHeader } from '@/components/rm-store/RmStoreHeader';
+import { RmItemSelect } from '@/components/rm-store/RmItemSelect';
 import { exportRowsToExcelCsv, formatCurrency, formatDate, formatDateTime } from '@/components/rm-store/rm-utils';
 
 const REPORTS = [
@@ -257,10 +258,13 @@ export default function RmReportsPage() {
           <option value="">All Categories</option>
           {lookups.categories.map((c: any) => <option key={c.id} value={c.id}>{c.code} — {c.name}</option>)}
         </select>
-        <select value={itemId} onChange={(e) => setItemId(e.target.value)} className="px-2.5 py-1.5 border border-slate-200 rounded-lg max-w-[200px]">
-          <option value="">All Items</option>
-          {lookups.items.map((it: any) => <option key={it.id} value={it.id}>{it.itemCode} — {it.itemName}</option>)}
-        </select>
+        <RmItemSelect
+          items={lookups.items}
+          value={itemId}
+          onChange={setItemId}
+          emptyLabel="All Items"
+          className="min-w-[240px]"
+        />
         <select value={departmentId} onChange={(e) => setDepartmentId(e.target.value)} className="px-2.5 py-1.5 border border-slate-200 rounded-lg">
           <option value="">All Departments</option>
           {lookups.departments.map((d: any) => <option key={d.id} value={d.id}>{d.name}</option>)}

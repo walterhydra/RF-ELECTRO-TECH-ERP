@@ -6,6 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { NotificationType } from '@prisma/client';
+import * as QRCode from 'qrcode';
 import { PrismaService } from '../../prisma/prisma.service';
 import {
   buildDateFilter,
@@ -1042,6 +1043,214 @@ export class RmStoreService {
       await tx.rmItem.delete({ where: { id } });
     });
     return { success: true, message: `Item ${item.itemCode} deleted.` };
+  }
+
+  async checkDuplicateItemName(name?: string, excludeId?: string) {
+    const q = String(name || '').trim().replace(/\s+/g, ' ');
+    if (q.length < 3) return [];
+    const candidates = await this.prisma.rmItem.findMany({
+      where: {
+        ...(excludeId ? { id: { not: excludeId } } : {}),
+        itemName: { contains: q, mode: 'insensitive' },
+      },
+      orderBy: { itemCode: 'asc' },
+      take: 5,
+      select: {
+        id: true,
+        itemCode: true,
+        itemName: true,
+        isActive: true,
+        subCategory1: true,
+        category: { select: { code: true, name: true } },
+      },
+    });
+    return candidates;
+  }
+
+  async getItemQr(id: string, origin?: string) {
+    const item = await this.prisma.rmItem.findUnique({
+      where: { id },
+      include: { category: { select: { code: true, name: true } } },
+    });
+    if (!item) throw new NotFoundException('RM Item not found');
+
+    const safeOrigin =
+      origin && /^https?:\/\/[^/\s]+$/i.test(origin.trim())
+        ? origin.trim().replace(/\/+$/, '')
+        : 'https://rfgenix.com';
+    const qrUrl = `${safeOrigin}/rm-store/items?search=${encodeURIComponent(item.itemCode)}`;
+    const qrDataUrl = await QRCode.toDataURL(qrUrl, {
+      width: 320,
+      margin: 1,
+      errorCorrectionLevel: 'M',
+    });
+
+    return {
+      id: item.id,
+      itemCode: item.itemCode,
+      itemName: item.itemName,
+      categoryCode: item.category?.code || '',
+      categoryName: item.category?.name || '',
+      subCategory1: item.subCategory1 || '',
+      storageLocation: item.storageLocation || '',
+      uom: item.uom,
+      qrUrl,
+      qrDataUrl,
+    };
+  }
+
+  async bulkUpsertItems(body: any, user: any) {
+    if (!canManageMasters(user)) {
+      throw new ForbiddenException('Only Store Keeper, Planner, or Super Admin can bulk upload items.');
+    }
+    const rows: any[] = Array.isArray(body?.rows) ? body.rows : [];
+    if (rows.length === 0) {
+      throw new BadRequestException('No rows provided for bulk import.');
+    }
+    if (rows.length > 1000) {
+      throw new BadRequestException('Maximum 1,000 rows allowed per bulk upload.');
+    }
+
+    await this.ensureCategories();
+    const [categories, suppliers] = await Promise.all([
+      this.prisma.rmCategory.findMany(),
+      this.prisma.rmSupplier.findMany({ select: { id: true, supplierCode: true } }),
+    ]);
+    const catByCode = new Map(categories.map((c) => [c.code.toUpperCase(), c.id]));
+    const supByCode = new Map(suppliers.map((s) => [s.supplierCode.toUpperCase(), s.id]));
+
+    let created = 0;
+    let updated = 0;
+    let skipped = 0;
+    const errors: Array<{ row: number; itemCode: string; message: string }> = [];
+
+    for (let i = 0; i < rows.length; i++) {
+      const raw = rows[i] || {};
+      const rowNum = i + 2; // 1-based CSV with header on row 1
+      const itemCode = String(raw.itemCode || '').trim().toUpperCase();
+      if (!itemCode) {
+        skipped++;
+        continue;
+      }
+
+      try {
+        const existing = await this.prisma.rmItem.findUnique({ where: { itemCode } });
+        const hasVal = (v: any) => v !== undefined && v !== null && String(v).trim() !== '';
+
+        // Validate numeric fields when provided
+        const parseNonNeg = (v: any, label: string): number | undefined => {
+          if (!hasVal(v)) return undefined;
+          const n = Number(v);
+          if (!Number.isFinite(n) || n < 0) throw new Error(`${label} must be a non-negative number.`);
+          return n;
+        };
+        const minStockLevel = parseNonNeg(raw.minStockLevel, 'Min Stock');
+        const avgStockLevel = parseNonNeg(raw.avgStockLevel, 'Avg Stock');
+        const maxStockLevel = parseNonNeg(raw.maxStockLevel, 'Max Stock');
+        const unitPrice = parseNonNeg(raw.unitPrice, 'Unit Price');
+        const stdCons = parseNonNeg(raw.standardConsumptionPerSqm, 'Std Consumption/SQM');
+        const shelfLifeRaw = hasVal(raw.shelfLifeDays) ? Number(raw.shelfLifeDays) : undefined;
+        if (shelfLifeRaw !== undefined && (!Number.isFinite(shelfLifeRaw) || shelfLifeRaw < 1)) {
+          throw new Error('Shelf Life Days must be at least 1.');
+        }
+        const nearExpiryRaw = hasVal(raw.nearExpiryDays) ? Number(raw.nearExpiryDays) : undefined;
+        if (nearExpiryRaw !== undefined && (!Number.isFinite(nearExpiryRaw) || nearExpiryRaw < 1)) {
+          throw new Error('Near-Expiry Alert Days must be at least 1.');
+        }
+
+        let preferredSupplierId: string | null | undefined = undefined;
+        if (raw.preferredSupplierCode !== undefined) {
+          const sc = String(raw.preferredSupplierCode || '').trim().toUpperCase();
+          if (!sc) {
+            preferredSupplierId = null;
+          } else {
+            const supId = supByCode.get(sc);
+            if (!supId) throw new Error(`Supplier code "${sc}" not found in Supplier Master.`);
+            preferredSupplierId = supId;
+          }
+        }
+
+        const effMin = minStockLevel ?? existing?.minStockLevel ?? 0;
+        const effAvg = avgStockLevel ?? existing?.avgStockLevel ?? 0;
+        const effMax = maxStockLevel ?? existing?.maxStockLevel ?? 0;
+        if (effMax > 0 && (effMin > effMax || effAvg > effMax)) {
+          throw new Error('Max Stock must be >= Min Stock and Avg Stock.');
+        }
+
+        if (existing) {
+          const catId = hasVal(raw.categoryCode) ? catByCode.get(String(raw.categoryCode).trim().toUpperCase()) : undefined;
+          if (hasVal(raw.categoryCode) && !catId) {
+            throw new Error(`Unknown category code "${raw.categoryCode}".`);
+          }
+          const nextSc1 = raw.subCategory1 !== undefined ? String(raw.subCategory1 || '').trim() || null : existing.subCategory1;
+          const nextSc2 = raw.subCategory2 !== undefined ? String(raw.subCategory2 || '').trim() || null : existing.subCategory2;
+          if (nextSc2 && !nextSc1) {
+            throw new Error('Sub Category 1 is required when Sub Category 2 is specified.');
+          }
+          await this.prisma.rmItem.update({
+            where: { id: existing.id },
+            data: {
+              ...(hasVal(raw.itemName) ? { itemName: String(raw.itemName).trim() } : {}),
+              ...(catId ? { categoryId: catId } : {}),
+              ...(raw.subCategory1 !== undefined ? { subCategory1: nextSc1 } : {}),
+              ...(raw.subCategory2 !== undefined ? { subCategory2: nextSc2 } : {}),
+              ...(hasVal(raw.uom) ? { uom: String(raw.uom).trim().toUpperCase() } : {}),
+              ...(minStockLevel !== undefined ? { minStockLevel } : {}),
+              ...(avgStockLevel !== undefined ? { avgStockLevel } : {}),
+              ...(maxStockLevel !== undefined ? { maxStockLevel } : {}),
+              ...(shelfLifeRaw !== undefined ? { shelfLifeDays: Math.round(shelfLifeRaw) } : {}),
+              ...(nearExpiryRaw !== undefined ? { nearExpiryDays: Math.round(nearExpiryRaw) } : {}),
+              ...(raw.storageLocation !== undefined ? { storageLocation: String(raw.storageLocation || '').trim() || null } : {}),
+              ...(preferredSupplierId !== undefined ? { preferredSupplierId } : {}),
+              ...(unitPrice !== undefined ? { unitPrice } : {}),
+              ...(stdCons !== undefined ? { standardConsumptionPerSqm: stdCons } : {}),
+            },
+          });
+          updated++;
+        } else {
+          const itemName = String(raw.itemName || '').trim();
+          const catCode = String(raw.categoryCode || '').trim().toUpperCase();
+          const categoryId = catByCode.get(catCode);
+          if (!itemName || !categoryId) {
+            throw new Error('New item requires itemName and valid categoryCode (RFMS1–RFMS10).');
+          }
+          const sc1 = hasVal(raw.subCategory1) ? String(raw.subCategory1).trim() : null;
+          const sc2 = hasVal(raw.subCategory2) ? String(raw.subCategory2).trim() : null;
+          if (sc2 && !sc1) {
+            throw new Error('Sub Category 1 is required when Sub Category 2 is specified.');
+          }
+          await this.prisma.$transaction(async (tx) => {
+            const item = await tx.rmItem.create({
+              data: {
+                itemCode,
+                itemName,
+                categoryId,
+                subCategory1: sc1,
+                subCategory2: sc2,
+                uom: hasVal(raw.uom) ? String(raw.uom).trim().toUpperCase() : 'NOS',
+                minStockLevel: minStockLevel ?? 0,
+                avgStockLevel: avgStockLevel ?? 0,
+                maxStockLevel: maxStockLevel ?? 0,
+                shelfLifeDays: shelfLifeRaw !== undefined ? Math.round(shelfLifeRaw) : null,
+                nearExpiryDays: nearExpiryRaw !== undefined ? Math.round(nearExpiryRaw) : 30,
+                storageLocation: hasVal(raw.storageLocation) ? String(raw.storageLocation).trim() : null,
+                preferredSupplierId: preferredSupplierId ?? null,
+                unitPrice: unitPrice ?? 0,
+                standardConsumptionPerSqm: stdCons ?? null,
+              },
+            });
+            await tx.rmStockBucket.create({
+              data: { itemId: item.id, avgUnitCost: item.unitPrice },
+            });
+          });
+          created++;
+        }
+      } catch (err: any) {
+        errors.push({ row: rowNum, itemCode, message: err?.message || 'Invalid row' });
+      }
+    }
+
+    return { total: rows.length, created, updated, skipped, errors };
   }
 
   // ── SOP / TDS / MSDS Technical Documents (C) ─────────────────────────────
