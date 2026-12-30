@@ -118,13 +118,29 @@ export class RmStoreService {
   constructor(private readonly prisma: PrismaService) {}
 
   private async ensureCategories() {
-    const count = await this.prisma.rmCategory.count();
-    if (count < RM_MAIN_CATEGORIES.length) {
+    const existing = await this.prisma.rmCategory.findMany({
+      select: { code: true, name: true },
+    });
+    if (existing.length < RM_MAIN_CATEGORIES.length) {
       for (const cat of RM_MAIN_CATEGORIES) {
         await this.prisma.rmCategory.upsert({
           where: { code: cat.code },
           update: { name: cat.name, sortOrder: cat.sortOrder },
           create: cat,
+        });
+      }
+      return;
+    }
+    const legacyRenames: Record<string, { oldName: string; newName: string }> = {
+      RFMS2: { oldName: 'CNC MATERIAL', newName: 'CNC DEP MATERIAL' },
+      RFMS10: { oldName: 'OTHER', newName: 'OTHER MATERIAL' },
+    };
+    for (const row of existing) {
+      const rule = legacyRenames[row.code];
+      if (rule && row.name === rule.oldName) {
+        await this.prisma.rmCategory.update({
+          where: { code: row.code },
+          data: { name: rule.newName },
         });
       }
     }
@@ -681,6 +697,7 @@ export class RmStoreService {
     if (!params.categoryId) {
       throw new BadRequestException('categoryId is required');
     }
+    await this.ensureCategories();
     const { categories, taxonomy } = await this.buildTaxonomyMap();
     const cat = categories.find((c) => c.id === params.categoryId);
     if (!cat || !taxonomy[cat.code]) {
