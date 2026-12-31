@@ -44,11 +44,11 @@ export const USER_AVATAR_BY_EMAIL: Record<string, string> = {
   // Customer Portal (1)
   'buyer@acme-electronics.com': '/Assets/avatars/portal-buyer.png',
 
-  // RM Store & Purchase IDs (4)
-  'security@rfelectro.com': '/Assets/avatars/stage01-shearing.png',
-  'store@rfelectro.com': '/Assets/avatars/dispatch.png',
-  'iqc@rfelectro.com': '/Assets/avatars/quality.png',
-  'purchase@rfelectro.com': '/Assets/avatars/planner.png',
+  // RM Store & Purchase IDs (4) — unique custom avatars
+  'security@rfelectro.com': '/Assets/avatars/security.png',
+  'store@rfelectro.com': '/Assets/avatars/store-keeper.png',
+  'iqc@rfelectro.com': '/Assets/avatars/iqc.png',
+  'purchase@rfelectro.com': '/Assets/avatars/purchase.png',
 };
 
 const ROLE_FALLBACK_AVATARS: Record<string, string> = {
@@ -62,14 +62,14 @@ const ROLE_FALLBACK_AVATARS: Record<string, string> = {
   'QUALITY INSPECTOR': '/Assets/avatars/quality.png',
   STORE_DISPATCH: '/Assets/avatars/dispatch.png',
   'DISPATCH MANAGER': '/Assets/avatars/dispatch.png',
-  SECURITY_GUARD: '/Assets/avatars/stage01-shearing.png',
-  'SECURITY GUARD': '/Assets/avatars/stage01-shearing.png',
-  STORE_KEEPER: '/Assets/avatars/dispatch.png',
-  'STORE KEEPER': '/Assets/avatars/dispatch.png',
-  IQC_INSPECTOR: '/Assets/avatars/quality.png',
-  'IQC INSPECTOR': '/Assets/avatars/quality.png',
-  PURCHASE_OFFICER: '/Assets/avatars/planner.png',
-  'PURCHASE OFFICER': '/Assets/avatars/planner.png',
+  SECURITY_GUARD: '/Assets/avatars/security.png',
+  'SECURITY GUARD': '/Assets/avatars/security.png',
+  STORE_KEEPER: '/Assets/avatars/store-keeper.png',
+  'STORE KEEPER': '/Assets/avatars/store-keeper.png',
+  IQC_INSPECTOR: '/Assets/avatars/iqc.png',
+  'IQC INSPECTOR': '/Assets/avatars/iqc.png',
+  PURCHASE_OFFICER: '/Assets/avatars/purchase.png',
+  'PURCHASE OFFICER': '/Assets/avatars/purchase.png',
   CUSTOMER_PORTAL_USER: '/Assets/avatars/portal-buyer.png',
 };
 
