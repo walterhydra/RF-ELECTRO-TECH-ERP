@@ -23,6 +23,16 @@ export function getRoleName(user: any): string {
   return String(user?.roleName || user?.role?.name || user?.role || '').trim().toUpperCase();
 }
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function assertUuid(id: string | undefined | null, label = 'Record'): string {
+  const val = String(id || '').trim();
+  if (!UUID_RE.test(val)) {
+    throw new BadRequestException(`Invalid ${label} ID format.`);
+  }
+  return val;
+}
+
 export function isSuperAdmin(user: any): boolean {
   return getRoleName(user) === 'SUPER_ADMIN';
 }
@@ -71,9 +81,127 @@ export const TRANSPORT_MODES = [
   'Container with Truck',
 ] as const;
 
+export const RM_PROCESS_DEPARTMENTS = [
+  'SHEARING',
+  'DRILLING',
+  'CIRCUIT PRINT & ETCH',
+  'CCD',
+  'AVI / QC',
+  'MASKING PRINT',
+  'LEGEND PRINT',
+  'TOOL',
+  'ROUTING',
+  'V-CUT',
+  'BBT',
+  'OSP',
+  'LACQUER',
+  'HAL',
+  'FQC (AI)',
+  'PDI-AQL',
+  'PACKING',
+  'DISPATCH',
+  'DRILL QC',
+  'DML LINE',
+  'PIT',
+  'PLATING',
+  'ETCHING',
+  'AVI',
+  'SS QC',
+  'PISM',
+  'PISM QC',
+  'PCC',
+  'CAM',
+  'MAINTENANCE',
+  'MARKETING',
+  'ETP',
+] as const;
+
+export const RM_PURCHASERS = [
+  'Paramveer Singh',
+  'Robin Singh',
+  'Manit Rathi',
+  'Chanchal',
+  'P. Lalpesh',
+  'Dinesh Rana',
+  'KP Giri',
+  'Amit',
+  'Mukhvinder Gill',
+  'Varun',
+] as const;
+
+export const RM_UOMS = ['KG', 'Gram', 'Sheet', 'Ltr', 'Nos', 'Pair'] as const;
+
+export const RM_PREDEFINED_SCRAP_MATERIALS = [
+  'Spent Ammonia',
+  'Spent HCl',
+  'NG Photo Tool',
+  'Solder & Copper Dust',
+  'DS FR-4 Laminate Scrap',
+  'SS MCPCB Laminate Scrap',
+  'SS CEM-1 Laminate Scrap',
+  'MCPCB PNL Border Scrap',
+  'FR-4 PNL Border Scrap',
+  'PIT Film Scrap',
+  'Rejected PCB Scrap',
+  'Other Metal Scrap',
+  'PIT Fixture Scrap',
+  'Other Plastic Scrap',
+  'Copper Damage Scrap',
+] as const;
+
+export const RM_PR_PRIORITIES = [
+  'TOP_MOST_URGENT',
+  'VERY_URGENT',
+  'URGENT',
+  'NORMAL',
+  'ANYTIME',
+] as const;
+
+export const RM_PR_STATUSES = [
+  'PENDING',
+  'ASSIGNED_TO_PURCHASER',
+  'UNDER_PROCESS',
+  'PO_GENERATED',
+  'PI_RECEIVED',
+  'PARTIALLY_RECEIVED',
+  'COMPLETED',
+  'REJECTED',
+  'CANCELLED',
+] as const;
+
+export const RM_SUPPLIER_RESPONSE_STATUSES = [
+  'RESPONSE_PENDING',
+  'RESPONSE_RECEIVED',
+  'UNDER_REVIEW',
+  'ACCEPTED',
+  'FURTHER_CLARIFICATION_REQUIRED',
+] as const;
+
+export function formatSupplierCode(status: 'RSUP' | 'ASUP' | 'BSUP', year: number, serialNo: number): string {
+  const yy = String(year % 100).padStart(2, '0');
+  const seq = String(serialNo).padStart(3, '0');
+  return `RF${status}${yy}${seq}`;
+}
+
+export function calcPendingDuration(fromDate?: Date | string | null, toDate?: Date | string | null) {
+  if (!fromDate) return { hours: 0, days: 0, label: '—' };
+  const start = new Date(fromDate).getTime();
+  const end = toDate ? new Date(toDate).getTime() : Date.now();
+  if (isNaN(start) || isNaN(end) || end < start) return { hours: 0, days: 0, label: '0h' };
+  const totalMinutes = Math.floor((end - start) / 60000);
+  const days = Math.floor(totalMinutes / (60 * 24));
+  const hours = Math.floor((totalMinutes % (60 * 24)) / 60);
+  const mins = totalMinutes % 60;
+  const label = days > 0 ? `${days}d ${hours}h` : hours > 0 ? `${hours}h ${mins}m` : `${mins}m`;
+  return { hours: round2(totalMinutes / 60), days, label };
+}
+
 export const IQC_REQUIRED_CATEGORY_CODES = new Set(['RFMS1', 'RFMS3']);
 
-export function resolveRoutingType(categoryCode?: string | null): 'IQC' | 'DIRECT_STORE' {
+export function resolveRoutingType(categoryCode?: string | null, iqcRequiredOverride?: boolean | null): 'IQC' | 'DIRECT_STORE' {
+  if (typeof iqcRequiredOverride === 'boolean') {
+    return iqcRequiredOverride ? 'IQC' : 'DIRECT_STORE';
+  }
   const code = String(categoryCode || '').trim().toUpperCase();
   return IQC_REQUIRED_CATEGORY_CODES.has(code) ? 'IQC' : 'DIRECT_STORE';
 }
@@ -101,7 +229,7 @@ export function computeHeaderOverallStatus(itemStatuses: string[]): string {
 
 export function saveBase64Upload(
   dataUrlOrUrl: string | undefined | null,
-  subDir: 'gate' | 'invoices' | 'iqc' | 'docs' | 'damage' | 'packaging',
+  subDir: 'gate' | 'invoices' | 'iqc' | 'docs' | 'damage' | 'packaging' | 'mtc' | 'scrap' | 'certs' | 'supplier-reports',
   originalFileName?: string,
 ): { url: string; fileName: string } | null {
   if (!dataUrlOrUrl || typeof dataUrlOrUrl !== 'string') return null;

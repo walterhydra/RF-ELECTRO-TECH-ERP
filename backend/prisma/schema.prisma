@@ -103,6 +103,11 @@ model User {
   rmGateItemIqcs        RmGateEntryItem[]     @relation("RmGateItemIqcBy")
   rmGateAuditLogs       RmGateEntryAuditLog[] @relation("RmGateAuditActor")
   rmIqcLogs             RmIqcLog[]            @relation("RmIqcLogBy")
+  rmIqcAuditLogs        RmIqcAuditLog[]       @relation("RmIqcAuditActor")
+  rmInProcessRejects    RmInProcessRejection[] @relation("RmInProcessRejectBy")
+  rmExpiryExtApprovals  RmExpiryExtensionRequest[] @relation("RmExpiryExtApprovedBy")
+  rmSuppliersApproved   RmSupplier[]          @relation("RmSupplierApprovedBy")
+  rmSuppliersBlocked    RmSupplier[]          @relation("RmSupplierBlockedBy")
   rmStockTransactions   RmStockTransaction[] @relation("RmTxCreatedBy")
   rmIssuesCreated       RmMaterialIssue[]    @relation("RmIssueBy")
   rmReturnsReceived     RmMaterialReturn[]   @relation("RmReturnReceivedBy")
@@ -526,24 +531,114 @@ model RmCategory {
 }
 
 model RmSupplier {
-  id               String              @id @default(uuid()) @db.Uuid
-  supplierCode     String              @unique @map("supplier_code") @db.VarChar(30)
-  name             String              @db.VarChar(150)
-  contactPerson    String?             @map("contact_person") @db.VarChar(100)
-  phone            String?             @db.VarChar(30)
-  email            String?             @db.VarChar(150)
-  gstNo            String?             @map("gst_no") @db.VarChar(30)
-  address          String?
-  isActive         Boolean             @default(true) @map("is_active")
-  createdAt        DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt        DateTime            @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
-  preferredItems   RmItem[]
-  gateEntries      RmGateEntry[]
-  purchaseRequests RmPurchaseRequest[]
+  id                        String                        @id @default(uuid()) @db.Uuid
+  supplierCode              String                        @unique @map("supplier_code") @db.VarChar(30)
+  serialNo                  Int?                          @map("serial_no")
+  registrationYear          Int?                          @map("registration_year")
+  approvalYear              Int?                          @map("approval_year")
+  approvalStatus            String                        @default("RSUP") @map("approval_status") @db.VarChar(10) // RSUP | ASUP | BSUP
+  name                      String                        @db.VarChar(150)
+  contactPerson             String?                       @map("contact_person") @db.VarChar(100)
+  phone                     String?                       @db.VarChar(30)
+  email                     String?                       @db.VarChar(150)
+  gstNo                     String?                       @map("gst_no") @db.VarChar(30)
+  msmeNo                    String?                       @map("msme_no") @db.VarChar(50)
+  address                   String?
+  gstCertUrl                String?                       @map("gst_cert_url")
+  msmeCertUrl               String?                       @map("msme_cert_url")
+  isoCertUrl                String?                       @map("iso_cert_url")
+  isoExpiryDate             DateTime?                     @map("iso_expiry_date") @db.Date
+  emsCertUrl                String?                       @map("ems_cert_url")
+  emsExpiryDate             DateTime?                     @map("ems_expiry_date") @db.Date
+  iatfCertUrl               String?                       @map("iatf_cert_url")
+  iatfExpiryDate            DateTime?                     @map("iatf_expiry_date") @db.Date
+  rohsCertUrl               String?                       @map("rohs_cert_url")
+  rohsExpiryDate            DateTime?                     @map("rohs_expiry_date") @db.Date
+  reachCertUrl              String?                       @map("reach_cert_url")
+  reachExpiryDate           DateTime?                     @map("reach_expiry_date")
+  approvedSupplierReportUrl String?                       @map("approved_supplier_report_url")
+  approvedAt                DateTime?                     @map("approved_at") @db.Timestamptz(6)
+  approvedById              String?                       @map("approved_by_id") @db.Uuid
+  blockReason               String?                       @map("block_reason")
+  blockedAt                 DateTime?                     @map("blocked_at") @db.Timestamptz(6)
+  blockedById               String?                       @map("blocked_by_id") @db.Uuid
+  unblockRemark             String?                       @map("unblock_remark")
+  isActive                  Boolean                       @default(true) @map("is_active")
+  createdAt                 DateTime                      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                 DateTime                      @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  approvedBy                User?                         @relation("RmSupplierApprovedBy", fields: [approvedById], references: [id])
+  blockedBy                 User?                         @relation("RmSupplierBlockedBy", fields: [blockedById], references: [id])
+  preferredItems            RmItem[]
+  suppliedItems             RmSupplierItem[]
+  gateEntries               RmGateEntry[]
+  purchaseRequests          RmPurchaseRequest[]
+  inProcessRejections       RmInProcessRejection[]
+  performanceReports        RmSupplierPerformanceReport[]
 
   @@index([supplierCode])
+  @@index([approvalStatus])
   @@index([name])
   @@map("rm_suppliers")
+}
+
+model RmSupplierItem {
+  id         String     @id @default(uuid()) @db.Uuid
+  supplierId String     @map("supplier_id") @db.Uuid
+  itemId     String     @map("item_id") @db.Uuid
+  createdAt  DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  supplier   RmSupplier @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  item       RmItem     @relation(fields: [itemId], references: [id], onDelete: Cascade)
+
+  @@unique([supplierId, itemId])
+  @@index([itemId])
+  @@map("rm_supplier_items")
+}
+
+model RmSupplierScoreConfig {
+  id          String   @id @default(uuid()) @db.Uuid
+  paramKey    String   @unique @map("param_key") @db.VarChar(50)
+  label       String   @db.VarChar(120)
+  weightPct   Float    @default(0) @map("weight_pct")
+  description String?
+  updatedAt   DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("rm_supplier_score_configs")
+}
+
+model RmSupplierPerformanceReport {
+  id                   String     @id @default(uuid()) @db.Uuid
+  supplierId           String     @map("supplier_id") @db.Uuid
+  reportMonth          String     @map("report_month") @db.VarChar(7)
+  generatedAt          DateTime   @default(now()) @map("generated_at") @db.Timestamptz(6)
+  lotsReceived         Int        @default(0) @map("lots_received")
+  lotsAccepted         Int        @default(0) @map("lots_accepted")
+  lotAcceptanceRate    Float      @default(100) @map("lot_acceptance_rate")
+  qtyReceived          Float      @default(0) @map("qty_received")
+  qtyRejected          Float      @default(0) @map("qty_rejected")
+  rejectionPct         Float      @default(0) @map("rejection_pct")
+  hasIsoValid          Boolean    @default(false) @map("has_iso_valid")
+  hasIatfValid         Boolean    @default(false) @map("has_iatf_valid")
+  certScorePct         Float      @default(0) @map("cert_score_pct")
+  fieldFailuresCount   Int        @default(0) @map("field_failures_count")
+  qtyOrdered           Float      @default(0) @map("qty_ordered")
+  shortQty             Float      @default(0) @map("short_qty")
+  shortSupplyPct       Float      @default(0) @map("short_supply_pct")
+  issuesRaised         Int        @default(0) @map("issues_raised")
+  responsesReceived    Int        @default(0) @map("responses_received")
+  responsesPending     Int        @default(0) @map("responses_pending")
+  avgResponseHours     Float?     @map("avg_response_hours")
+  responseRatePct      Float      @default(100) @map("response_rate_pct")
+  deliveriesApplicable Int        @default(0) @map("deliveries_applicable")
+  mtcSubmitted         Int        @default(0) @map("mtc_submitted")
+  mtcMissing           Int        @default(0) @map("mtc_missing")
+  mtcCompliancePct     Float      @default(100) @map("mtc_compliance_pct")
+  parameterScoresJson  String?    @map("parameter_scores_json")
+  totalScore           Float      @default(0) @map("total_score")
+  supplier             RmSupplier @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+
+  @@unique([supplierId, reportMonth])
+  @@index([reportMonth])
+  @@map("rm_supplier_performance_reports")
 }
 
 model RmItem {
@@ -561,6 +656,7 @@ model RmItem {
   nearExpiryDays          Int                  @default(30) @map("near_expiry_days")
   leadTimeDays            Int?                 @map("lead_time_days")
   hasExpiryCondition      Boolean              @default(false) @map("has_expiry_condition")
+  iqcRequired             Boolean              @default(true) @map("iqc_required")
   storageLocation         String?              @map("storage_location") @db.VarChar(100)
   preferredSupplierId     String?              @map("preferred_supplier_id") @db.Uuid
   unitPrice               Float                @default(0) @map("unit_price")
@@ -581,6 +677,9 @@ model RmItem {
   returns                 RmMaterialReturn[]
   scrapRecords            RmScrapRecord[]
   purchaseRequests        RmPurchaseRequest[]
+  supplierLinks           RmSupplierItem[]
+  expiryExtensions        RmExpiryExtensionRequest[]
+  inProcessRejections     RmInProcessRejection[]
 
   @@index([categoryId])
   @@index([itemName])
@@ -647,6 +746,8 @@ model RmBatch {
   issues        RmMaterialIssue[]
   returns       RmMaterialReturn[]
   scrapRecords  RmScrapRecord[]
+  expiryExtensions    RmExpiryExtensionRequest[]
+  inProcessRejections RmInProcessRejection[]
 
   @@index([itemId])
   @@index([expiryDate])
@@ -661,6 +762,12 @@ model RmGateEntry {
   supplierId           String     @map("supplier_id") @db.Uuid
   receivedQty          Float      @map("received_qty")
   unitPrice            Float?     @map("unit_price")
+  orderType            String                @default("WITHOUT_PO_PI") @map("order_type") @db.VarChar(25)
+  purchaseRequestId    String?               @map("purchase_request_id") @db.Uuid
+  poRefNo              String?               @map("po_ref_no") @db.VarChar(80)
+  piRefNo              String?               @map("pi_ref_no") @db.VarChar(80)
+  finalApprovedAt      DateTime?             @map("final_approved_at") @db.Timestamptz(6)
+  storeStockPostedAt   DateTime?             @map("store_stock_posted_at") @db.Timestamptz(6)
   invoiceNo            String?    @map("invoice_no") @db.VarChar(80)
   orderedBy            String?    @map("ordered_by") @db.VarChar(120)
   broughtBy            String?               @map("brought_by") @db.VarChar(120)
@@ -695,6 +802,7 @@ model RmGateEntry {
   updatedAt            DateTime              @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
   item                 RmItem                @relation(fields: [itemId], references: [id])
   supplier             RmSupplier            @relation(fields: [supplierId], references: [id])
+  purchaseRequest      RmPurchaseRequest?    @relation(fields: [purchaseRequestId], references: [id])
   securityBy           User                  @relation("RmGateSecurityBy", fields: [securityById], references: [id])
   storeVerifiedBy      User?                 @relation("RmGateStoreVerifiedBy", fields: [storeVerifiedById], references: [id])
   iqcInspectedBy       User?                 @relation("RmGateIqcBy", fields: [iqcInspectedById], references: [id])
@@ -753,6 +861,13 @@ model RmGateEntryItem {
   iqcHoldQty             Float                 @default(0) @map("iqc_hold_qty")
   iqcRemarks             String?               @map("iqc_remarks")
   iqcReportUrl           String?               @map("iqc_report_url")
+  mtcReportUrl           String?               @map("mtc_report_url")
+  qcPerformedByName      String?               @map("qc_performed_by_name") @db.VarChar(120)
+  qcPerformedContact     String?               @map("qc_performed_contact") @db.VarChar(30)
+  finalApprovedAt        DateTime?             @map("final_approved_at") @db.Timestamptz(6)
+  storeStockPostedAt     DateTime?             @map("store_stock_posted_at") @db.Timestamptz(6)
+  isLocked               Boolean               @default(false) @map("is_locked")
+  inProcessRejectedQty   Float                 @default(0) @map("in_process_rejected_qty")
   iqcInspectedAt         DateTime?             @map("iqc_inspected_at") @db.Timestamptz(6)
   iqcInspectedById       String?               @map("iqc_inspected_by_id") @db.Uuid
   createdAt              DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
@@ -764,6 +879,8 @@ model RmGateEntryItem {
   iqcInspectedBy         User?                 @relation("RmGateItemIqcBy", fields: [iqcInspectedById], references: [id])
   batches                RmBatch[]
   iqcLogs                RmIqcLog[]
+  iqcAuditLogs           RmIqcAuditLog[]
+  inProcessRejections    RmInProcessRejection[]
   auditLogs              RmGateEntryAuditLog[]
 
   @@index([gateEntryId])
@@ -822,6 +939,95 @@ model RmIqcLog {
   @@map("rm_iqc_logs")
 }
 
+model RmIqcAuditLog {
+  id              String          @id @default(uuid()) @db.Uuid
+  gateEntryItemId String          @map("gate_entry_item_id") @db.Uuid
+  action          String          @db.VarChar(30)
+  changesJson     String?         @map("changes_json")
+  reason          String?
+  actorUserId     String          @map("actor_user_id") @db.Uuid
+  actorName       String?         @map("actor_name") @db.VarChar(120)
+  createdAt       DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  gateEntryItem   RmGateEntryItem @relation(fields: [gateEntryItemId], references: [id], onDelete: Cascade)
+  actor           User            @relation("RmIqcAuditActor", fields: [actorUserId], references: [id])
+
+  @@index([gateEntryItemId, createdAt])
+  @@map("rm_iqc_audit_logs")
+}
+
+model RmInProcessRejection {
+  id                         String           @id @default(uuid()) @db.Uuid
+  rejectionNo                String           @unique @map("rejection_no") @db.VarChar(40)
+  gateEntryItemId            String?          @map("gate_entry_item_id") @db.Uuid
+  batchId                    String?          @map("batch_id") @db.Uuid
+  itemId                     String           @map("item_id") @db.Uuid
+  supplierId                 String?          @map("supplier_id") @db.Uuid
+  lotBatchNo                 String           @map("lot_batch_no") @db.VarChar(80)
+  totalReceivedQty           Float            @map("total_received_qty")
+  rejectedQty                Float            @map("rejected_qty")
+  cumulativeRejectedQty      Float            @map("cumulative_rejected_qty")
+  rejectionPct               Float            @map("rejection_pct")
+  rejectionDetails           String           @map("rejection_details")
+  poorQualityDetails         String           @map("poor_quality_details")
+  updatedByName              String           @map("updated_by_name") @db.VarChar(120)
+  detectedAtProcess          String           @map("detected_at_process") @db.VarChar(100)
+  supplierResponseToken      String           @unique @map("supplier_response_token") @db.VarChar(80)
+  supplierResponseStatus     String           @default("RESPONSE_PENDING") @map("supplier_response_status") @db.VarChar(40)
+  supplierExplanation        String?          @map("supplier_explanation")
+  supplierCorrectiveAction   String?          @map("supplier_corrective_action")
+  supplierPreventiveAction   String?          @map("supplier_preventive_action")
+  supplierRespondedAt        DateTime?        @map("supplier_responded_at") @db.Timestamptz(6)
+  reviewRemarks              String?          @map("review_remarks")
+  emailSentAt                DateTime?        @map("email_sent_at") @db.Timestamptz(6)
+  emailRecipient             String?          @map("email_recipient") @db.VarChar(150)
+  createdById                String           @map("created_by_id") @db.Uuid
+  createdAt                  DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                  DateTime         @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  gateEntryItem              RmGateEntryItem? @relation(fields: [gateEntryItemId], references: [id])
+  batch                      RmBatch?         @relation(fields: [batchId], references: [id])
+  item                       RmItem           @relation(fields: [itemId], references: [id])
+  supplier                   RmSupplier?      @relation(fields: [supplierId], references: [id])
+  createdBy                  User             @relation("RmInProcessRejectBy", fields: [createdById], references: [id])
+
+  @@index([itemId])
+  @@index([supplierId])
+  @@index([lotBatchNo])
+  @@index([supplierResponseStatus])
+  @@index([createdAt])
+  @@map("rm_in_process_rejections")
+}
+
+model RmExpiryExtensionRequest {
+  id                    String    @id @default(uuid()) @db.Uuid
+  requestNo             String    @unique @map("request_no") @db.VarChar(40)
+  batchId               String    @map("batch_id") @db.Uuid
+  itemId                String    @map("item_id") @db.Uuid
+  originalExpiryDate    DateTime  @map("original_expiry_date") @db.Date
+  requestedDays         Int       @map("requested_days")
+  revisedExpiryDate     DateTime? @map("revised_expiry_date") @db.Date
+  reason                String
+  justification         String
+  requestedByName       String    @map("requested_by_name") @db.VarChar(120)
+  validationPerformedBy String    @map("validation_performed_by") @db.VarChar(120)
+  approvedByName        String?   @map("approved_by_name") @db.VarChar(120)
+  impactAssessment      String    @map("impact_assessment")
+  cftMembers            String    @map("cft_members")
+  status                String    @default("PENDING") @db.VarChar(20)
+  adminDecisionRemark   String?   @map("admin_decision_remark")
+  approvedByUserId      String?   @map("approved_by_user_id") @db.Uuid
+  approvedAt            DateTime? @map("approved_at") @db.Timestamptz(6)
+  createdAt             DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  batch                 RmBatch   @relation(fields: [batchId], references: [id])
+  item                  RmItem    @relation(fields: [itemId], references: [id])
+  approvedByUser        User?     @relation("RmExpiryExtApprovedBy", fields: [approvedByUserId], references: [id])
+
+  @@index([batchId])
+  @@index([status])
+  @@index([createdAt])
+  @@map("rm_expiry_extension_requests")
+}
+
 model RmStockTransaction {
   id           String      @id @default(uuid()) @db.Uuid
   itemId       String      @map("item_id") @db.Uuid
@@ -859,7 +1065,9 @@ model RmMaterialIssue {
   itemId       String             @map("item_id") @db.Uuid
   batchId      String?            @map("batch_id") @db.Uuid
   departmentId String?            @map("department_id") @db.Uuid
-  employeeName String?            @map("employee_name") @db.VarChar(120)
+  employeeName    String?            @map("employee_name") @db.VarChar(120)
+  materialGivenTo String?            @map("material_given_to") @db.VarChar(120)
+  processHodName  String?            @map("process_hod_name") @db.VarChar(120)
   jobCardId    String?            @map("job_card_id") @db.Uuid
   issuedQty    Float              @map("issued_qty")
   returnedQty  Float              @default(0) @map("returned_qty")
@@ -906,61 +1114,95 @@ model RmMaterialReturn {
 }
 
 model RmScrapRecord {
-  id             String      @id @default(uuid()) @db.Uuid
-  scrapNo        String      @unique @map("scrap_no") @db.VarChar(40)
-  itemId         String      @map("item_id") @db.Uuid
-  batchId        String?     @map("batch_id") @db.Uuid
-  sourceBucket   String      @default("LIVE") @map("source_bucket") @db.VarChar(20) // LIVE | REJECTED | HOLD | EXPIRED
-  scrapCategory  String      @map("scrap_category") @db.VarChar(80)
-  qty            Float
-  reason         String
-  departmentId   String?     @map("department_id") @db.Uuid
-  status         String      @default("PENDING_APPROVAL") @db.VarChar(30) // PENDING_APPROVAL | APPROVED | DISPOSED | REJECTED
-  disposalMethod String?     @map("disposal_method") @db.VarChar(100)
-  disposalRef    String?     @map("disposal_ref") @db.VarChar(80)
-  disposedAt     DateTime?   @map("disposed_at") @db.Timestamptz(6)
-  requestedById  String      @map("requested_by_id") @db.Uuid
-  approvedById   String?     @map("approved_by_id") @db.Uuid
-  approvedAt     DateTime?   @map("approved_at") @db.Timestamptz(6)
-  createdAt      DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt      DateTime    @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
-  item           RmItem      @relation(fields: [itemId], references: [id])
-  batch          RmBatch?    @relation(fields: [batchId], references: [id])
-  department     Department? @relation(fields: [departmentId], references: [id])
-  requestedBy    User        @relation("RmScrapRequestedBy", fields: [requestedById], references: [id])
-  approvedBy     User?       @relation("RmScrapApprovedBy", fields: [approvedById], references: [id])
+  id                     String      @id @default(uuid()) @db.Uuid
+  scrapNo                String      @unique @map("scrap_no") @db.VarChar(40)
+  itemId                 String?     @map("item_id") @db.Uuid
+  batchId                String?     @map("batch_id") @db.Uuid
+  isPredefinedScrap      Boolean     @default(false) @map("is_predefined_scrap")
+  scrapMaterialName      String?     @map("scrap_material_name") @db.VarChar(150)
+  scrapProcess           String?     @map("scrap_process") @db.VarChar(100)
+  sourceBucket           String      @default("EXPIRED") @map("source_bucket") @db.VarChar(20)
+  scrapCategory          String      @map("scrap_category") @db.VarChar(80)
+  qty                    Float
+  unit                   String?     @db.VarChar(30)
+  pricePerUnit           Float       @default(0) @map("price_per_unit")
+  totalValue             Float       @default(0) @map("total_value")
+  scrapGivenTo           String?     @map("scrap_given_to") @db.VarChar(120)
+  purchasingBusinessName String?     @map("purchasing_business_name") @db.VarChar(150)
+  contactNumber          String?     @map("contact_number") @db.VarChar(30)
+  scrapGivenBy           String?     @map("scrap_given_by") @db.VarChar(120)
+  photoUrlsJson          String?     @map("photo_urls_json")
+  reason                 String
+  remarks                String?
+  departmentId           String?     @map("department_id") @db.Uuid
+  status                 String      @default("PENDING_APPROVAL") @db.VarChar(30)
+  disposalMethod         String?     @map("disposal_method") @db.VarChar(100)
+  disposalRef            String?     @map("disposal_ref") @db.VarChar(80)
+  disposedAt             DateTime?   @map("disposed_at") @db.Timestamptz(6)
+  requestedById          String      @map("requested_by_id") @db.Uuid
+  approvedById           String?     @map("approved_by_id") @db.Uuid
+  approvedAt             DateTime?   @map("approved_at") @db.Timestamptz(6)
+  createdAt              DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt              DateTime    @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  item                   RmItem?     @relation(fields: [itemId], references: [id])
+  batch                  RmBatch?    @relation(fields: [batchId], references: [id])
+  department             Department? @relation(fields: [departmentId], references: [id])
+  requestedBy            User        @relation("RmScrapRequestedBy", fields: [requestedById], references: [id])
+  approvedBy             User?       @relation("RmScrapApprovedBy", fields: [approvedById], references: [id])
 
   @@index([itemId])
   @@index([status])
+  @@index([scrapMaterialName])
+  @@index([scrapProcess])
   @@index([createdAt])
   @@map("rm_scrap_records")
 }
 
 model RmPurchaseRequest {
-  id            String      @id @default(uuid()) @db.Uuid
-  prNo          String      @unique @map("pr_no") @db.VarChar(40)
-  itemId        String      @map("item_id") @db.Uuid
-  departmentId  String?     @map("department_id") @db.Uuid
-  requestedQty  Float       @map("requested_qty")
-  source        String      @default("MANUAL") @db.VarChar(30) // AUTO_MIN_STOCK | MANUAL
-  status        String      @default("PENDING_APPROVAL") @db.VarChar(30) // PENDING_APPROVAL | APPROVED | PO_PLACED | RECEIVED | REJECTED
-  poNo          String?     @map("po_no") @db.VarChar(80)
-  supplierId    String?     @map("supplier_id") @db.Uuid
-  estimatedCost Float?      @map("estimated_cost")
-  remarks       String?
-  requestedById String      @map("requested_by_id") @db.Uuid
-  approvedById  String?     @map("approved_by_id") @db.Uuid
-  approvedAt    DateTime?   @map("approved_at") @db.Timestamptz(6)
-  createdAt     DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt     DateTime    @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
-  item          RmItem      @relation(fields: [itemId], references: [id])
-  department    Department? @relation(fields: [departmentId], references: [id])
-  supplier      RmSupplier? @relation(fields: [supplierId], references: [id])
-  requestedBy   User        @relation("RmPrRequestedBy", fields: [requestedById], references: [id])
-  approvedBy    User?       @relation("RmPrApprovedBy", fields: [approvedById], references: [id])
+  id                String        @id @default(uuid()) @db.Uuid
+  prNo              String        @unique @map("pr_no") @db.VarChar(40)
+  purchaseType      String        @default("EXISTING") @map("purchase_type") @db.VarChar(20)
+  itemId            String?       @map("item_id") @db.Uuid
+  newMaterialName   String?       @map("new_material_name") @db.VarChar(180)
+  newMaterialSpecs  String?       @map("new_material_specs")
+  newMaterialReason String?       @map("new_material_reason")
+  departmentId      String?       @map("department_id") @db.Uuid
+  departmentName    String?       @map("department_name") @db.VarChar(100)
+  requestedByName   String?       @map("requested_by_name") @db.VarChar(120)
+  requestedForName  String?       @map("requested_for_name") @db.VarChar(120)
+  purchaserName     String?       @map("purchaser_name") @db.VarChar(120)
+  targetDateTime    DateTime?     @map("target_date_time") @db.Timestamptz(6)
+  priority          String        @default("NORMAL") @db.VarChar(30)
+  requestedQty      Float         @map("requested_qty")
+  orderedQty        Float         @default(0) @map("ordered_qty")
+  receivedQty       Float         @default(0) @map("received_qty")
+  source            String        @default("MANUAL") @db.VarChar(30)
+  status            String        @default("PENDING") @db.VarChar(30)
+  poNo              String?       @map("po_no") @db.VarChar(80)
+  piNo              String?       @map("pi_no") @db.VarChar(80)
+  supplierId        String?       @map("supplier_id") @db.Uuid
+  estimatedCost     Float?        @map("estimated_cost")
+  remarks           String?
+  requestedById     String        @map("requested_by_id") @db.Uuid
+  approvedById      String?       @map("approved_by_id") @db.Uuid
+  approvedAt        DateTime?     @map("approved_at") @db.Timestamptz(6)
+  assignedAt        DateTime?     @map("assigned_at") @db.Timestamptz(6)
+  completedAt       DateTime?     @map("completed_at") @db.Timestamptz(6)
+  createdAt         DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  item              RmItem?       @relation(fields: [itemId], references: [id])
+  department        Department?   @relation(fields: [departmentId], references: [id])
+  supplier          RmSupplier?   @relation(fields: [supplierId], references: [id])
+  requestedBy       User          @relation("RmPrRequestedBy", fields: [requestedById], references: [id])
+  approvedBy        User?         @relation("RmPrApprovedBy", fields: [approvedById], references: [id])
+  gateEntries       RmGateEntry[]
 
   @@index([itemId])
   @@index([status])
+  @@index([priority])
+  @@index([purchaserName])
+  @@index([poNo])
+  @@index([piNo])
   @@index([createdAt])
   @@map("rm_purchase_requests")
 }

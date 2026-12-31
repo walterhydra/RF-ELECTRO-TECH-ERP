@@ -13,13 +13,18 @@ import {
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RmStoreService } from './rm-store.service';
+import { RmStoreExtService } from './rm-store-ext.service';
+import { assertUuid } from './rm-store.helpers';
 
 @ApiTags('RM Store')
 @ApiBearerAuth('access-token')
 @UseGuards(JwtAuthGuard)
 @Controller('rm-store')
 export class RmStoreController {
-  constructor(private readonly service: RmStoreService) {}
+  constructor(
+    private readonly service: RmStoreService,
+    private readonly extService: RmStoreExtService,
+  ) {}
 
   @Get('categories')
   @ApiOperation({ summary: 'List predefined RM Store main categories (RFMS1-RFMS10)' })
@@ -45,7 +50,47 @@ export class RmStoreController {
     return this.service.getDashboard({ categoryId, month, dateFrom, dateTo }, req?.user?.id);
   }
 
-  // Suppliers (B)
+  // Suppliers (B / Module 9)
+  @Get('suppliers/score-config')
+  getScoreConfigs() {
+    return this.extService.getScoreConfigs();
+  }
+
+  @Patch('suppliers/score-config')
+  updateScoreConfigs(@Body() body: any, @Request() req: any) {
+    return this.extService.updateScoreConfigs(body, req.user);
+  }
+
+  @Post('suppliers/performance-reports/generate')
+  generateMonthlySupplierReport(@Body() body: any, @Request() req: any) {
+    return this.extService.generateMonthlySupplierReport(body?.reportMonth, req.user);
+  }
+
+  @Get('suppliers/performance-reports')
+  listSupplierPerformanceReports(@Query('reportMonth') reportMonth?: string, @Query('supplierId') supplierId?: string) {
+    return this.extService.listSupplierPerformanceReports(reportMonth, supplierId);
+  }
+
+  @Post('suppliers/register')
+  registerSupplier(@Body() body: any, @Request() req: any) {
+    return this.extService.registerSupplier(body, req.user);
+  }
+
+  @Patch('suppliers/:id/approve')
+  approveSupplier(@Param('id') id: string, @Body() body: any, @Request() req: any) {
+    return this.extService.approveSupplier(assertUuid(id, 'Supplier'), body, req.user);
+  }
+
+  @Patch('suppliers/:id/block')
+  blockSupplier(@Param('id') id: string, @Body() body: any, @Request() req: any) {
+    return this.extService.blockSupplier(assertUuid(id, 'Supplier'), body, req.user);
+  }
+
+  @Patch('suppliers/:id/unblock')
+  unblockSupplier(@Param('id') id: string, @Body() body: any, @Request() req: any) {
+    return this.extService.unblockSupplier(assertUuid(id, 'Supplier'), body, req.user);
+  }
+
   @Get('suppliers')
   listSuppliers(@Query('search') search?: string) {
     return this.service.listSuppliers(search);
@@ -53,7 +98,7 @@ export class RmStoreController {
 
   @Get('suppliers/:id')
   getSupplierDetail(@Param('id') id: string) {
-    return this.service.getSupplierDetail(id);
+    return this.service.getSupplierDetail(assertUuid(id, 'Supplier'));
   }
 
   @Post('suppliers')
@@ -63,7 +108,7 @@ export class RmStoreController {
 
   @Patch('suppliers/:id')
   updateSupplier(@Param('id') id: string, @Body() body: any, @Request() req: any) {
-    return this.service.updateSupplier(id, body, req.user);
+    return this.service.updateSupplier(assertUuid(id, 'Supplier'), body, req.user);
   }
 
   // Items (A)
@@ -101,7 +146,7 @@ export class RmStoreController {
   @Get('items/:id/qr')
   @ApiOperation({ summary: 'Generate printable QR sticker payload for an RM Item' })
   getItemQr(@Param('id') id: string, @Query('origin') origin?: string) {
-    return this.service.getItemQr(id, origin);
+    return this.service.getItemQr(assertUuid(id, 'Item'), origin);
   }
 
   @Get('items')
@@ -115,7 +160,7 @@ export class RmStoreController {
 
   @Get('items/:id')
   getItemDetail(@Param('id') id: string) {
-    return this.service.getItemDetail(id);
+    return this.service.getItemDetail(assertUuid(id, 'Item'));
   }
 
   @Post('items')
@@ -125,13 +170,13 @@ export class RmStoreController {
 
   @Patch('items/:id')
   updateItem(@Param('id') id: string, @Body() body: any, @Request() req: any) {
-    return this.service.updateItem(id, body, req.user);
+    return this.service.updateItem(assertUuid(id, 'Item'), body, req.user);
   }
 
   @Delete('items/:id')
   @ApiOperation({ summary: 'Delete unused RM Item (Admin only; blocked if history exists)' })
   deleteItem(@Param('id') id: string, @Request() req: any) {
-    return this.service.deleteItem(id, req.user);
+    return this.service.deleteItem(assertUuid(id, 'Item'), req.user);
   }
 
   // SOP / TDS / MSDS Documents (C)
@@ -179,7 +224,7 @@ export class RmStoreController {
 
   @Get('gate-entries/:id')
   getGateEntryDetail(@Param('id') id: string) {
-    return this.service.getGateEntryDetail(id);
+    return this.service.getGateEntryDetail(assertUuid(id, 'Gate Entry'));
   }
 
   @Post('gate-entries')
@@ -189,25 +234,60 @@ export class RmStoreController {
 
   @Patch('gate-entries/:id/store-verify')
   verifyStoreReceipt(@Param('id') id: string, @Body() body: any, @Request() req: any) {
-    return this.service.verifyStoreReceipt(id, body, req.user);
+    return this.service.verifyStoreReceipt(assertUuid(id, 'Gate Entry'), body, req.user);
   }
 
   @Patch('gate-entry-items/:itemId/store-verify')
   verifyStoreReceiptItem(@Param('itemId') itemId: string, @Body() body: any, @Request() req: any) {
-    return this.service.verifyStoreReceiptItem(itemId, body, req.user);
+    return this.service.verifyStoreReceiptItem(assertUuid(itemId, 'Gate Entry Item'), body, req.user);
   }
 
   @Patch('gate-entry-items/:itemId/purchase-approval')
   submitPurchaseApproval(@Param('itemId') itemId: string, @Body() body: any, @Request() req: any) {
-    return this.service.submitPurchaseApproval(itemId, body, req.user);
+    return this.service.submitPurchaseApproval(assertUuid(itemId, 'Gate Entry Item'), body, req.user);
   }
 
   @Delete('gate-entries/:id')
   deleteGateEntry(@Param('id') id: string, @Request() req: any) {
-    return this.service.deleteGateEntry(id, req.user);
+    return this.service.deleteGateEntry(assertUuid(id, 'Gate Entry'), req.user);
   }
 
-  // IQC (3)
+  // IQC (3 / Module 2 & 8)
+  @Get('iqc/audit-logs')
+  getIqcAuditLogs(@Query('gateEntryItemId') gateEntryItemId?: string) {
+    return this.extService.getIqcAuditLogs(gateEntryItemId ? assertUuid(gateEntryItemId, 'Gate Entry Item') : undefined);
+  }
+
+  @Patch('iqc/:itemId/admin-edit')
+  adminEditIqcRecord(@Param('itemId') itemId: string, @Body() body: any, @Request() req: any) {
+    return this.extService.adminEditIqcRecord(assertUuid(itemId, 'IQC Item'), body, req.user);
+  }
+
+  @Delete('iqc/:itemId/admin-delete')
+  adminDeleteIqcRecord(@Param('itemId') itemId: string, @Body() body: any, @Request() req: any) {
+    return this.extService.adminDeleteIqcRecord(assertUuid(itemId, 'IQC Item'), body, req.user);
+  }
+
+  @Get('in-process-rejections')
+  listInProcessRejections(
+    @Query('itemId') itemId?: string,
+    @Query('supplierId') supplierId?: string,
+    @Query('status') status?: string,
+  ) {
+    return this.extService.listInProcessRejections({ itemId, supplierId, status });
+  }
+
+  @Post('in-process-rejections')
+  createInProcessRejection(@Body() body: any, @Request() req: any) {
+    const origin = req?.headers?.origin || (req?.headers?.host ? `${req.protocol || 'https'}://${req.headers.host}` : undefined);
+    return this.extService.createInProcessRejection(body, req.user, origin);
+  }
+
+  @Patch('in-process-rejections/:id/review')
+  updateRejectionReviewStatus(@Param('id') id: string, @Body() body: any, @Request() req: any) {
+    return this.extService.updateRejectionReviewStatus(assertUuid(id, 'In-Process Rejection'), body, req.user);
+  }
+
   @Get('iqc')
   listIqcQueue(
     @Query('status') status?: string,
@@ -222,23 +302,25 @@ export class RmStoreController {
 
   @Post('iqc/:gateEntryId/inspect')
   submitIqcInspection(@Param('gateEntryId') gateEntryId: string, @Body() body: any, @Request() req: any) {
-    return this.service.submitIqcInspection(gateEntryId, body, req.user);
+    return this.service.submitIqcInspection(assertUuid(gateEntryId, 'Gate Entry'), body, req.user);
   }
 
   @Patch('batches/:batchId/release-hold')
   releaseHoldBatch(@Param('batchId') batchId: string, @Body() body: any, @Request() req: any) {
-    return this.service.releaseHoldBatch(batchId, body, req.user);
+    return this.service.releaseHoldBatch(assertUuid(batchId, 'Batch'), body, req.user);
   }
 
-  // Inventory & Ledger (4)
+  // Inventory & Ledger (4 / Module 3)
   @Get('inventory')
   getInventoryOverview(
     @Query('search') search?: string,
     @Query('categoryId') categoryId?: string,
+    @Query('subCategory1') subCategory1?: string,
+    @Query('subCategory2') subCategory2?: string,
     @Query('bucket') bucket?: string,
     @Request() req?: any,
   ) {
-    return this.service.getInventoryOverview({ search, categoryId, bucket }, req?.user?.id);
+    return this.service.getInventoryOverview({ search, categoryId, subCategory1, subCategory2, bucket }, req?.user?.id);
   }
 
   @Get('transactions')
@@ -255,16 +337,38 @@ export class RmStoreController {
     return this.service.getTransactions({ itemId, bucket, txType, date, month, year, dateFrom, dateTo });
   }
 
-  // Issue & Return (5)
+  // Issue & Return (5 / Module 4)
   @Get('issues')
   listIssues(
     @Query('itemId') itemId?: string,
+    @Query('categoryId') categoryId?: string,
+    @Query('subCategory1') subCategory1?: string,
+    @Query('subCategory2') subCategory2?: string,
     @Query('departmentId') departmentId?: string,
     @Query('jobCardId') jobCardId?: string,
+    @Query('issueNo') issueNo?: string,
     @Query('date') date?: string,
+    @Query('dateFrom') dateFrom?: string,
+    @Query('dateTo') dateTo?: string,
+    @Query('timeFrom') timeFrom?: string,
+    @Query('timeTo') timeTo?: string,
     @Query('month') month?: string,
   ) {
-    return this.service.listIssues({ itemId, departmentId, jobCardId, date, month });
+    return this.service.listIssues({
+      itemId,
+      categoryId,
+      subCategory1,
+      subCategory2,
+      departmentId,
+      jobCardId,
+      issueNo,
+      date,
+      dateFrom,
+      dateTo,
+      timeFrom,
+      timeTo,
+      month,
+    });
   }
 
   @Post('issues')
@@ -287,13 +391,63 @@ export class RmStoreController {
     return this.service.createReturn(body, req.user);
   }
 
-  // Shelf Life (6)
+  // Shelf Life (6 / Module 5)
   @Get('shelf-life')
   getShelfLifeOverview(@Query('categoryId') categoryId?: string, @Request() req?: any) {
     return this.service.getShelfLifeOverview({ categoryId }, req?.user?.id);
   }
 
-  // Scrap (7)
+  @Get('expiry-extensions')
+  listExpiryExtensions(@Query('status') status?: string) {
+    return this.extService.listExpiryExtensions(status);
+  }
+
+  @Post('expiry-extensions')
+  createExpiryExtension(@Body() body: any, @Request() req: any) {
+    return this.extService.createExpiryExtension(body, req.user);
+  }
+
+  @Patch('expiry-extensions/:id/decision')
+  decideExpiryExtension(@Param('id') id: string, @Body() body: any, @Request() req: any) {
+    return this.extService.decideExpiryExtension(assertUuid(id, 'Expiry Extension'), body, req.user);
+  }
+
+  // Scrap (7 / Module 6)
+  @Get('scraps/eligible-expired')
+  getEligibleExpiredBatchesForScrap() {
+    return this.extService.getEligibleExpiredBatchesForScrap();
+  }
+
+  @Get('scraps/extended')
+  listExtendedScraps(
+    @Query('date') date?: string,
+    @Query('dateFrom') dateFrom?: string,
+    @Query('dateTo') dateTo?: string,
+    @Query('month') month?: string,
+    @Query('status') status?: string,
+    @Query('scrapMaterialName') scrapMaterialName?: string,
+    @Query('scrapProcess') scrapProcess?: string,
+    @Query('purchasingBusinessName') purchasingBusinessName?: string,
+    @Query('scrapNo') scrapNo?: string,
+  ) {
+    return this.extService.listExtendedScraps({
+      date,
+      dateFrom,
+      dateTo,
+      month,
+      status,
+      scrapMaterialName,
+      scrapProcess,
+      purchasingBusinessName,
+      scrapNo,
+    });
+  }
+
+  @Post('scraps/extended')
+  createExtendedScrap(@Body() body: any, @Request() req: any) {
+    return this.extService.createExtendedScrap(body, req.user);
+  }
+
   @Get('scraps')
   listScraps(
     @Query('status') status?: string,
@@ -310,17 +464,51 @@ export class RmStoreController {
 
   @Patch('scraps/:id/status')
   updateScrapStatus(@Param('id') id: string, @Body() body: any, @Request() req: any) {
-    return this.service.updateScrapStatus(id, body, req.user);
+    return this.service.updateScrapStatus(assertUuid(id, 'Scrap'), body, req.user);
   }
 
-  // Purchase Requests (E)
+  // Purchase Requests (E / Module 10 & 11)
+  @Get('purchase-requests/open-po-pi')
+  getOpenPoPiList(@Query('type') type?: string) {
+    return this.extService.getOpenPoPiList(type);
+  }
+
+  @Get('purchase-requests/dashboard')
+  getPurchaseRequestDashboard() {
+    return this.service.getPurchaseRequestDashboard();
+  }
+
   @Get('purchase-requests')
   listPurchaseRequests(
     @Query('status') status?: string,
     @Query('departmentId') departmentId?: string,
+    @Query('departmentName') departmentName?: string,
     @Query('itemId') itemId?: string,
+    @Query('purchaserName') purchaserName?: string,
+    @Query('requestedByName') requestedByName?: string,
+    @Query('priority') priority?: string,
+    @Query('purchaseType') purchaseType?: string,
+    @Query('dateFrom') dateFrom?: string,
+    @Query('dateTo') dateTo?: string,
+    @Query('targetDate') targetDate?: string,
+    @Query('search') search?: string,
+    @Query('sortBy') sortBy?: string,
   ) {
-    return this.service.listPurchaseRequests({ status, departmentId, itemId });
+    return this.service.listPurchaseRequests({
+      status,
+      departmentId,
+      departmentName,
+      itemId,
+      purchaserName,
+      requestedByName,
+      priority,
+      purchaseType,
+      dateFrom,
+      dateTo,
+      targetDate,
+      search,
+      sortBy,
+    });
   }
 
   @Post('purchase-requests')
@@ -330,7 +518,7 @@ export class RmStoreController {
 
   @Patch('purchase-requests/:id/status')
   updatePurchaseRequestStatus(@Param('id') id: string, @Body() body: any, @Request() req: any) {
-    return this.service.updatePurchaseRequestStatus(id, body, req.user);
+    return this.service.updatePurchaseRequestStatus(assertUuid(id, 'Purchase Request'), body, req.user);
   }
 
   // Consumption Monitoring (D)

@@ -5,13 +5,17 @@ import Link from 'next/link';
 import { History, X } from 'lucide-react';
 import { rmFetchJson as fetchApi } from '@/components/rm-store/rm-utils';
 import { RmStoreHeader } from '@/components/rm-store/RmStoreHeader';
+import { RmHierarchySelect } from '@/components/rm-store/RmHierarchySelect';
 import { canRmEditIqc, formatCurrency, formatDate, formatDateTime, formatQty, RM_STATUS_BADGE } from '@/components/rm-store/rm-utils';
 
 export default function RmInventoryPage() {
   const [rows, setRows] = useState<any[]>([]);
+  const [allItems, setAllItems] = useState<any[]>([]);
   const [categories, setCategories] = useState<any[]>([]);
   const [search, setSearch] = useState('');
   const [categoryId, setCategoryId] = useState('');
+  const [subCategory1, setSubCategory1] = useState('');
+  const [subCategory2, setSubCategory2] = useState('');
   const [bucket, setBucket] = useState('ALL');
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState('');
@@ -33,19 +37,23 @@ export default function RmInventoryPage() {
       const qs = new URLSearchParams();
       if (search) qs.set('search', search);
       if (categoryId) qs.set('categoryId', categoryId);
+      if (subCategory1) qs.set('subCategory1', subCategory1);
+      if (subCategory2) qs.set('subCategory2', subCategory2);
       if (bucket !== 'ALL') qs.set('bucket', bucket);
-      const [inv, cats] = await Promise.all([
+      const [inv, cats, itemList] = await Promise.all([
         fetchApi(`/rm-store/inventory${qs.toString() ? `?${qs}` : ''}`),
         fetchApi('/rm-store/categories'),
+        fetchApi('/rm-store/items'),
       ]);
       setRows(Array.isArray(inv) ? inv : []);
       setCategories(Array.isArray(cats) ? cats : []);
+      setAllItems(Array.isArray(itemList) ? itemList : []);
     } catch (err: any) {
       setError(err?.message || 'Failed to load inventory');
     } finally {
       setIsLoading(false);
     }
-  }, [search, categoryId, bucket]);
+  }, [search, categoryId, subCategory1, subCategory2, bucket]);
 
   useEffect(() => {
     loadData();
@@ -86,11 +94,18 @@ export default function RmInventoryPage() {
       {error && <div className="bg-rose-50 border border-rose-200 text-rose-800 px-4 py-2 rounded-lg text-xs font-semibold">{error}</div>}
 
       <div className="bg-white border border-slate-200 rounded-xl p-3 flex flex-wrap items-center gap-2.5 text-xs">
-        <input placeholder="Search item code / name..." value={search} onChange={(e) => setSearch(e.target.value)} className="px-3 py-1.5 border border-slate-200 rounded-lg min-w-[220px]" />
-        <select value={categoryId} onChange={(e) => setCategoryId(e.target.value)} className="px-3 py-1.5 border border-slate-200 rounded-lg">
-          <option value="">All Categories</option>
-          {categories.map((c) => <option key={c.id} value={c.id}>{c.code} — {c.name}</option>)}
-        </select>
+        <input placeholder="Search item code / name..." value={search} onChange={(e) => setSearch(e.target.value)} className="px-3 py-1.5 border border-slate-200 rounded-lg min-w-[200px]" />
+        <RmHierarchySelect
+          compact
+          categories={categories}
+          items={allItems}
+          categoryId={categoryId}
+          subCategory1={subCategory1}
+          subCategory2={subCategory2}
+          onCategoryChange={setCategoryId}
+          onSubCat1Change={setSubCategory1}
+          onSubCat2Change={setSubCategory2}
+        />
         <div className="flex items-center gap-1 ml-auto flex-wrap">
           {['ALL', 'HOLD', 'REJECTED', 'EXPIRED', 'SCRAP'].map((b) => (
             <button key={b} type="button" onClick={() => setBucket(b)} className={`px-2.5 py-1 rounded text-[11px] font-semibold border cursor-pointer ${bucket === b ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-600 border-slate-200'}`}>

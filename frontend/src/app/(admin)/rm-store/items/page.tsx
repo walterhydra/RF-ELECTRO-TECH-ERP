@@ -12,6 +12,7 @@ import {
   isRmSuperAdmin,
   resolveRmUploadUrl,
   RM_STATUS_BADGE,
+  RM_UOMS,
   rmFetchJson as fetchApi,
 } from '@/components/rm-store/rm-utils';
 import { RmStoreHeader } from '@/components/rm-store/RmStoreHeader';
@@ -30,6 +31,7 @@ const EMPTY_FORM = {
   nearExpiryDays: '30',
   leadTimeDays: '',
   hasExpiryCondition: false,
+  iqcRequired: true,
   storageLocation: '',
   preferredSupplierId: '',
   unitPrice: '0',
@@ -88,6 +90,7 @@ function parseCsvRows(text: string): Array<Record<string, string>> {
     if (norm === 'nearexpirydays' || norm === 'nearexpiry') return 'nearExpiryDays';
     if (norm === 'leadtimedays' || norm === 'leadtime') return 'leadTimeDays';
     if (norm === 'hasexpirycondition' || norm === 'expirycondition' || norm === 'expiryapplicable') return 'hasExpiryCondition';
+    if (norm === 'iqcrequired' || norm === 'iqc') return 'iqcRequired';
     if (norm === 'storagelocation' || norm === 'location' || norm === 'rack') return 'storageLocation';
     if (norm === 'preferredsuppliercode' || norm === 'suppliercode') return 'preferredSupplierCode';
     if (norm === 'unitprice' || norm === 'unitpriceinr' || norm === 'rate' || norm === 'price') return 'unitPrice';
@@ -209,7 +212,7 @@ export default function RmItemsPage() {
       const qs = new URLSearchParams();
       if (debouncedSearch.trim()) qs.set('search', debouncedSearch.trim());
       if (categoryId) qs.set('categoryId', categoryId);
-      if (stockStatus) qs.set('stockStatus', stockStatus);
+      if (stockStatus && stockStatus !== 'ABOVE_MAX') qs.set('stockStatus', stockStatus);
       const its = await fetchApi(`/rm-store/items${qs.toString() ? `?${qs}` : ''}`);
       if (reqId !== listReqIdRef.current) return;
       setItems(Array.isArray(its) ? its : []);
@@ -415,6 +418,7 @@ export default function RmItemsPage() {
         'nearExpiryDays',
         'leadTimeDays',
         'hasExpiryCondition',
+        'iqcRequired',
         'storageLocation',
         'preferredSupplierCode',
         'unitPrice',
@@ -434,6 +438,7 @@ export default function RmItemsPage() {
         it.nearExpiryDays ?? 30,
         it.leadTimeDays ?? '',
         it.hasExpiryCondition ? 'YES' : 'NO',
+        it.iqcRequired !== false ? 'YES' : 'NO',
         it.storageLocation || '',
         it.preferredSupplier?.supplierCode || '',
         it.unitPrice ?? 0,
@@ -522,6 +527,7 @@ export default function RmItemsPage() {
     const list = items.filter((it) => {
       if (statusFilter === 'ACTIVE' && it.isActive === false) return false;
       if (statusFilter === 'INACTIVE' && it.isActive !== false) return false;
+      if (stockStatus === 'ABOVE_MAX' && !(Number(it.maxStockLevel || 0) > 0 && Number(it.liveQty || 0) > Number(it.maxStockLevel || 0))) return false;
       if (subCat1Filter && String(it.subCategory1 || '').trim().toUpperCase() !== subCat1Filter.trim().toUpperCase()) return false;
       if (subCat2Filter && String(it.subCategory2 || '').trim().toUpperCase() !== subCat2Filter.trim().toUpperCase()) return false;
       return true;
@@ -683,6 +689,7 @@ export default function RmItemsPage() {
       nearExpiryDays: String(it.nearExpiryDays ?? 30),
       leadTimeDays: it.leadTimeDays != null ? String(it.leadTimeDays) : '',
       hasExpiryCondition: Boolean(it.hasExpiryCondition),
+      iqcRequired: it.iqcRequired !== false,
       storageLocation: it.storageLocation || '',
       preferredSupplierId: it.preferredSupplierId || '',
       unitPrice: String(it.unitPrice ?? 0),
@@ -729,6 +736,7 @@ export default function RmItemsPage() {
         nearExpiryDays: nearExpiry,
         leadTimeDays: leadTime,
         hasExpiryCondition: Boolean(form.hasExpiryCondition),
+        iqcRequired: Boolean(form.iqcRequired),
         preferredSupplierId: form.preferredSupplierId || null,
         unitPrice,
         standardConsumptionPerSqm: stdCons,
@@ -827,6 +835,7 @@ export default function RmItemsPage() {
           <option value="OUT">Out of Stock (0)</option>
           <option value="BELOW_MIN">Below Min Stock</option>
           <option value="BELOW_AVG">Below Avg Stock</option>
+          <option value="ABOVE_MAX">Above Max Stock</option>
         </select>
         <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="px-3 py-1.5 border border-slate-200 rounded-lg">
           <option value="ACTIVE">Active Only</option>
@@ -898,13 +907,17 @@ export default function RmItemsPage() {
                   </td>
                   <td className={`py-3 px-3 text-right font-mono font-bold ${it.isOutOfStock ? 'text-rose-600' : it.isBelowMin ? 'text-amber-600' : 'text-emerald-700'}`}>
                     {quickEditMode && d ? (
-                      <input
-                        list="rm-uom-options"
+                      <select
                         value={d.uom}
-                        onChange={(e) => updateDraft(it.id, it, 'uom', e.target.value.toUpperCase())}
-                        className="w-20 px-1.5 py-1 border border-amber-300 rounded text-xs font-mono uppercase text-slate-900 bg-white"
+                        onChange={(e) => updateDraft(it.id, it, 'uom', e.target.value)}
+                        className="w-20 px-1 py-1 border border-amber-300 rounded text-xs text-slate-900 bg-white"
                         title="UOM"
-                      />
+                      >
+                        {RM_UOMS.map((u) => <option key={u} value={u}>{u}</option>)}
+                        {!RM_UOMS.some((u) => u.toUpperCase() === String(d.uom || '').toUpperCase()) && d.uom && (
+                          <option value={d.uom}>{d.uom}</option>
+                        )}
+                      </select>
                     ) : (
                       formatQty(it.liveQty, it.uom)
                     )}
@@ -922,7 +935,10 @@ export default function RmItemsPage() {
                   </td>
                   <td className="py-3 px-3 text-right font-mono">
                     <div>{it.leadTimeDays != null ? `${it.leadTimeDays}d lead` : '—'}</div>
-                    <div className="mt-0.5 flex items-center justify-end gap-1">
+                    <div className="mt-0.5 flex items-center justify-end gap-1 flex-wrap">
+                      <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold border ${it.iqcRequired !== false ? 'bg-violet-50 text-violet-800 border-violet-200' : 'bg-sky-50 text-sky-700 border-sky-200'}`}>
+                        {it.iqcRequired !== false ? 'IQC' : 'DIRECT'}
+                      </span>
                       <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold border ${it.hasExpiryCondition ? 'bg-amber-50 text-amber-800 border-amber-200' : 'bg-slate-50 text-slate-500 border-slate-200'}`}>
                         {it.hasExpiryCondition ? 'EXP: YES' : 'EXP: NO'}
                       </span>
@@ -1035,9 +1051,9 @@ export default function RmItemsPage() {
         </div>
       </div>
 
-      {/* Shared UOM datalist available for both inline Quick Edit & Modal */}
+      {/* Shared UOM datalist restricted to the 6 approved units */}
       <datalist id="rm-uom-options">
-        {['NOS', 'PCS', 'SHEET', 'KG', 'GM', 'LTR', 'ML', 'ROLL', 'BOX', 'SET', 'PKT', 'SQM', 'MTR', 'PAIR', 'BOTTLE'].map((u) => (
+        {RM_UOMS.map((u) => (
           <option key={u} value={u} />
         ))}
       </datalist>
@@ -1225,7 +1241,12 @@ export default function RmItemsPage() {
               </div>
               <label className="space-y-1">
                 <span className="font-semibold">UOM (Unit of Measurement) *</span>
-                <input list="rm-uom-options" required value={form.uom} onChange={(e) => setForm({ ...form, uom: e.target.value.toUpperCase() })} placeholder="NOS, KG, LTR, SHEET, SQM" className="w-full px-3 py-2 border border-slate-200 rounded-lg uppercase" />
+                <select required value={form.uom} onChange={(e) => setForm({ ...form, uom: e.target.value })} className="w-full px-3 py-2 border border-slate-200 rounded-lg bg-white">
+                  {RM_UOMS.map((u) => <option key={u} value={u}>{u}</option>)}
+                  {!RM_UOMS.some((u) => u.toUpperCase() === String(form.uom || '').toUpperCase()) && form.uom && (
+                    <option value={form.uom}>{form.uom} (Existing)</option>
+                  )}
+                </select>
               </label>
               <div className="grid grid-cols-3 gap-2 sm:col-span-2">
                 <label className="space-y-1">
@@ -1245,17 +1266,32 @@ export default function RmItemsPage() {
                 <span className="font-semibold">Lead Time (Days)</span>
                 <input type="number" min="0" value={form.leadTimeDays} onChange={(e) => setForm({ ...form, leadTimeDays: e.target.value })} placeholder="Days to procure" className="w-full px-3 py-2 border border-slate-200 rounded-lg" />
               </label>
-              <label className="space-y-1">
-                <span className="font-semibold">Expiry Condition</span>
-                <select
-                  value={form.hasExpiryCondition ? 'YES' : 'NO'}
-                  onChange={(e) => setForm({ ...form, hasExpiryCondition: e.target.value === 'YES' })}
-                  className="w-full px-3 py-2 border border-slate-200 rounded-lg bg-white"
-                >
-                  <option value="NO">No — Mfg/Expiry Optional in Gate Entry</option>
-                  <option value="YES">Yes — Mfg & Expiry Mandatory in Gate Entry</option>
-                </select>
-              </label>
+              <div className="sm:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <label className="flex items-start gap-2.5 p-3 rounded-lg border border-violet-200 bg-violet-50/40 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(form.iqcRequired)}
+                    onChange={(e) => setForm({ ...form, iqcRequired: e.target.checked })}
+                    className="w-4 h-4 mt-0.5 accent-violet-700"
+                  />
+                  <div>
+                    <div className="font-semibold text-violet-950">IQC Required</div>
+                    <div className="text-[10px] text-violet-800/80">Checked → Routes to IQC after Store Verification. Unchecked → Moves directly to Store.</div>
+                  </div>
+                </label>
+                <label className="flex items-start gap-2.5 p-3 rounded-lg border border-amber-200 bg-amber-50/40 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(form.hasExpiryCondition)}
+                    onChange={(e) => setForm({ ...form, hasExpiryCondition: e.target.checked })}
+                    className="w-4 h-4 mt-0.5 accent-amber-600"
+                  />
+                  <div>
+                    <div className="font-semibold text-amber-950">Expiry Condition</div>
+                    <div className="text-[10px] text-amber-800/80">Checked → Mfg Date &amp; Expiry Date mandatory during Gate Entry. Unchecked → Optional.</div>
+                  </div>
+                </label>
+              </div>
               <label className="space-y-1">
                 <span className="font-semibold">Shelf Life (Days, if applicable)</span>
                 <input type="number" min="1" value={form.shelfLifeDays} onChange={(e) => setForm({ ...form, shelfLifeDays: e.target.value })} className="w-full px-3 py-2 border border-slate-200 rounded-lg" />
@@ -1345,6 +1381,7 @@ export default function RmItemsPage() {
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] bg-slate-50 border border-slate-200 rounded-lg p-2.5">
               <div><span className="text-slate-500">Min / Avg / Max:</span> <strong className="font-mono">{detail.minStockLevel} / {detail.avgStockLevel} / {detail.maxStockLevel}</strong></div>
               <div><span className="text-slate-500">Lead Time:</span> <strong className="font-mono">{detail.leadTimeDays != null ? `${detail.leadTimeDays} days` : '—'}</strong></div>
+              <div><span className="text-slate-500">IQC Routing:</span> <strong className={detail.iqcRequired !== false ? 'text-violet-700' : 'text-sky-700'}>{detail.iqcRequired !== false ? 'Mandatory IQC' : 'Direct to Store'}</strong></div>
               <div><span className="text-slate-500">Expiry Condition:</span> <strong className={detail.hasExpiryCondition ? 'text-amber-700' : 'text-slate-700'}>{detail.hasExpiryCondition ? 'YES (Mandatory at Gate)' : 'NO (Optional)'}</strong></div>
               <div><span className="text-slate-500">Shelf Life:</span> <strong className="font-mono">{detail.shelfLifeDays ? `${detail.shelfLifeDays} days` : 'N/A'}</strong></div>
             </div>

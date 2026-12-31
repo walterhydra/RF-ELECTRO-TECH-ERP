@@ -6,6 +6,7 @@ import {
   Package,
   AlertTriangle,
   TrendingDown,
+  TrendingUp,
   ClipboardCheck,
   ShoppingBag,
   Clock,
@@ -97,6 +98,15 @@ export default function RmStoreDashboardPage() {
       icon: TrendingDown,
       tone: 'bg-white border-slate-200 text-slate-900',
       iconTone: 'text-orange-700 bg-orange-100',
+    },
+    {
+      label: 'Above Maximum Stock',
+      value: m.aboveMaxCount || 0,
+      sub: 'Exceeds configured max level',
+      href: '/rm-store/items?stockStatus=ABOVE_MAX',
+      icon: TrendingUp,
+      tone: (m.aboveMaxCount || 0) > 0 ? 'bg-indigo-50/70 border-indigo-200 text-indigo-950' : 'bg-white border-slate-200 text-slate-900',
+      iconTone: 'text-indigo-700 bg-indigo-100',
     },
     {
       label: 'Pending for IQC',

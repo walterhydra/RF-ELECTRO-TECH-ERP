@@ -73,6 +73,116 @@ export const RM_TRANSPORT_MODES = [
   'Container with Truck',
 ] as const;
 
+export const RM_PROCESS_DEPARTMENTS = [
+  'SHEARING',
+  'DRILLING',
+  'CIRCUIT PRINT & ETCH',
+  'CCD',
+  'AVI / QC',
+  'MASKING PRINT',
+  'LEGEND PRINT',
+  'TOOL',
+  'ROUTING',
+  'V-CUT',
+  'BBT',
+  'OSP',
+  'LACQUER',
+  'HAL',
+  'FQC (AI)',
+  'PDI-AQL',
+  'PACKING',
+  'DISPATCH',
+  'DRILL QC',
+  'DML LINE',
+  'PIT',
+  'PLATING',
+  'ETCHING',
+  'AVI',
+  'SS QC',
+  'PISM',
+  'PISM QC',
+  'PCC',
+  'CAM',
+  'MAINTENANCE',
+  'MARKETING',
+  'ETP',
+] as const;
+
+export const RM_PURCHASERS = [
+  'Paramveer Singh',
+  'Robin Singh',
+  'Manit Rathi',
+  'Chanchal',
+  'P. Lalpesh',
+  'Dinesh Rana',
+  'KP Giri',
+  'Amit',
+  'Mukhvinder Gill',
+  'Varun',
+] as const;
+
+export const RM_UOMS = ['KG', 'Gram', 'Sheet', 'Ltr', 'Nos', 'Pair'] as const;
+
+export const RM_PREDEFINED_SCRAP_MATERIALS = [
+  'Spent Ammonia',
+  'Spent HCl',
+  'NG Photo Tool',
+  'Solder & Copper Dust',
+  'DS FR-4 Laminate Scrap',
+  'SS MCPCB Laminate Scrap',
+  'SS CEM-1 Laminate Scrap',
+  'MCPCB PNL Border Scrap',
+  'FR-4 PNL Border Scrap',
+  'PIT Film Scrap',
+  'Rejected PCB Scrap',
+  'Other Metal Scrap',
+  'PIT Fixture Scrap',
+  'Other Plastic Scrap',
+  'Copper Damage Scrap',
+] as const;
+
+export const RM_PR_PRIORITIES = [
+  { key: 'TOP_MOST_URGENT', label: 'Top Most Urgent', cls: 'bg-rose-100 text-rose-800 border-rose-300' },
+  { key: 'VERY_URGENT', label: 'Very Urgent', cls: 'bg-orange-100 text-orange-800 border-orange-300' },
+  { key: 'URGENT', label: 'Urgent', cls: 'bg-amber-100 text-amber-800 border-amber-300' },
+  { key: 'NORMAL', label: 'Normal', cls: 'bg-blue-50 text-blue-700 border-blue-200' },
+  { key: 'ANYTIME', label: 'Anytime', cls: 'bg-slate-100 text-slate-600 border-slate-200' },
+] as const;
+
+export const RM_PR_STATUS_OPTIONS = [
+  'PENDING',
+  'ASSIGNED_TO_PURCHASER',
+  'UNDER_PROCESS',
+  'PO_GENERATED',
+  'PI_RECEIVED',
+  'PARTIALLY_RECEIVED',
+  'COMPLETED',
+  'REJECTED',
+  'CANCELLED',
+] as const;
+
+export const RM_SUPPLIER_RESPONSE_STATUSES = [
+  'RESPONSE_PENDING',
+  'RESPONSE_RECEIVED',
+  'UNDER_REVIEW',
+  'ACCEPTED',
+  'FURTHER_CLARIFICATION_REQUIRED',
+] as const;
+
+export function formatPendingAge(fromDate?: string | Date | null, toDate?: string | Date | null): string {
+  if (!fromDate) return '—';
+  const start = new Date(fromDate).getTime();
+  const end = toDate ? new Date(toDate).getTime() : Date.now();
+  if (isNaN(start) || isNaN(end) || end < start) return '0h';
+  const mins = Math.floor((end - start) / 60000);
+  const d = Math.floor(mins / (60 * 24));
+  const h = Math.floor((mins % (60 * 24)) / 60);
+  const m = mins % 60;
+  if (d > 0) return `${d}d ${h}h`;
+  if (h > 0) return `${h}h ${m}m`;
+  return `${m}m`;
+}
+
 export const RM_IQC_CATEGORY_CODES = new Set(['RFMS1', 'RFMS3']);
 
 export function isRmIqcRequiredCategory(categoryCode?: string | null): boolean {
@@ -186,6 +296,20 @@ export const RM_STATUS_BADGE: Record<string, string> = {
   PENDING_APPROVAL: 'bg-amber-50 text-amber-700 border-amber-200',
   HOLD: 'bg-amber-50 text-amber-700 border-amber-200',
   PO_PLACED: 'bg-blue-50 text-blue-700 border-blue-200',
+  PO_GENERATED: 'bg-blue-50 text-blue-700 border-blue-200',
+  PI_RECEIVED: 'bg-cyan-50 text-cyan-700 border-cyan-200',
+  ASSIGNED_TO_PURCHASER: 'bg-indigo-50 text-indigo-700 border-indigo-200',
+  UNDER_PROCESS: 'bg-violet-50 text-violet-700 border-violet-200',
+  PARTIALLY_RECEIVED: 'bg-teal-50 text-teal-700 border-teal-200',
+  CANCELLED: 'bg-slate-100 text-slate-500 border-slate-200',
+  RSUP: 'bg-amber-50 text-amber-800 border-amber-200',
+  ASUP: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+  BSUP: 'bg-rose-50 text-rose-700 border-rose-200',
+  RESPONSE_PENDING: 'bg-amber-50 text-amber-700 border-amber-200',
+  RESPONSE_RECEIVED: 'bg-blue-50 text-blue-700 border-blue-200',
+  UNDER_REVIEW: 'bg-violet-50 text-violet-700 border-violet-200',
+  ACCEPTED: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+  FURTHER_CLARIFICATION_REQUIRED: 'bg-orange-50 text-orange-700 border-orange-200',
   NOT_READY: 'bg-slate-100 text-slate-500 border-slate-200',
   NOT_REQUIRED: 'bg-slate-100 text-slate-500 border-slate-200',
   MISMATCH: 'bg-rose-50 text-rose-700 border-rose-200',

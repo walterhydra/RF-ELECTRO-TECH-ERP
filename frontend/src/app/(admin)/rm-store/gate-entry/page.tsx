@@ -23,6 +23,7 @@ import {
   fileToBase64,
   formatDate,
   formatDateTime,
+  formatPendingAge,
   formatQty,
   isRmIqcRequiredCategory,
   isRmSuperAdmin,
@@ -87,6 +88,7 @@ export default function RmGateEntryPage() {
   const [items, setItems] = useState<any[]>([]);
   const [categories, setCategories] = useState<any[]>([]);
   const [suppliers, setSuppliers] = useState<any[]>([]);
+  const [openPoPiList, setOpenPoPiList] = useState<any[]>([]);
 
   const [dateFilter, setDateFilter] = useState('');
   const [monthFilter, setMonthFilter] = useState('');
@@ -105,6 +107,10 @@ export default function RmGateEntryPage() {
   // Create Gate Entry modal
   const [showCreate, setShowCreate] = useState(false);
   const [headerForm, setHeaderForm] = useState({
+    orderType: 'WITHOUT_PO_PI' as 'WITHOUT_PO_PI' | 'WITH_PO' | 'WITH_PI',
+    purchaseRequestId: '',
+    poRefNo: '',
+    piRefNo: '',
     supplierId: '',
     companyName: '',
     invoiceNo: '',
@@ -167,14 +173,16 @@ export default function RmGateEntryPage() {
       if (routingFilter && routingFilter !== 'ALL') qs.set('routingType', routingFilter);
       if (purchaseFilter && purchaseFilter !== 'ALL') qs.set('purchaseApprovalStatus', purchaseFilter);
 
-      const [rows, lookups] = await Promise.all([
+      const [rows, lookups, poPi] = await Promise.all([
         fetchApi(`/rm-store/gate-entries${qs.toString() ? `?${qs}` : ''}`),
         fetchApi('/rm-store/lookups'),
+        fetchApi('/rm-store/purchase-requests/open-po-pi'),
       ]);
       setEntries(Array.isArray(rows) ? rows : []);
       setItems(lookups?.items || []);
       setCategories(lookups?.categories || []);
       setSuppliers(lookups?.suppliers || []);
+      setOpenPoPiList(Array.isArray(poPi) ? poPi : []);
     } catch (err: any) {
       setError(err?.message || 'Failed to load gate entries');
     } finally {
@@ -218,9 +226,16 @@ export default function RmGateEntryPage() {
     setTimeout(() => setSuccessMsg((prev) => (prev === msg ? '' : prev)), 4000);
   };
 
+  const itemNeedsIqc = (it?: any) =>
+    it && typeof it.iqcRequired === 'boolean' ? it.iqcRequired : isRmIqcRequiredCategory(it?.category?.code);
+
   const openCreateModal = () => {
     setModalError('');
     setHeaderForm({
+      orderType: 'WITHOUT_PO_PI',
+      purchaseRequestId: '',
+      poRefNo: '',
+      piRefNo: '',
       supplierId: '',
       companyName: '',
       invoiceNo: '',
@@ -420,7 +435,7 @@ export default function RmGateEntryPage() {
       flashSuccess(
         verifyWillRaiseIssue
           ? `Issue recorded for ${verifyTarget.line.item?.itemCode}. Approval request sent to Purchase Team.`
-          : isRmIqcRequiredCategory(verifyTarget.line.item?.category?.code)
+          : itemNeedsIqc(verifyTarget.line.item)
             ? `Verified OK — ${verifyTarget.line.item?.itemCode} auto-routed to IQC Pending.`
             : `Verified OK — ${verifyTarget.line.item?.itemCode} posted directly to Live Store Inventory.`,
       );
@@ -847,6 +862,78 @@ export default function RmGateEntryPage() {
               </div>
             )}
 
+            {/* Order Type Selection (Module 10) */}
+            <div className="bg-indigo-50/50 border border-indigo-200 rounded-xl p-3.5 space-y-3 text-xs">
+              <div className="text-[11px] font-bold uppercase tracking-wide text-indigo-900">Purchase Order / PI Reference</div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <label className="space-y-1">
+                  <span className="font-semibold text-slate-700">Order Type *</span>
+                  <select
+                    value={headerForm.orderType}
+                    onChange={(e) =>
+                      setHeaderForm({
+                        ...headerForm,
+                        orderType: e.target.value as any,
+                        purchaseRequestId: '',
+                        poRefNo: '',
+                        piRefNo: '',
+                      })
+                    }
+                    className="w-full px-3 py-2 border border-slate-200 rounded-lg bg-white"
+                  >
+                    <option value="WITHOUT_PO_PI">Order Without PO / PI</option>
+                    <option value="WITH_PO">Order With PO</option>
+                    <option value="WITH_PI">Order With PI</option>
+                  </select>
+                </label>
+                {headerForm.orderType !== 'WITHOUT_PO_PI' && (
+                  <label className="space-y-1">
+                    <span className="font-semibold text-indigo-900">
+                      Select {headerForm.orderType === 'WITH_PO' ? 'PO Number' : 'PI Number'} *
+                    </span>
+                    <select
+                      required
+                      value={headerForm.purchaseRequestId}
+                      onChange={(e) => {
+                        const pr = openPoPiList.find((x) => x.id === e.target.value);
+                        setHeaderForm({
+                          ...headerForm,
+                          purchaseRequestId: e.target.value,
+                          poRefNo: headerForm.orderType === 'WITH_PO' ? pr?.poNo || pr?.prNo || '' : '',
+                          piRefNo: headerForm.orderType === 'WITH_PI' ? pr?.piNo || pr?.prNo || '' : '',
+                          supplierId: pr?.supplierId || headerForm.supplierId,
+                          companyName: pr?.supplier?.name || headerForm.companyName,
+                        });
+                        if (pr?.itemId) {
+                          const rem = Math.max(0, Number(pr.orderedQty || pr.requestedQty || 0) - Number(pr.receivedQty || 0));
+                          setLineDrafts((prev) =>
+                            prev.map((ln, idx) =>
+                              idx === 0 ? { ...ln, itemId: pr.itemId, receivedQty: rem > 0 ? String(rem) : ln.receivedQty } : ln,
+                            ),
+                          );
+                        }
+                      }}
+                      className="w-full px-3 py-2 border border-indigo-300 rounded-lg bg-white"
+                    >
+                      <option value="">Select open {headerForm.orderType === 'WITH_PO' ? 'PO' : 'PI'}...</option>
+                      {openPoPiList
+                        .filter((pr) => (headerForm.orderType === 'WITH_PO' ? Boolean(pr.poNo) : Boolean(pr.piNo)))
+                        .map((pr) => {
+                          const ord = Number(pr.orderedQty || pr.requestedQty || 0);
+                          const rec = Number(pr.receivedQty || 0);
+                          const rem = Math.max(0, ord - rec);
+                          return (
+                            <option key={pr.id} value={pr.id}>
+                              {headerForm.orderType === 'WITH_PO' ? pr.poNo : pr.piNo} ({pr.prNo}) — {pr.item?.itemCode || pr.newMaterialName} • Rem: {rem}
+                            </option>
+                          );
+                        })}
+                    </select>
+                  </label>
+                )}
+              </div>
+            </div>
+
             {/* Transport & Invoice Details */}
             <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-3 text-xs">
               <div className="text-[11px] font-bold uppercase tracking-wide text-slate-600">Transport &amp; Invoice Details</div>
@@ -932,7 +1019,7 @@ export default function RmGateEntryPage() {
               {lineDrafts.map((ln, idx) => {
                 const selectedItem = itemById.get(ln.itemId);
                 const expiryRequired = Boolean(selectedItem?.hasExpiryCondition);
-                const needIqc = selectedItem ? isRmIqcRequiredCategory(selectedItem.category?.code) : false;
+                const needIqc = itemNeedsIqc(selectedItem);
                 const filteredItems = ln.categoryFilter ? items.filter((i) => i.categoryId === ln.categoryFilter) : items;
 
                 return (
@@ -1150,8 +1237,8 @@ export default function RmGateEntryPage() {
               <div>
                 Security Received Qty: <strong className="font-mono">{formatQty(verifyTarget.line.receivedQty, verifyTarget.line.item?.uom)}</strong>
               </div>
-              <span className={`px-2 py-0.5 rounded text-[10px] font-bold border ${isRmIqcRequiredCategory(verifyTarget.line.item?.category?.code) ? 'bg-violet-50 text-violet-700 border-violet-200' : 'bg-sky-50 text-sky-700 border-sky-200'}`}>
-                {isRmIqcRequiredCategory(verifyTarget.line.item?.category?.code) ? 'Auto-Route: Mandatory IQC' : 'Auto-Route: Direct Store'}
+              <span className={`px-2 py-0.5 rounded text-[10px] font-bold border ${itemNeedsIqc(verifyTarget.line.item) ? 'bg-violet-50 text-violet-700 border-violet-200' : 'bg-sky-50 text-sky-700 border-sky-200'}`}>
+                {itemNeedsIqc(verifyTarget.line.item) ? 'Auto-Route: Mandatory IQC' : 'Auto-Route: Direct Store'}
               </span>
             </div>
 
@@ -1345,15 +1432,15 @@ export default function RmGateEntryPage() {
               <div className={`px-3 py-2.5 rounded-xl border text-[11px] font-semibold ${
                 verifyWillRaiseIssue
                   ? 'bg-orange-50 border-orange-200 text-orange-800'
-                  : isRmIqcRequiredCategory(verifyTarget.line.item?.category?.code)
+                  : itemNeedsIqc(verifyTarget.line.item)
                     ? 'bg-violet-50 border-violet-200 text-violet-800'
                     : 'bg-sky-50 border-sky-200 text-sky-800'
               }`}>
                 {verifyWillRaiseIssue
                   ? '⚠ Issue detected — status will change to ON HOLD and Approval Request will automatically go to Purchase Team.'
-                  : isRmIqcRequiredCategory(verifyTarget.line.item?.category?.code)
-                    ? '✓ Clean pass — RFMS1 / RFMS3 item will automatically move to IQC Pending.'
-                    : '✓ Clean pass — Non-RM/Non-Chemical item will skip IQC and post directly to Live Store Inventory.'}
+                  : itemNeedsIqc(verifyTarget.line.item)
+                    ? '✓ Clean pass — IQC Required item will automatically move to IQC Pending.'
+                    : '✓ Clean pass — Direct Store item will skip IQC and post directly to Live Store Inventory.'}
               </div>
             </div>
 
@@ -1423,7 +1510,7 @@ export default function RmGateEntryPage() {
                 {([
                   { key: 'HOLD', label: 'Hold', desc: 'Moves to Hold Stock', cls: 'border-amber-400 bg-amber-50 text-amber-900' },
                   { key: 'REJECTED', label: 'Rejection Approved', desc: 'Moves to Rejected Stock', cls: 'border-rose-400 bg-rose-50 text-rose-900' },
-                  { key: 'PASS_UNDER_DEVIATION', label: 'Pass Under Deviation', desc: isRmIqcRequiredCategory(approvalTarget.line.item?.category?.code) ? 'Routes to IQC w/ tag' : 'Posts Direct Store w/ tag', cls: 'border-indigo-400 bg-indigo-50 text-indigo-900' },
+                  { key: 'PASS_UNDER_DEVIATION', label: 'Pass Under Deviation', desc: itemNeedsIqc(approvalTarget.line.item) ? 'Routes to IQC w/ tag' : 'Posts Direct Store w/ tag', cls: 'border-indigo-400 bg-indigo-50 text-indigo-900' },
                 ] as const).map((opt) => (
                   <button
                     key={opt.key}
@@ -1581,6 +1668,29 @@ export default function RmGateEntryPage() {
                           )}
                         </div>
                       )}
+
+                      {/* Module 2C: 6-Stage Automatic Date & Time Tracking */}
+                      <div className="bg-slate-50/80 border border-slate-200 rounded-lg p-2.5 text-[10px] grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+                        {[
+                          { label: '1. Gate Entry', ts: detailEntry.securityCompletedAt || detailEntry.createdAt, waitFrom: null },
+                          { label: '2. Store Verify', ts: li.storeVerifiedAt, waitFrom: detailEntry.securityCompletedAt || detailEntry.createdAt },
+                          { label: '3. Purchase Appr', ts: li.purchaseApprovedAt, waitFrom: li.purchaseApprovalStatus === 'PENDING' ? li.storeVerifiedAt : null },
+                          { label: '4. IQC Inspect', ts: li.iqcInspectedAt, waitFrom: li.iqcStatus === 'PENDING' ? (li.purchaseApprovedAt || li.storeVerifiedAt) : null },
+                          { label: '5. Final Approval', ts: li.finalApprovedAt, waitFrom: null },
+                          { label: '6. Store Stock', ts: li.storeStockPostedAt, waitFrom: null },
+                        ].map((st) => (
+                          <div key={st.label} className="bg-white border border-slate-200 rounded px-2 py-1.5">
+                            <div className="font-bold text-slate-600">{st.label}</div>
+                            {st.ts ? (
+                              <div className="text-emerald-700 font-mono mt-0.5">{formatDateTime(st.ts)}</div>
+                            ) : st.waitFrom ? (
+                              <div className="text-amber-700 font-semibold mt-0.5">Waiting {formatPendingAge(st.waitFrom)}</div>
+                            ) : (
+                              <div className="text-slate-400 mt-0.5">—</div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
 
                       {/* IQC / Direct Store Result */}
                       <div className="text-[11px] flex flex-wrap items-center gap-3 text-slate-600">

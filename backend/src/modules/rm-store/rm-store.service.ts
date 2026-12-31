@@ -11,6 +11,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import {
   buildDateFilter,
   calcDaysRemaining,
+  calcPendingDuration,
   canApproveScrapOrPr,
   canDeleteGateEntry,
   canEditGateEntry,
@@ -23,6 +24,8 @@ import {
   formatDocNumber,
   num,
   resolveRoutingType,
+  RM_PR_PRIORITIES,
+  RM_PR_STATUSES,
   round2,
   saveBase64Upload,
   TRANSPORT_MODES,
@@ -233,7 +236,19 @@ export class RmStoreService {
     const existingOpen = await tx.rmPurchaseRequest.findFirst({
       where: {
         itemId,
-        status: { in: ['PENDING_APPROVAL', 'APPROVED', 'PO_PLACED'] },
+        status: {
+          in: [
+            'PENDING',
+            'ASSIGNED_TO_PURCHASER',
+            'UNDER_PROCESS',
+            'PO_GENERATED',
+            'PI_RECEIVED',
+            'PARTIALLY_RECEIVED',
+            'PENDING_APPROVAL',
+            'APPROVED',
+            'PO_PLACED',
+          ],
+        },
       },
     });
     if (existingOpen) return;
@@ -245,9 +260,11 @@ export class RmStoreService {
       data: {
         prNo,
         itemId,
+        purchaseType: 'EXISTING',
         requestedQty,
         source: 'AUTO_MIN_STOCK',
-        status: 'PENDING_APPROVAL',
+        status: 'PENDING',
+        priority: 'URGENT',
         supplierId: item.preferredSupplierId || null,
         estimatedCost: round2(requestedQty * (item.unitPrice || 0)),
         remarks: `Auto-generated: Live stock (${round2(liveQty)} ${item.uom}) fell below Minimum Stock Level (${item.minStockLevel} ${item.uom}).`,
@@ -382,7 +399,11 @@ export class RmStoreService {
     await this.ensureCategories();
     const [categories, suppliers, departments, items, jobCards] = await Promise.all([
       this.prisma.rmCategory.findMany({ where: { isActive: true }, orderBy: { sortOrder: 'asc' } }),
-      this.prisma.rmSupplier.findMany({ where: { isActive: true }, orderBy: { name: 'asc' }, select: { id: true, supplierCode: true, name: true, gstNo: true } }),
+      this.prisma.rmSupplier.findMany({
+        where: { isActive: true, approvalStatus: { not: 'BSUP' } },
+        orderBy: { name: 'asc' },
+        select: { id: true, supplierCode: true, name: true, gstNo: true, email: true, phone: true, approvalStatus: true },
+      }),
       this.prisma.department.findMany({ where: { isActive: true }, orderBy: { name: 'asc' }, select: { id: true, name: true } }),
       this.prisma.rmItem.findMany({
         where: { isActive: true },
@@ -423,7 +444,19 @@ export class RmStoreService {
       }),
       this.prisma.rmPurchaseRequest.count({
         where: {
-          status: { in: ['PENDING_APPROVAL', 'APPROVED', 'PO_PLACED'] },
+          status: {
+            in: [
+              'PENDING',
+              'ASSIGNED_TO_PURCHASER',
+              'UNDER_PROCESS',
+              'PO_GENERATED',
+              'PI_RECEIVED',
+              'PARTIALLY_RECEIVED',
+              'PENDING_APPROVAL',
+              'APPROVED',
+              'PO_PLACED',
+            ],
+          },
           ...(filters.categoryId ? { item: { categoryId: filters.categoryId } } : {}),
         },
       }),
@@ -475,6 +508,7 @@ export class RmStoreService {
     let outOfStockCount = 0;
     let belowMinCount = 0;
     let belowAvgCount = 0;
+    let aboveMaxCount = 0;
     let totalRejectedBucketQty = 0;
     let totalHoldBucketQty = 0;
     let totalExpiredBucketQty = 0;
@@ -501,9 +535,11 @@ export class RmStoreService {
       const isOut = liveQty <= 0;
       const isBelowMin = item.minStockLevel > 0 && liveQty < item.minStockLevel;
       const isBelowAvg = item.avgStockLevel > 0 && liveQty < item.avgStockLevel;
+      const isAboveMax = item.maxStockLevel > 0 && liveQty > item.maxStockLevel;
       if (isOut) outOfStockCount += 1;
       if (isBelowMin) belowMinCount += 1;
       if (isBelowAvg) belowAvgCount += 1;
+      if (isAboveMax) aboveMaxCount += 1;
 
       const catEntry = categoryMap.get(item.categoryId);
       if (catEntry) {
@@ -550,6 +586,7 @@ export class RmStoreService {
         outOfStockCount,
         belowMinCount,
         belowAvgCount,
+        aboveMaxCount,
         pendingIqcCount,
         pendingPurchaseCount: pendingPrCount,
         pendingVerificationCount,
@@ -587,9 +624,12 @@ export class RmStoreService {
     }
     return this.prisma.rmSupplier.findMany({
       where,
-      orderBy: { name: 'asc' },
+      orderBy: [{ approvalStatus: 'asc' }, { name: 'asc' }],
       include: {
-        _count: { select: { preferredItems: true, gateEntries: true, purchaseRequests: true } },
+        _count: { select: { preferredItems: true, suppliedItems: true, gateEntries: true, purchaseRequests: true } },
+        suppliedItems: { include: { item: { select: { id: true, itemCode: true, itemName: true, uom: true } } } },
+        blockedBy: { select: { name: true, email: true } },
+        approvedBy: { select: { name: true, email: true } },
       },
     });
   }
@@ -599,6 +639,8 @@ export class RmStoreService {
       where: { id },
       include: {
         preferredItems: { include: { category: true, stockBucket: true } },
+        suppliedItems: { include: { item: { include: { category: true, stockBucket: true } } } },
+        performanceReports: { orderBy: { reportMonth: 'desc' }, take: 12 },
         gateEntries: {
           orderBy: { createdAt: 'desc' },
           take: 50,
@@ -655,18 +697,53 @@ export class RmStoreService {
       }
     }
 
-    return this.prisma.rmSupplier.update({
-      where: { id },
-      data: {
-        supplierCode: body.supplierCode ? String(body.supplierCode).trim().toUpperCase() : undefined,
-        name: body.name ? String(body.name).trim() : undefined,
-        contactPerson: body.contactPerson !== undefined ? body.contactPerson?.trim() || null : undefined,
-        phone: body.phone !== undefined ? body.phone?.trim() || null : undefined,
-        email: body.email !== undefined ? body.email?.trim() || null : undefined,
-        gstNo: body.gstNo !== undefined ? body.gstNo?.trim().toUpperCase() || null : undefined,
-        address: body.address !== undefined ? body.address?.trim() || null : undefined,
-        isActive: body.isActive !== undefined ? Boolean(body.isActive) : undefined,
-      },
+    const saveCert = (data: any, fname?: string) => (data ? saveBase64Upload(data, 'certs', fname)?.url || undefined : undefined);
+    const parseOptDate = (v: any, label: string) => {
+      if (v === undefined) return undefined;
+      if (!v) return null;
+      const d = new Date(v);
+      if (isNaN(d.getTime())) throw new BadRequestException(`Invalid ${label} expiry date.`);
+      return d;
+    };
+
+    return this.prisma.$transaction(async (tx) => {
+      const updated = await tx.rmSupplier.update({
+        where: { id },
+        data: {
+          supplierCode: body.supplierCode ? String(body.supplierCode).trim().toUpperCase() : undefined,
+          name: body.name ? String(body.name).trim() : undefined,
+          contactPerson: body.contactPerson !== undefined ? body.contactPerson?.trim() || null : undefined,
+          phone: body.phone !== undefined ? body.phone?.trim() || null : undefined,
+          email: body.email !== undefined ? body.email?.trim() || null : undefined,
+          gstNo: body.gstNo !== undefined ? body.gstNo?.trim().toUpperCase() || null : undefined,
+          msmeNo: body.msmeNo !== undefined ? body.msmeNo?.trim().toUpperCase() || null : undefined,
+          address: body.address !== undefined ? body.address?.trim() || null : undefined,
+          gstCertUrl: saveCert(body.gstCertFile, body.gstCertFileName),
+          msmeCertUrl: saveCert(body.msmeCertFile, body.msmeCertFileName),
+          isoCertUrl: saveCert(body.isoCertFile, body.isoCertFileName),
+          isoExpiryDate: parseOptDate(body.isoExpiryDate, 'ISO'),
+          emsCertUrl: saveCert(body.emsCertFile, body.emsCertFileName),
+          emsExpiryDate: parseOptDate(body.emsExpiryDate, 'EMS'),
+          iatfCertUrl: saveCert(body.iatfCertFile, body.iatfCertFileName),
+          iatfExpiryDate: parseOptDate(body.iatfExpiryDate, 'IATF'),
+          rohsCertUrl: saveCert(body.rohsCertFile, body.rohsCertFileName),
+          rohsExpiryDate: parseOptDate(body.rohsExpiryDate, 'RoHS'),
+          reachCertUrl: saveCert(body.reachCertFile, body.reachCertFileName),
+          reachExpiryDate: parseOptDate(body.reachExpiryDate, 'REACH'),
+          isActive: body.isActive !== undefined ? Boolean(body.isActive) : undefined,
+        },
+      });
+      if (Array.isArray(body.suppliedItemIds)) {
+        const cleanIds = Array.from(new Set(body.suppliedItemIds.filter(Boolean))) as string[];
+        await tx.rmSupplierItem.deleteMany({ where: { supplierId: id } });
+        if (cleanIds.length > 0) {
+          await tx.rmSupplierItem.createMany({
+            data: cleanIds.map((itemId) => ({ supplierId: id, itemId })),
+            skipDuplicates: true,
+          });
+        }
+      }
+      return updated;
     });
   }
 
@@ -976,6 +1053,10 @@ export class RmStoreService {
             body.hasExpiryCondition !== undefined
               ? body.hasExpiryCondition === true || String(body.hasExpiryCondition).toLowerCase() === 'true' || String(body.hasExpiryCondition).toLowerCase() === 'yes'
               : false,
+          iqcRequired:
+            body.iqcRequired !== undefined
+              ? body.iqcRequired === true || String(body.iqcRequired).toLowerCase() === 'true' || String(body.iqcRequired).toLowerCase() === 'yes'
+              : true,
           storageLocation: body.storageLocation?.trim() || null,
           preferredSupplierId: body.preferredSupplierId || null,
           unitPrice: Math.max(0, num(body.unitPrice)),
@@ -1050,6 +1131,10 @@ export class RmStoreService {
           body.hasExpiryCondition !== undefined
             ? body.hasExpiryCondition === true || String(body.hasExpiryCondition).toLowerCase() === 'true' || String(body.hasExpiryCondition).toLowerCase() === 'yes'
             : undefined,
+        iqcRequired:
+          body.iqcRequired !== undefined
+            ? body.iqcRequired === true || String(body.iqcRequired).toLowerCase() === 'true' || String(body.iqcRequired).toLowerCase() === 'yes'
+            : undefined,
         storageLocation: body.storageLocation !== undefined ? body.storageLocation?.trim() || null : undefined,
         preferredSupplierId: body.preferredSupplierId !== undefined ? body.preferredSupplierId || null : undefined,
         unitPrice: body.unitPrice !== undefined ? Math.max(0, num(body.unitPrice)) : undefined,
@@ -1075,6 +1160,7 @@ export class RmStoreService {
         _count: {
           select: {
             gateEntries: true,
+            gateEntryItems: true,
             iqcLogs: true,
             batches: true,
             transactions: true,
@@ -1083,6 +1169,8 @@ export class RmStoreService {
             scrapRecords: true,
             purchaseRequests: true,
             documents: true,
+            expiryExtensions: true,
+            inProcessRejections: true,
           },
         },
       },
@@ -1222,6 +1310,9 @@ export class RmStoreService {
         const hasExpiryRaw = hasVal(raw.hasExpiryCondition)
           ? ['yes', 'true', '1', 'y'].includes(String(raw.hasExpiryCondition).trim().toLowerCase())
           : undefined;
+        const iqcRequiredRaw = hasVal(raw.iqcRequired)
+          ? ['yes', 'true', '1', 'y'].includes(String(raw.iqcRequired).trim().toLowerCase())
+          : undefined;
 
         let preferredSupplierId: string | null | undefined = undefined;
         if (raw.preferredSupplierCode !== undefined) {
@@ -1267,6 +1358,7 @@ export class RmStoreService {
               ...(nearExpiryRaw !== undefined ? { nearExpiryDays: Math.round(nearExpiryRaw) } : {}),
               ...(leadTimeRaw !== undefined ? { leadTimeDays: Math.round(leadTimeRaw) } : {}),
               ...(hasExpiryRaw !== undefined ? { hasExpiryCondition: hasExpiryRaw } : {}),
+              ...(iqcRequiredRaw !== undefined ? { iqcRequired: iqcRequiredRaw } : {}),
               ...(raw.storageLocation !== undefined ? { storageLocation: String(raw.storageLocation || '').trim() || null } : {}),
               ...(preferredSupplierId !== undefined ? { preferredSupplierId } : {}),
               ...(unitPrice !== undefined ? { unitPrice } : {}),
@@ -1302,6 +1394,7 @@ export class RmStoreService {
                 nearExpiryDays: nearExpiryRaw !== undefined ? Math.round(nearExpiryRaw) : 30,
                 leadTimeDays: leadTimeRaw !== undefined ? Math.round(leadTimeRaw) : null,
                 hasExpiryCondition: hasExpiryRaw ?? false,
+                iqcRequired: iqcRequiredRaw ?? (catCode === 'RFMS1' || catCode === 'RFMS3'),
                 storageLocation: hasVal(raw.storageLocation) ? String(raw.storageLocation).trim() : null,
                 preferredSupplierId: preferredSupplierId ?? null,
                 unitPrice: unitPrice ?? 0,
@@ -1417,6 +1510,14 @@ export class RmStoreService {
     if (items.length === 0) return null;
     const headerStatus = computeHeaderOverallStatus(items.map((i: any) => i.overallStatus));
     const first = items[0];
+    const allPosted = items.every((i: any) => Boolean(i.storeStockPostedAt));
+    const latestPostedAt = allPosted
+      ? items.reduce((max: Date | null, i: any) => (!max || (i.storeStockPostedAt && i.storeStockPostedAt > max) ? i.storeStockPostedAt : max), null)
+      : first.storeStockPostedAt || null;
+    const latestFinalAt = items.reduce(
+      (max: Date | null, i: any) => (!max || (i.finalApprovedAt && i.finalApprovedAt > max) ? i.finalApprovedAt : max),
+      first.finalApprovedAt || null,
+    );
     return tx.rmGateEntry.update({
       where: { id: gateEntryId },
       data: {
@@ -1434,6 +1535,8 @@ export class RmStoreService {
         iqcReportUrl: first.iqcReportUrl,
         iqcInspectedAt: first.iqcInspectedAt,
         iqcInspectedById: first.iqcInspectedById,
+        finalApprovedAt: latestFinalAt,
+        storeStockPostedAt: latestPostedAt,
       },
     });
   }
@@ -1818,6 +1921,34 @@ export class RmStoreService {
     const deliveredBy = (body.deliveredBy ?? body.broughtBy)?.trim() || null;
     const companyName = body.companyName?.trim() || supplier.name;
 
+    // Module 10: Order Type (WITHOUT_PO_PI | WITH_PO | WITH_PI) + partial delivery tracking
+    const orderType = String(body.orderType || 'WITHOUT_PO_PI').trim().toUpperCase();
+    if (!['WITHOUT_PO_PI', 'WITH_PO', 'WITH_PI'].includes(orderType)) {
+      throw new BadRequestException('orderType must be WITHOUT_PO_PI, WITH_PO, or WITH_PI.');
+    }
+    let linkedPr: any = null;
+    let poRefNo: string | null = body.poRefNo?.trim() || null;
+    let piRefNo: string | null = body.piRefNo?.trim() || null;
+    if (orderType === 'WITH_PO' || orderType === 'WITH_PI') {
+      if (body.purchaseRequestId) {
+        linkedPr = await this.prisma.rmPurchaseRequest.findUnique({ where: { id: body.purchaseRequestId } });
+      } else if (orderType === 'WITH_PO' && poRefNo) {
+        linkedPr = await this.prisma.rmPurchaseRequest.findFirst({ where: { poNo: poRefNo } });
+      } else if (orderType === 'WITH_PI' && piRefNo) {
+        linkedPr = await this.prisma.rmPurchaseRequest.findFirst({ where: { piNo: piRefNo } });
+      }
+      if (!linkedPr) {
+        throw new BadRequestException(`Please select an existing ${orderType === 'WITH_PO' ? 'Purchase Order (PO)' : 'Proforma Invoice (PI)'} record.`);
+      }
+      if (['COMPLETED', 'RECEIVED', 'REJECTED', 'CANCELLED'].includes(linkedPr.status)) {
+        throw new BadRequestException(
+          `Cannot receive against ${linkedPr.prNo} because it is already closed in "${linkedPr.status}" status.`,
+        );
+      }
+      if (orderType === 'WITH_PO') poRefNo = poRefNo || linkedPr.poNo || linkedPr.prNo;
+      if (orderType === 'WITH_PI') piRefNo = piRefNo || linkedPr.piNo || linkedPr.prNo;
+    }
+
     const rawLines: any[] =
       Array.isArray(body.items) && body.items.length > 0
         ? body.items
@@ -1899,8 +2030,28 @@ export class RmStoreService {
         mfgDate,
         expiryDate,
         photoUrls,
-        routingType: resolveRoutingType(item.category?.code),
+        routingType: resolveRoutingType(item.category?.code, item.iqcRequired),
       });
+    }
+
+    // Module 10: Prevent over-receipt / duplicate receipt against linked PO/PI
+    if (linkedPr) {
+      const targetLineQty = validatedLines
+        .filter((vl) => !linkedPr.itemId || vl.item.id === linkedPr.itemId)
+        .reduce((s, vl) => s + vl.receivedQty, 0);
+      const orderedTotal = round2(linkedPr.orderedQty || linkedPr.requestedQty || 0);
+      const alreadyReceived = round2(linkedPr.receivedQty || 0);
+      if (targetLineQty <= 0) {
+        throw new BadRequestException(
+          `At least one line item in this Gate Entry must match the linked ${orderType === 'WITH_PO' ? 'PO' : 'PI'} (${linkedPr.poNo || linkedPr.piNo || linkedPr.prNo}).`,
+        );
+      }
+      if (orderedTotal > 0 && alreadyReceived + targetLineQty > orderedTotal + 0.01) {
+        const remaining = round2(Math.max(0, orderedTotal - alreadyReceived));
+        throw new BadRequestException(
+          `Over-receipt blocked: Ordered ${orderedTotal}, Already Received ${alreadyReceived}, Remaining ${remaining}. Cannot receive ${round2(targetLineQty)}.`,
+        );
+      }
     }
 
     const entryNo = await this.nextSeqNumber('GE', 'gate');
@@ -1912,6 +2063,10 @@ export class RmStoreService {
           entryNo,
           itemId: first.item.id,
           supplierId: supplier.id,
+          orderType,
+          purchaseRequestId: linkedPr?.id || null,
+          poRefNo,
+          piRefNo,
           receivedQty: first.receivedQty,
           unitPrice: first.unitPrice,
           invoiceNo: body.invoiceNo?.trim() || null,
@@ -1935,6 +2090,33 @@ export class RmStoreService {
           iqcStatus: 'NOT_READY',
         },
       });
+
+      // Module 10: Auto-update Purchase Request / PO / PI received qty & status
+      if (linkedPr) {
+        const freshPr = await tx.rmPurchaseRequest.findUnique({ where: { id: linkedPr.id } });
+        if (freshPr) {
+          const addQty = round2(
+            validatedLines
+              .filter((vl) => !freshPr.itemId || vl.item.id === freshPr.itemId)
+              .reduce((s, vl) => s + vl.receivedQty, 0),
+          );
+          const orderedTotal = round2(freshPr.orderedQty || freshPr.requestedQty || 0);
+          const nextReceived = round2((freshPr.receivedQty || 0) + addQty);
+          if (orderedTotal > 0 && nextReceived > orderedTotal + 0.01) {
+            throw new BadRequestException(`Concurrent over-receipt blocked against ${freshPr.prNo}.`);
+          }
+          const isComplete = orderedTotal > 0 && nextReceived >= orderedTotal - 0.01;
+          await tx.rmPurchaseRequest.update({
+            where: { id: freshPr.id },
+            data: {
+              orderedQty: orderedTotal,
+              receivedQty: nextReceived,
+              status: isComplete ? 'COMPLETED' : 'PARTIALLY_RECEIVED',
+              ...(isComplete ? { completedAt: new Date() } : {}),
+            },
+          });
+        }
+      }
 
       for (const vl of validatedLines) {
         const line = await tx.rmGateEntryItem.create({
@@ -2048,7 +2230,7 @@ export class RmStoreService {
     if (!storeVerifiedByName) throw new BadRequestException('Verified By (name) is mandatory.');
     if (!storeVerifiedContact) throw new BadRequestException('Contact Number of the verifying person is mandatory.');
 
-    const routingType = resolveRoutingType(line.item.category?.code);
+    const routingType = resolveRoutingType(line.item.category?.code, line.item.iqcRequired);
     const hasIssue = qtyMismatch || !poInvoiceMatch || hasDamage || hasPoorPackaging || manualIssueFlag;
     const issueReasons: string[] = [];
     if (qtyMismatch) issueReasons.push(`Qty mismatch (Recv: ${line.receivedQty}, Verified: ${verifiedQty})`);
@@ -2169,6 +2351,8 @@ export class RmStoreService {
           overallStatus: 'PASSED',
           iqcStatus: 'SKIPPED_DIRECT_STORE',
           directStockPosted: true,
+          finalApprovedAt: new Date(),
+          storeStockPostedAt: new Date(),
         },
       });
       await this.logGateAudit(tx, {
@@ -2245,7 +2429,7 @@ export class RmStoreService {
     }
 
     const qty = round2(line.storeVerifiedQty || line.receivedQty);
-    const routingType = resolveRoutingType(line.item.category?.code);
+    const routingType = resolveRoutingType(line.item.category?.code, line.item.iqcRequired);
 
     const outcome = await this.prisma.$transaction(async (tx) => {
       // Atomic claim inside transaction prevents concurrent double Purchase decisions / double stock posting
@@ -2354,6 +2538,8 @@ export class RmStoreService {
           overallStatus: 'PASS_UNDER_DEVIATION',
           iqcStatus: 'SKIPPED_DIRECT_STORE',
           directStockPosted: true,
+          finalApprovedAt: new Date(),
+          storeStockPostedAt: new Date(),
         },
       });
       await this.logGateAudit(tx, {
@@ -2429,6 +2615,7 @@ export class RmStoreService {
         purchaseApprovedBy: { select: { name: true } },
         iqcInspectedBy: { select: { name: true } },
         iqcLogs: { orderBy: { createdAt: 'desc' }, include: { inspectedBy: { select: { name: true } } } },
+        iqcAuditLogs: { orderBy: { createdAt: 'desc' } },
       },
     });
 
@@ -2442,6 +2629,7 @@ export class RmStoreService {
       invoiceUrl: li.gateEntry.invoiceUrl,
       supplier: li.gateEntry.supplier,
       securityBy: li.gateEntry.securityBy,
+      securityCompletedAt: li.gateEntry.securityCompletedAt,
       itemId: li.itemId,
       item: li.item,
       batchNo: li.batchNo,
@@ -2449,6 +2637,7 @@ export class RmStoreService {
       storeVerifiedQty: li.storeVerifiedQty,
       storeVerifiedAt: li.storeVerifiedAt,
       storeVerifiedBy: li.storeVerifiedBy,
+      purchaseApprovedAt: li.purchaseApprovedAt,
       routingType: li.routingType,
       overallStatus: li.overallStatus,
       purchaseApprovalStatus: li.purchaseApprovalStatus,
@@ -2459,9 +2648,18 @@ export class RmStoreService {
       iqcHoldQty: li.iqcHoldQty,
       iqcRemarks: li.iqcRemarks,
       iqcReportUrl: li.iqcReportUrl,
+      mtcReportUrl: li.mtcReportUrl,
+      qcPerformedByName: li.qcPerformedByName,
+      qcPerformedContact: li.qcPerformedContact,
+      isLocked: li.isLocked,
+      inProcessRejectedQty: li.inProcessRejectedQty,
+      finalApprovedAt: li.finalApprovedAt,
+      storeStockPostedAt: li.storeStockPostedAt,
+      waitingDuration: li.iqcStatus === 'PENDING' ? calcPendingDuration(li.purchaseApprovedAt || li.storeVerifiedAt || li.createdAt) : null,
       iqcInspectedAt: li.iqcInspectedAt,
       iqcInspectedBy: li.iqcInspectedBy,
       iqcLogs: li.iqcLogs,
+      iqcAuditLogs: li.iqcAuditLogs,
       photoUrls: this.safeParseStringArray(li.photoUrlsJson),
       createdAt: li.createdAt,
       updatedAt: li.updatedAt,
@@ -2488,8 +2686,17 @@ export class RmStoreService {
     if (line.routingType !== 'IQC') {
       throw new BadRequestException('This category is configured for Direct Store routing and does not require IQC.');
     }
+    if (line.isLocked) {
+      throw new ForbiddenException('This IQC inspection record is locked after submission. Only Admin can edit or delete it.');
+    }
     if (line.iqcStatus !== 'PENDING') {
       throw new BadRequestException(`Material is in IQC status "${line.iqcStatus}" and is not awaiting initial IQC.`);
+    }
+
+    const qcPerformedByName = String(body.qcPerformedByName || '').trim();
+    const qcPerformedContact = String(body.qcPerformedContact || '').trim();
+    if (!qcPerformedByName || !qcPerformedContact) {
+      throw new BadRequestException('QC Performed By (Name) and Contact Number are mandatory for IQC submission.');
     }
 
     const totalQty = round2(line.storeVerifiedQty || line.receivedQty);
@@ -2519,6 +2726,7 @@ export class RmStoreService {
     }
 
     const reportSaved = saveBase64Upload(body.reportFile, 'iqc', body.reportFileName);
+    const mtcSaved = body.mtcReportFile ? saveBase64Upload(body.mtcReportFile, 'mtc', body.mtcReportFileName) : null;
     const unitCost = (line.unitPrice || 0) > 0 ? line.unitPrice! : line.item.unitPrice || 0;
     const isDeviation = line.purchaseApprovalStatus === 'PASS_UNDER_DEVIATION';
 
@@ -2670,6 +2878,7 @@ export class RmStoreService {
               ? 'PASS_UNDER_DEVIATION'
               : 'PASSED';
 
+      const nowTs = new Date();
       const updatedLine = await tx.rmGateEntryItem.update({
         where: { id: line!.id },
         data: {
@@ -2680,8 +2889,14 @@ export class RmStoreService {
           iqcHoldQty: holdQty,
           iqcRemarks: body.remarks?.trim() || null,
           iqcReportUrl: reportSaved?.url || null,
-          iqcInspectedAt: new Date(),
+          mtcReportUrl: mtcSaved?.url || null,
+          qcPerformedByName,
+          qcPerformedContact,
+          isLocked: true,
+          iqcInspectedAt: nowTs,
           iqcInspectedById: user.id,
+          finalApprovedAt: nowTs,
+          storeStockPostedAt: approvedQty > 0 ? nowTs : null,
         },
         include: { item: true },
       });
@@ -2839,10 +3054,15 @@ export class RmStoreService {
   }
 
   // ── Inventory & Ledger (4) ───────────────────────────────────────────────
-  async getInventoryOverview(params: { search?: string; categoryId?: string; bucket?: string }, userId?: string) {
+  async getInventoryOverview(
+    params: { search?: string; categoryId?: string; subCategory1?: string; subCategory2?: string; bucket?: string },
+    userId?: string,
+  ) {
     await this.syncExpiredBatches(userId);
     const where: any = { isActive: true };
     if (params.categoryId) where.categoryId = params.categoryId;
+    if (params.subCategory1) where.subCategory1 = params.subCategory1;
+    if (params.subCategory2) where.subCategory2 = params.subCategory2;
     if (params.search?.trim()) {
       const q = params.search.trim();
       where.OR = [
@@ -2922,26 +3142,68 @@ export class RmStoreService {
   }
 
   // ── Material Issue & Return (5) with HARD EXPIRY BLOCK (6) ───────────────
-  async listIssues(params: { itemId?: string; departmentId?: string; jobCardId?: string; date?: string; month?: string; take?: number }) {
+  async listIssues(params: {
+    itemId?: string;
+    categoryId?: string;
+    subCategory1?: string;
+    subCategory2?: string;
+    departmentId?: string;
+    jobCardId?: string;
+    issueNo?: string;
+    date?: string;
+    dateFrom?: string;
+    dateTo?: string;
+    timeFrom?: string;
+    timeTo?: string;
+    month?: string;
+    take?: number;
+  }) {
     const where: any = {};
     if (params.itemId) where.itemId = params.itemId;
     if (params.departmentId) where.departmentId = params.departmentId;
     if (params.jobCardId) where.jobCardId = params.jobCardId;
+    if (params.issueNo?.trim()) where.issueNo = { contains: params.issueNo.trim(), mode: 'insensitive' };
+    if (params.categoryId || params.subCategory1 || params.subCategory2) {
+      where.item = {
+        ...(params.categoryId ? { categoryId: params.categoryId } : {}),
+        ...(params.subCategory1 ? { subCategory1: params.subCategory1 } : {}),
+        ...(params.subCategory2 ? { subCategory2: params.subCategory2 } : {}),
+      };
+    }
     const dt = buildDateFilter(params);
     if (dt) where.issuedAt = dt;
 
-    return this.prisma.rmMaterialIssue.findMany({
+    const rows = await this.prisma.rmMaterialIssue.findMany({
       where,
       orderBy: { issuedAt: 'desc' },
       ...(params.take !== 0 ? { take: params.take ?? 200 } : {}),
       include: {
-        item: { select: { id: true, itemCode: true, itemName: true, uom: true, category: { select: { code: true, name: true } } } },
+        item: { select: { id: true, itemCode: true, itemName: true, uom: true, subCategory1: true, subCategory2: true, category: { select: { code: true, name: true } } } },
         batch: { select: { batchNo: true, expiryDate: true } },
         department: { select: { name: true } },
         jobCard: { select: { jobCardNo: true, prodPnlAreaSqm: true, custPnlAreaSqm: true } },
         issuedBy: { select: { name: true } },
       },
     });
+
+    if (params.timeFrom || params.timeTo) {
+      const toMin = (hhmm?: string) => {
+        if (!hhmm || !/^\d{2}:\d{2}$/.test(hhmm)) return null;
+        const [h, m] = hhmm.split(':').map(Number);
+        return h * 60 + m;
+      };
+      const f = toMin(params.timeFrom);
+      const t = toMin(params.timeTo);
+      return rows.filter((r) => {
+        const d = new Date(r.issuedAt);
+        // Convert to IST minutes for factory time-wise filter
+        const istMin = ((d.getUTCHours() * 60 + d.getUTCMinutes()) + 330) % 1440;
+        if (f !== null && istMin < f) return false;
+        if (t !== null && istMin > t) return false;
+        return true;
+      });
+    }
+    return rows;
   }
 
   async createIssue(body: any, user: any) {
@@ -3022,7 +3284,9 @@ export class RmStoreService {
           itemId: item.id,
           batchId: selectedBatch?.id || null,
           departmentId: body.departmentId || null,
-          employeeName: body.employeeName?.trim() || null,
+          employeeName: (body.materialGivenTo ?? body.employeeName)?.trim() || null,
+          materialGivenTo: (body.materialGivenTo ?? body.employeeName)?.trim() || null,
+          processHodName: body.processHodName?.trim() || null,
           jobCardId: body.jobCardId || null,
           issuedQty: qty,
           returnedQty: 0,
@@ -3387,7 +3651,7 @@ export class RmStoreService {
         throw new BadRequestException(`Invalid scrap status transition from "${scrap.status}" to "${status}".`);
       }
 
-      if (status === 'REJECTED' && scrap.status === 'PENDING_APPROVAL') {
+      if (status === 'REJECTED' && scrap.status === 'PENDING_APPROVAL' && scrap.itemId) {
         // Restore qty back to source bucket and write audit ledger entry
         const bucket = await this.ensureBucket(tx, scrap.itemId);
         const fieldMap: Record<string, 'liveQty' | 'rejectedQty' | 'holdQty' | 'expiredQty'> = {
@@ -3465,52 +3729,243 @@ export class RmStoreService {
     });
   }
 
-  // ── Purchase Requests (E) ────────────────────────────────────────────────
-  async listPurchaseRequests(params: { status?: string; departmentId?: string; itemId?: string }) {
+  // ── Purchase Requests (E / Module 11) ────────────────────────────────────
+  private decoratePr(pr: any) {
+    const isClosed = ['COMPLETED', 'REJECTED', 'CANCELLED', 'RECEIVED'].includes(pr.status);
+    const ageing = calcPendingDuration(pr.createdAt, isClosed ? pr.completedAt || pr.approvedAt || pr.updatedAt : null);
+    const isOverdue =
+      !isClosed &&
+      pr.priority !== 'ANYTIME' &&
+      Boolean(pr.targetDateTime) &&
+      new Date(pr.targetDateTime).getTime() < Date.now();
+    return {
+      ...pr,
+      pendingDuration: ageing,
+      isOverdue,
+      remainingQty: round2(Math.max(0, (pr.orderedQty || pr.requestedQty || 0) - (pr.receivedQty || 0))),
+    };
+  }
+
+  async getPurchaseRequestDashboard() {
+    const rows = await this.prisma.rmPurchaseRequest.findMany({
+      include: { department: { select: { name: true } } },
+    });
+    const decorated = rows.map((r) => this.decoratePr(r));
+    const pendingStatuses = new Set(['PENDING', 'ASSIGNED_TO_PURCHASER', 'PENDING_APPROVAL', 'APPROVED']);
+    const underProcessStatuses = new Set(['UNDER_PROCESS', 'PO_GENERATED', 'PI_RECEIVED', 'PARTIALLY_RECEIVED', 'PO_PLACED']);
+    const completedStatuses = new Set(['COMPLETED', 'RECEIVED']);
+    const rejectedStatuses = new Set(['REJECTED', 'CANCELLED']);
+
+    const byPriority: Record<string, number> = {};
+    const byPurchaser: Record<string, { total: number; pending: number; completed: number; overdue: number }> = {};
+    const byDepartment: Record<string, { total: number; pending: number; completed: number }> = {};
+
+    for (const r of decorated) {
+      byPriority[r.priority || 'NORMAL'] = (byPriority[r.priority || 'NORMAL'] || 0) + 1;
+      const pName = r.purchaserName || 'Unassigned';
+      if (!byPurchaser[pName]) byPurchaser[pName] = { total: 0, pending: 0, completed: 0, overdue: 0 };
+      byPurchaser[pName].total += 1;
+      if (completedStatuses.has(r.status)) byPurchaser[pName].completed += 1;
+      else if (!rejectedStatuses.has(r.status)) byPurchaser[pName].pending += 1;
+      if (r.isOverdue) byPurchaser[pName].overdue += 1;
+
+      const dName = r.departmentName || r.department?.name || 'General';
+      if (!byDepartment[dName]) byDepartment[dName] = { total: 0, pending: 0, completed: 0 };
+      byDepartment[dName].total += 1;
+      if (completedStatuses.has(r.status)) byDepartment[dName].completed += 1;
+      else if (!rejectedStatuses.has(r.status)) byDepartment[dName].pending += 1;
+    }
+
+    return {
+      total: decorated.length,
+      pending: decorated.filter((r) => pendingStatuses.has(r.status)).length,
+      underProcess: decorated.filter((r) => underProcessStatuses.has(r.status)).length,
+      completed: decorated.filter((r) => completedStatuses.has(r.status)).length,
+      rejectedOrCancelled: decorated.filter((r) => rejectedStatuses.has(r.status)).length,
+      overdue: decorated.filter((r) => r.isOverdue).length,
+      byPriority,
+      byPurchaser,
+      byDepartment,
+    };
+  }
+
+  async listPurchaseRequests(params: {
+    status?: string;
+    departmentId?: string;
+    departmentName?: string;
+    itemId?: string;
+    purchaserName?: string;
+    requestedByName?: string;
+    priority?: string;
+    purchaseType?: string;
+    dateFrom?: string;
+    dateTo?: string;
+    targetDate?: string;
+    search?: string;
+    sortBy?: string;
+  }) {
     const where: any = {};
     if (params.status && params.status !== 'ALL') {
       if (params.status === 'PENDING') {
-        where.status = { in: ['PENDING_APPROVAL', 'APPROVED', 'PO_PLACED'] };
+        where.status = {
+          in: [
+            'PENDING',
+            'ASSIGNED_TO_PURCHASER',
+            'UNDER_PROCESS',
+            'PO_GENERATED',
+            'PI_RECEIVED',
+            'PARTIALLY_RECEIVED',
+            'PENDING_APPROVAL',
+            'APPROVED',
+            'PO_PLACED',
+          ],
+        };
       } else {
         where.status = params.status.toUpperCase();
       }
     }
     if (params.departmentId) where.departmentId = params.departmentId;
+    if (params.departmentName) where.departmentName = params.departmentName;
     if (params.itemId) where.itemId = params.itemId;
+    if (params.purchaserName) where.purchaserName = params.purchaserName;
+    if (params.priority) where.priority = params.priority.toUpperCase();
+    if (params.purchaseType) where.purchaseType = params.purchaseType.toUpperCase();
+    if (params.requestedByName?.trim()) {
+      where.requestedByName = { contains: params.requestedByName.trim(), mode: 'insensitive' };
+    }
+    const dt = buildDateFilter({ dateFrom: params.dateFrom, dateTo: params.dateTo });
+    if (dt) where.createdAt = dt;
+    if (params.targetDate) {
+      const td = buildDateFilter({ date: params.targetDate });
+      if (td) where.targetDateTime = td;
+    }
+    if (params.search?.trim()) {
+      const q = params.search.trim();
+      where.OR = [
+        { prNo: { contains: q, mode: 'insensitive' } },
+        { poNo: { contains: q, mode: 'insensitive' } },
+        { piNo: { contains: q, mode: 'insensitive' } },
+        { newMaterialName: { contains: q, mode: 'insensitive' } },
+        { item: { itemCode: { contains: q, mode: 'insensitive' } } },
+        { item: { itemName: { contains: q, mode: 'insensitive' } } },
+      ];
+    }
 
-    return this.prisma.rmPurchaseRequest.findMany({
+    const rows = await this.prisma.rmPurchaseRequest.findMany({
       where,
       orderBy: { createdAt: 'desc' },
       include: {
         item: { include: { category: true, stockBucket: true } },
         department: { select: { name: true } },
-        supplier: { select: { supplierCode: true, name: true } },
+        supplier: { select: { supplierCode: true, name: true, approvalStatus: true } },
         requestedBy: { select: { name: true } },
         approvedBy: { select: { name: true } },
       },
     });
+    const decorated = rows.map((r) => this.decoratePr(r));
+    if (String(params.sortBy || '').toUpperCase() === 'PRIORITY') {
+      const rank: Record<string, number> = {
+        TOP_MOST_URGENT: 0,
+        VERY_URGENT: 1,
+        URGENT: 2,
+        NORMAL: 3,
+        ANYTIME: 4,
+      };
+      decorated.sort((a, b) => {
+        const ra = rank[a.priority || 'NORMAL'] ?? 3;
+        const rb = rank[b.priority || 'NORMAL'] ?? 3;
+        if (ra !== rb) return ra - rb;
+        return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+      });
+    }
+    return decorated;
   }
 
   async createPurchaseRequest(body: any, user: any) {
-    if (!canManageMasters(user)) {
+    if (!canManageMasters(user) && !canPurchaseApprove(user)) {
       throw new ForbiddenException('Insufficient permissions to raise Purchase Requests.');
     }
-    const item = await this.prisma.rmItem.findUnique({ where: { id: body.itemId } });
-    if (!item) throw new NotFoundException('Item not found');
+    const purchaseType = String(body.purchaseType || 'EXISTING').trim().toUpperCase();
+    if (!['EXISTING', 'NEW'].includes(purchaseType)) {
+      throw new BadRequestException('purchaseType must be EXISTING or NEW.');
+    }
+
     const requestedQty = round2(num(body.requestedQty));
     if (requestedQty <= 0) throw new BadRequestException('Requested quantity must be greater than zero.');
+
+    const priority = String(body.priority || 'NORMAL').trim().toUpperCase();
+    if (!RM_PR_PRIORITIES.includes(priority as any)) {
+      throw new BadRequestException(`Invalid priority "${priority}". Allowed: ${RM_PR_PRIORITIES.join(', ')}`);
+    }
+
+    let item: any = null;
+    let newMaterialName: string | null = null;
+    let newMaterialSpecs: string | null = null;
+    let newMaterialReason: string | null = null;
+    let unitPrice = 0;
+
+    if (purchaseType === 'EXISTING') {
+      item = await this.prisma.rmItem.findUnique({ where: { id: body.itemId } });
+      if (!item) throw new NotFoundException('Item not found');
+      unitPrice = item.unitPrice || 0;
+    } else {
+      newMaterialName = String(body.newMaterialName || '').trim();
+      newMaterialSpecs = String(body.newMaterialSpecs || '').trim();
+      newMaterialReason = String(body.newMaterialReason || '').trim();
+      if (!newMaterialName) throw new BadRequestException('Proposed Material Name is required for New Material Purchase.');
+      if (!newMaterialReason) {
+        throw new BadRequestException('"Why is This Material Required?" is mandatory for New Material Purchase.');
+      }
+      unitPrice = Math.max(0, num(body.estimatedUnitPrice));
+    }
+
+    // Module 9G: Block selecting BSUP (Blocked) suppliers on new PRs
+    const supplierId = body.supplierId || item?.preferredSupplierId || null;
+    if (supplierId) {
+      const sup = await this.prisma.rmSupplier.findUnique({ where: { id: supplierId } });
+      if (sup && sup.approvalStatus === 'BSUP') {
+        throw new BadRequestException(`Supplier "${sup.name}" (${sup.supplierCode}) is BLOCKED and cannot be selected for new Purchase Requests.`);
+      }
+    }
+
+    let departmentName = body.departmentName?.trim() || null;
+    if (!departmentName && body.departmentId) {
+      const dept = await this.prisma.department.findUnique({ where: { id: body.departmentId }, select: { name: true } });
+      departmentName = dept?.name || null;
+    }
+
+    const purchaserName = body.purchaserName?.trim() || null;
+    const requestedByName = String(body.requestedByName || user?.name || '').trim() || null;
+    const requestedForName = body.requestedForName?.trim() || null;
+    const targetDateTime = body.targetDateTime ? new Date(body.targetDateTime) : null;
+    if (targetDateTime && isNaN(targetDateTime.getTime())) {
+      throw new BadRequestException('Invalid Target Date/Time.');
+    }
 
     const prNo = await this.nextSeqNumber('PR', 'pr');
     const pr = await this.prisma.rmPurchaseRequest.create({
       data: {
         prNo,
-        itemId: item.id,
+        itemId: item?.id || null,
+        purchaseType,
+        newMaterialName,
+        newMaterialSpecs,
+        newMaterialReason,
         departmentId: body.departmentId || null,
+        departmentName,
+        requestedByName,
+        requestedForName,
+        purchaserName,
+        targetDateTime,
+        priority,
         requestedQty,
+        orderedQty: 0,
+        receivedQty: 0,
         source: 'MANUAL',
-        status: 'PENDING_APPROVAL',
-        supplierId: body.supplierId || item.preferredSupplierId || null,
-        estimatedCost: round2(requestedQty * (item.unitPrice || 0)),
+        status: purchaserName ? 'ASSIGNED_TO_PURCHASER' : 'PENDING',
+        assignedAt: purchaserName ? new Date() : null,
+        supplierId,
+        estimatedCost: round2(requestedQty * unitPrice),
         remarks: body.remarks?.trim() || null,
         requestedById: user.id,
       },
@@ -3518,55 +3973,70 @@ export class RmStoreService {
     });
 
     await this.notifyRoles(
-      ['SUPER_ADMIN', 'PRODUCTION_PLANNER'],
+      ['SUPER_ADMIN', 'PRODUCTION_PLANNER', 'PURCHASE_OFFICER'],
       NotificationType.PURCHASE_ALERT,
-      `Purchase Request Raised: ${pr.prNo}`,
-      `${requestedQty} ${item.uom} of ${item.itemName} requested.`,
+      `Purchase Request Raised: ${pr.prNo} [${priority}]`,
+      `${requestedQty} ${item?.uom || 'NOS'} of ${item?.itemName || newMaterialName} requested${purchaserName ? ` (Assigned: ${purchaserName})` : ''}.`,
       'RM_PURCHASE_REQUEST',
       pr.id,
     );
-    return pr;
+    return this.decoratePr(pr);
   }
 
   async updatePurchaseRequestStatus(id: string, body: any, user: any) {
-    if (!canApproveScrapOrPr(user) && !canManageMasters(user)) {
+    if (!canApproveScrapOrPr(user) && !canManageMasters(user) && !canPurchaseApprove(user)) {
       throw new ForbiddenException('Insufficient permissions to update Purchase Request.');
     }
     const status = String(body.status || '').toUpperCase();
-    if (!['APPROVED', 'PO_PLACED', 'RECEIVED', 'REJECTED'].includes(status)) {
-      throw new BadRequestException('Invalid Purchase Request status.');
+    const validStatuses = new Set<string>([...RM_PR_STATUSES, 'PENDING_APPROVAL', 'APPROVED', 'PO_PLACED', 'RECEIVED']);
+    if (!validStatuses.has(status)) {
+      throw new BadRequestException(`Invalid Purchase Request status "${status}".`);
     }
-    if ((status === 'APPROVED' || status === 'REJECTED') && !canApproveScrapOrPr(user)) {
-      throw new ForbiddenException('Only Super Admin, Production Planner, or Purchase Officer can approve/reject Purchase Requests.');
+    if ((status === 'REJECTED' || status === 'CANCELLED') && !canApproveScrapOrPr(user)) {
+      throw new ForbiddenException('Only Super Admin, Production Planner, or Purchase Officer can reject/cancel Purchase Requests.');
     }
 
     const existingPr = await this.prisma.rmPurchaseRequest.findUnique({ where: { id } });
     if (!existingPr) throw new NotFoundException('Purchase Request not found');
-
-    const allowedPrTransitions: Record<string, string[]> = {
-      PENDING_APPROVAL: ['APPROVED', 'REJECTED'],
-      APPROVED: ['PO_PLACED', 'REJECTED'],
-      PO_PLACED: ['RECEIVED'],
-      RECEIVED: [],
-      REJECTED: [],
-    };
-    if (!(allowedPrTransitions[existingPr.status] || []).includes(status)) {
-      throw new BadRequestException(`Invalid Purchase Request transition from "${existingPr.status}" to "${status}".`);
+    if (['COMPLETED', 'RECEIVED', 'REJECTED', 'CANCELLED'].includes(existingPr.status)) {
+      throw new BadRequestException(`Purchase Request is already closed in "${existingPr.status}" status.`);
     }
 
-    return this.prisma.rmPurchaseRequest.update({
+    if (body.supplierId) {
+      const sup = await this.prisma.rmSupplier.findUnique({ where: { id: body.supplierId } });
+      if (sup && sup.approvalStatus === 'BSUP') {
+        throw new BadRequestException(`Supplier "${sup.name}" (${sup.supplierCode}) is BLOCKED and cannot be assigned.`);
+      }
+    }
+
+    const nextPurchaser = body.purchaserName !== undefined ? body.purchaserName?.trim() || null : existingPr.purchaserName;
+    const isCompleted = status === 'COMPLETED' || status === 'RECEIVED';
+    const nextOrderedQty =
+      body.orderedQty !== undefined && body.orderedQty !== '' && body.orderedQty !== null
+        ? Math.max(0, round2(num(body.orderedQty)))
+        : status === 'PO_GENERATED' || status === 'PI_RECEIVED' || status === 'PO_PLACED'
+          ? existingPr.orderedQty || existingPr.requestedQty
+          : undefined;
+
+    const updated = await this.prisma.rmPurchaseRequest.update({
       where: { id },
       data: {
         status,
-        poNo: body.poNo?.trim() || undefined,
-        supplierId: body.supplierId || undefined,
+        poNo: body.poNo !== undefined ? body.poNo?.trim() || null : undefined,
+        piNo: body.piNo !== undefined ? body.piNo?.trim() || null : undefined,
+        orderedQty: nextOrderedQty,
+        supplierId: body.supplierId !== undefined ? body.supplierId || null : undefined,
+        purchaserName: body.purchaserName !== undefined ? nextPurchaser : undefined,
+        assignedAt: nextPurchaser && !existingPr.assignedAt ? new Date() : undefined,
         estimatedCost: body.estimatedCost !== undefined ? Math.max(0, num(body.estimatedCost)) : undefined,
         remarks: body.remarks !== undefined ? body.remarks?.trim() || null : undefined,
         approvedById: user.id,
         approvedAt: new Date(),
+        ...(isCompleted ? { completedAt: new Date() } : {}),
       },
       include: { item: true, supplier: true, department: true, approvedBy: { select: { name: true } } },
     });
+    return this.decoratePr(updated);
   }
 
   // ── Consumption Monitoring (D) ───────────────────────────────────────────

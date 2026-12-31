@@ -16,8 +16,53 @@ export const RM_CATEGORIES = [
   { code: 'RFMS10', name: 'OTHER MATERIAL', sortOrder: 10, description: 'Miscellaneous inventory materials' },
 ];
 
+export const PROCESS_DEPARTMENTS = [
+  'SHEARING',
+  'DRILLING',
+  'CIRCUIT PRINT & ETCH',
+  'CCD',
+  'AVI / QC',
+  'MASKING PRINT',
+  'LEGEND PRINT',
+  'TOOL',
+  'ROUTING',
+  'V-CUT',
+  'BBT',
+  'OSP',
+  'LACQUER',
+  'HAL',
+  'FQC (AI)',
+  'PDI-AQL',
+  'PACKING',
+  'DISPATCH',
+  'DRILL QC',
+  'DML LINE',
+  'PIT',
+  'PLATING',
+  'ETCHING',
+  'AVI',
+  'SS QC',
+  'PISM',
+  'PISM QC',
+  'PCC',
+  'CAM',
+  'MAINTENANCE',
+  'MARKETING',
+  'ETP',
+];
+
+export const SUPPLIER_SCORE_WEIGHTS = [
+  { paramKey: 'lot_acceptance_rate', label: 'Lot Acceptance Rate', weightPct: 25, description: 'Accepted lots / Received lots × 100' },
+  { paramKey: 'rejection_pct', label: 'Rejection Percentage', weightPct: 20, description: 'Lower rejection % earns higher score' },
+  { paramKey: 'iso_iatf_cert', label: 'ISO & IATF Certificate', weightPct: 10, description: 'Valid ISO and IATF certification status' },
+  { paramKey: 'field_failure', label: 'Field Failure / Process Disruption', weightPct: 15, description: 'Fewer production disruptions earns higher score' },
+  { paramKey: 'short_quantity', label: 'Short Quantity', weightPct: 10, description: 'Ordered vs received qty compliance' },
+  { paramKey: 'response_rate', label: 'Response Rate (Issues)', weightPct: 10, description: 'Supplier CAPA response compliance' },
+  { paramKey: 'mtc_submission', label: 'MTC Report Submission', weightPct: 10, description: 'Material Test Certificate submission compliance' },
+];
+
 async function main() {
-  console.log('Seeding RM Store categories, roles, and dedicated login IDs...');
+  console.log('Seeding RM Store categories, 32 process departments, scoring weights, roles, and dedicated login IDs...');
 
   // 1. Seed RFMS1–RFMS10 categories
   for (const cat of RM_CATEGORIES) {
@@ -28,6 +73,26 @@ async function main() {
     });
   }
   console.log(`Seeded ${RM_CATEGORIES.length} RM categories (RFMS1–RFMS10).`);
+
+  // 1B. Seed all 32 required process departments
+  for (const deptName of PROCESS_DEPARTMENTS) {
+    await prisma.department.upsert({
+      where: { name: deptName },
+      update: { isActive: true },
+      create: { name: deptName, description: `Process Department: ${deptName}` },
+    });
+  }
+  console.log(`Seeded ${PROCESS_DEPARTMENTS.length} process departments.`);
+
+  // 1C. Seed configurable Supplier Performance Scoring weightages (never hardcoded in scoring math)
+  for (const w of SUPPLIER_SCORE_WEIGHTS) {
+    await prisma.rmSupplierScoreConfig.upsert({
+      where: { paramKey: w.paramKey },
+      update: {},
+      create: w,
+    });
+  }
+  console.log(`Seeded ${SUPPLIER_SCORE_WEIGHTS.length} configurable supplier scoring weightages.`);
 
   // 2. Ensure departments exist
   const securityDept = await prisma.department.upsert({
