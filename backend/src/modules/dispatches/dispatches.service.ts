@@ -1,10 +1,14 @@
 import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
+import { EmailAlertService } from '../notifications/email-alert.service';
 import { assertCategoryMatches, normalizeCategory, resolveEffectiveJobCategory } from '../../common/utils/job-category.util';
 
 @Injectable()
 export class DispatchesService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private emailAlertService: EmailAlertService,
+  ) {}
 
   async createDispatch(data: any, userId: string) {
     const dispatchedQty = Number(data.dispatchedQty);
@@ -15,7 +19,12 @@ export class DispatchesService {
     const { dispatch, jobCard, dispatchNo } = await this.prisma.$transaction(async (tx) => {
       const jc = await tx.jobCard.findUnique({
         where: { id: data.jobCardId },
-        include: { customerPO: true, product: true, processFlowMaster: true, subJobCards: true },
+        include: {
+          customerPO: { include: { customer: true } },
+          product: true,
+          processFlowMaster: true,
+          subJobCards: true,
+        },
       });
 
       if (!jc) {
@@ -123,6 +132,15 @@ export class DispatchesService {
       }
     }
 
+    // Non-blocking free SMTP email alert for Dispatch Created (Admin + Customer email)
+    this.emailAlertService
+      .sendDispatchCreatedAlert({
+        dispatch,
+        jobCard,
+        customer: jobCard.customerPO?.customer,
+      })
+      .catch(() => null);
+
     return dispatch;
   }
 
@@ -132,7 +150,7 @@ export class DispatchesService {
       include: {
         jobCard: {
           include: {
-            customerPO: true,
+            customerPO: { include: { customer: true } },
             product: { select: { specCardNo: true } },
             processFlowMaster: { select: { name: true, category: true } },
           },
@@ -207,6 +225,25 @@ export class DispatchesService {
           });
         }
       }
+    }
+
+    // Non-blocking free SMTP email alert on Delivery Confirmed / Failed status transition
+    if (
+      (nextDeliveryStatus === 'DELIVERED' || nextDeliveryStatus === 'FAILED') &&
+      dispatch.deliveryStatus !== nextDeliveryStatus
+    ) {
+      this.emailAlertService
+        .sendDeliveryConfirmedAlert({
+          dispatch: updated,
+          jobCard: dispatch.jobCard,
+          customer: dispatch.jobCard?.customerPO?.customer,
+          deliveryStatus: nextDeliveryStatus,
+          receiverName: updated.receiverName || undefined,
+          receiverMobile: updated.receiverMobile || undefined,
+          deliveryRemarks: updated.deliveryRemarks || undefined,
+          failureReason: updated.failureReason || undefined,
+        })
+        .catch(() => null);
     }
 
     return updated;

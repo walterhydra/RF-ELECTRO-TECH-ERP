@@ -1,6 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { NotificationsController } from './notifications.controller';
 import { NotificationsService } from './notifications.service';
+import { EmailAlertService } from './email-alert.service';
 
 describe('NotificationsController', () => {
   let controller: NotificationsController;
@@ -14,6 +15,13 @@ describe('NotificationsController', () => {
           useValue: {
             findAll: jest.fn(),
             markAsRead: jest.fn(),
+          },
+        },
+        {
+          provide: EmailAlertService,
+          useValue: {
+            evaluateKpis: jest.fn(),
+            sendKpiAlertEmail: jest.fn(),
           },
         },
       ],
