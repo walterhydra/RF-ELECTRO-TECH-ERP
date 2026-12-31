@@ -106,9 +106,9 @@ export default function LandingPage() {
               aria-expanded={showErpModules}
               title={showErpModules ? 'Hide ERP Modules' : 'Open ERP Modules'}
               onClick={() => setShowErpModules((prev) => !prev)}
-              className={`w-14 h-14 p-0 rounded-full border backdrop-blur-md grid place-items-center cursor-pointer transition-colors duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-300/70 ${showErpModules
+              className={`w-14 h-14 p-0 rounded-full border grid place-items-center cursor-pointer transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-300/70 ${showErpModules
                 ? 'bg-slate-800/95 border-slate-300/80 text-white'
-                : 'bg-slate-900/85 border-slate-400/50 text-slate-200 hover:bg-slate-800/90 hover:border-slate-300/75 hover:text-white'
+                : 'bg-slate-900/90 border-slate-400/50 text-slate-200 hover:bg-slate-800/95 hover:border-slate-300/75 hover:text-white'
                 }`}
             >
               <svg
@@ -133,11 +133,11 @@ export default function LandingPage() {
             {showErpModules && (
               <motion.div
                 key="erp-modules-panel"
-                initial={{ opacity: 0, height: 0 }}
-                animate={{ opacity: 1, height: 'auto' }}
-                exit={{ opacity: 0, height: 0 }}
-                transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
-                className="overflow-hidden"
+                initial={{ opacity: 0, y: -8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -6 }}
+                transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+                className="will-change-transform"
               >
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5 pt-7 pb-3 px-1">
                   {[
@@ -197,37 +197,28 @@ export default function LandingPage() {
                       : isLoggedIn
                         ? '/dashboard'
                         : '/login';
-                    const cardDelay = idx * 0.16;
+                    const cardDelay = idx * 0.04;
                     const cardStyle: React.CSSProperties = isBlue
                       ? {
                         background:
-                          'radial-gradient(120% 100% at 0% 0%, rgba(96, 165, 250, 0.28) 0%, rgba(29, 78, 216, 0.0) 55%), linear-gradient(145deg, rgba(23, 63, 173, 0.94) 0%, rgba(15, 42, 122, 0.95) 52%, rgba(9, 25, 78, 0.97) 100%)',
+                          'radial-gradient(120% 100% at 0% 0%, rgba(96, 165, 250, 0.28) 0%, rgba(29, 78, 216, 0.0) 55%), linear-gradient(145deg, rgba(23, 63, 173, 0.96) 0%, rgba(15, 42, 122, 0.97) 52%, rgba(9, 25, 78, 0.98) 100%)',
                       }
                       : {
                         background:
-                          'radial-gradient(120% 100% at 0% 0%, rgba(94, 234, 212, 0.26) 0%, rgba(13, 148, 136, 0.0) 55%), linear-gradient(145deg, rgba(17, 118, 114, 0.94) 0%, rgba(12, 82, 86, 0.95) 52%, rgba(7, 48, 54, 0.97) 100%)',
+                          'radial-gradient(120% 100% at 0% 0%, rgba(94, 234, 212, 0.26) 0%, rgba(13, 148, 136, 0.0) 55%), linear-gradient(145deg, rgba(17, 118, 114, 0.96) 0%, rgba(12, 82, 86, 0.97) 52%, rgba(7, 48, 54, 0.98) 100%)',
                       };
 
-                    const cardClasses = `group relative overflow-hidden flex items-center justify-between gap-4 min-h-[100px] px-5 py-4 rounded-2xl border backdrop-blur-xl transition-all duration-300 hover:-translate-y-1 active:translate-y-0 cursor-pointer text-left w-full ${isBlue
+                    const cardClasses = `group relative overflow-hidden flex items-center justify-between gap-4 min-h-[100px] px-5 py-4 rounded-2xl border transition-[transform,border-color,box-shadow] duration-200 hover:-translate-y-1 active:translate-y-0 will-change-transform cursor-pointer text-left w-full ${isBlue
                       ? 'border-sky-300/45 shadow-[0_14px_32px_rgba(3,10,36,0.55),inset_0_1px_0_rgba(255,255,255,0.22)] hover:border-sky-200/85 hover:shadow-[0_18px_40px_rgba(3,10,36,0.68),0_0_26px_rgba(56,189,248,0.42),inset_0_1px_0_rgba(255,255,255,0.35)]'
                       : 'border-teal-200/45 shadow-[0_14px_32px_rgba(2,22,26,0.55),inset_0_1px_0_rgba(255,255,255,0.2)] hover:border-teal-100/85 hover:shadow-[0_18px_40px_rgba(2,22,26,0.68),0_0_26px_rgba(45,212,191,0.38),inset_0_1px_0_rgba(255,255,255,0.32)]'
                       }`;
 
                     const inner = (
                       <>
-                        {/* Power-up arrival flash sweep */}
-                        <motion.span
-                          aria-hidden="true"
-                          initial={{ x: '-140%', opacity: 0.9 }}
-                          animate={{ x: '340%', opacity: 0 }}
-                          transition={{ duration: 0.75, delay: cardDelay + 0.08, ease: 'easeOut' }}
-                          className="pointer-events-none absolute -inset-y-6 left-0 w-1/3 -skew-x-12 bg-gradient-to-r from-transparent via-white/30 to-transparent"
-                        />
-
                         {/* Subtle hover light sweep */}
                         <span
                           aria-hidden="true"
-                          className="pointer-events-none absolute -inset-y-6 -left-1/2 w-1/2 -skew-x-12 bg-gradient-to-r from-transparent via-white/10 to-transparent transition-transform duration-700 ease-out group-hover:translate-x-[360%]"
+                          className="pointer-events-none absolute -inset-y-6 -left-1/2 w-1/2 -skew-x-12 bg-gradient-to-r from-transparent via-white/10 to-transparent transition-transform duration-500 ease-out group-hover:translate-x-[360%]"
                         />
 
                         <div className="relative z-10 flex items-center gap-4 min-w-0">
@@ -265,15 +256,15 @@ export default function LandingPage() {
                     return (
                       <motion.div
                         key={item.title}
-                        initial={{ opacity: 0, y: 28, scale: 0.78, filter: 'blur(6px)' }}
-                        animate={{ opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}
-                        exit={{ opacity: 0, y: 12, scale: 0.88, filter: 'blur(4px)' }}
+                        initial={{ opacity: 0, y: 14, scale: 0.96 }}
+                        animate={{ opacity: 1, y: 0, scale: 1 }}
+                        exit={{ opacity: 0, y: 8, scale: 0.97 }}
                         transition={{
-                          type: 'spring',
-                          stiffness: 260,
-                          damping: 20,
+                          duration: 0.24,
+                          ease: [0.22, 1, 0.36, 1],
                           delay: cardDelay,
                         }}
+                        className="will-change-transform"
                       >
                         {item.comingSoon ? (
                           <button
@@ -307,7 +298,7 @@ export default function LandingPage() {
                     animate={{ opacity: 1, y: 0 }}
                     className="mt-4 flex justify-center"
                   >
-                    <div className="px-5 py-2.5 rounded-full bg-slate-950/90 border border-teal-300/60 text-teal-100 text-xs font-semibold backdrop-blur-xl shadow-[0_10px_28px_rgba(0,0,0,0.45)]">
+                    <div className="px-5 py-2.5 rounded-full bg-slate-950/95 border border-teal-300/60 text-teal-100 text-xs font-semibold shadow-[0_10px_28px_rgba(0,0,0,0.45)]">
                       {comingSoonNotice}
                     </div>
                   </motion.div>
