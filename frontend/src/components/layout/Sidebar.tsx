@@ -243,6 +243,18 @@ export const Sidebar: React.FC = () => {
                   : pathname?.startsWith(item.href);
 
             if (isActive) {
+              if (activeModule === 'RM_STORE' || isRmRole) {
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    className="flex items-center space-x-3 px-3 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-blue-500 text-white shadow-md shadow-blue-950/50 transition-all"
+                  >
+                    <Icon className="w-4 h-4 shrink-0" />
+                    <span className="text-[13px] font-semibold">{item.label}</span>
+                  </Link>
+                );
+              }
               return (
                 <Link
                   key={item.href}

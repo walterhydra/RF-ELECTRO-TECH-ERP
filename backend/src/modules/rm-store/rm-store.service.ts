@@ -577,6 +577,61 @@ export class RmStoreService {
       }
     }
 
+    // Real 6-month LIVE stock value trend (computed backwards from current live valuation using real RmStockTransaction ledger)
+    const istOffsetMs = 5.5 * 60 * 60 * 1000;
+    const istNow = new Date(now.getTime() + istOffsetMs);
+    const curYear = istNow.getUTCFullYear();
+    const curMonth = istNow.getUTCMonth();
+    const trendMonths: Array<{ key: string; label: string; startUtc: Date; endUtc: Date }> = [];
+    const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    for (let offset = 5; offset >= 0; offset--) {
+      const mDate = new Date(Date.UTC(curYear, curMonth - offset, 1));
+      const y = mDate.getUTCFullYear();
+      const m = mDate.getUTCMonth();
+      const nextDate = new Date(Date.UTC(y, m + 1, 1));
+      const startUtc = new Date(mDate.getTime() - istOffsetMs);
+      const endUtc = new Date(nextDate.getTime() - istOffsetMs - 1);
+      trendMonths.push({
+        key: `${y}-${String(m + 1).padStart(2, '0')}`,
+        label: `${monthNames[m]}-${String(y).slice(-2)}`,
+        startUtc,
+        endUtc,
+      });
+    }
+
+    const liveTxs = await this.prisma.rmStockTransaction.findMany({
+      where: {
+        bucket: 'LIVE',
+        createdAt: { gte: trendMonths[0].startUtc },
+        ...(filters.categoryId ? { item: { categoryId: filters.categoryId } } : {}),
+      },
+      select: { direction: true, qty: true, unitCost: true, totalValue: true, createdAt: true },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    const netDeltaByMonth = new Map<string, number>();
+    for (const tm of trendMonths) netDeltaByMonth.set(tm.key, 0);
+    for (const tx of liveTxs) {
+      const txIst = new Date(tx.createdAt.getTime() + istOffsetMs);
+      const key = `${txIst.getUTCFullYear()}-${String(txIst.getUTCMonth() + 1).padStart(2, '0')}`;
+      if (!netDeltaByMonth.has(key)) continue;
+      const val = (tx.totalValue || 0) > 0 ? tx.totalValue : (tx.qty || 0) * (tx.unitCost || 0);
+      const signed = tx.direction === 'IN' ? val : -val;
+      netDeltaByMonth.set(key, (netDeltaByMonth.get(key) || 0) + signed);
+    }
+
+    const stockValueTrend: Array<{ month: string; key: string; value: number }> = new Array(trendMonths.length);
+    let runningEndVal = round2(totalLiveValue);
+    for (let i = trendMonths.length - 1; i >= 0; i--) {
+      const tm = trendMonths[i];
+      stockValueTrend[i] = {
+        month: tm.label,
+        key: tm.key,
+        value: Math.max(0, round2(runningEndVal)),
+      };
+      runningEndVal -= netDeltaByMonth.get(tm.key) || 0;
+    }
+
     return {
       updatedAt: new Date().toISOString(),
       metrics: {
@@ -607,6 +662,7 @@ export class RmStoreService {
         scrapBucketQty: round2(totalScrapBucketQty),
       },
       categorySummary: Array.from(categoryMap.values()),
+      stockValueTrend,
     };
   }
 
