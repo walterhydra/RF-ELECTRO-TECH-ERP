@@ -202,17 +202,19 @@ export default function RmStoreDashboardPage() {
         })}
       </div>
 
-      {/* Stock Bucket Strip */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+      {/* Workflow & Stock Bucket Strip */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
         {[
+          { label: 'Pending Store Verify', qty: m.pendingVerificationCount || 0, href: '/rm-store/gate-entry?status=PENDING_VERIFICATION', cls: 'border-sky-200 bg-sky-50/50 text-sky-900' },
+          { label: 'Purchase Approvals', qty: m.pendingPurchaseApprovalCount || 0, href: '/rm-store/gate-entry?purchaseApprovalStatus=PENDING', cls: 'border-orange-200 bg-orange-50/60 text-orange-900' },
           { label: 'Hold Stock', qty: m.holdBucketQty, href: '/rm-store/inventory?bucket=HOLD', cls: 'border-amber-200 bg-amber-50/40 text-amber-900' },
           { label: 'Rejected Stock', qty: m.rejectedBucketQty, href: '/rm-store/inventory?bucket=REJECTED', cls: 'border-rose-200 bg-rose-50/40 text-rose-900' },
           { label: 'Expired Stock', qty: m.expiredBucketQty, href: '/rm-store/inventory?bucket=EXPIRED', cls: 'border-rose-300 bg-rose-50/60 text-rose-950' },
           { label: 'Scrap Stock', qty: m.scrapBucketQty, href: '/rm-store/inventory?bucket=SCRAP', cls: 'border-slate-300 bg-slate-100/70 text-slate-800' },
         ].map((b) => (
-          <Link key={b.label} href={b.href} className={`rounded-lg border px-4 py-2.5 flex items-center justify-between hover:shadow-xs transition-shadow ${b.cls}`}>
-            <span className="text-xs font-semibold">{b.label}</span>
-            <span className="text-sm font-bold font-mono">{formatQty(b.qty)}</span>
+          <Link key={b.label} href={b.href} className={`rounded-lg border px-3.5 py-2.5 flex items-center justify-between gap-2 hover:shadow-xs transition-shadow ${b.cls}`}>
+            <span className="text-[11px] font-semibold leading-tight">{b.label}</span>
+            <span className="text-sm font-bold font-mono shrink-0">{formatQty(b.qty)}</span>
           </Link>
         ))}
       </div>

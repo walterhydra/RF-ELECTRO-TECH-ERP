@@ -45,12 +45,18 @@ async function main() {
     update: {},
     create: { name: 'Quality Assurance', description: 'Quality Control & IQC Inspection' },
   });
+  const purchaseDept = await prisma.department.upsert({
+    where: { name: 'Purchase' },
+    update: {},
+    create: { name: 'Purchase', description: 'Material Procurement & Hold/Reject/Deviation Approvals' },
+  });
 
   // 3. Ensure new RM Store roles exist
   const roles = [
     { name: RoleCode.SECURITY_GUARD, description: 'Security Gate Entry (Edit Gate Entry only, View all RM Store)' },
     { name: RoleCode.STORE_KEEPER, description: 'RM Store Keeper (Verify receipts, Issue/Return, Masters, Scrap, PR)' },
     { name: RoleCode.IQC_INSPECTOR, description: 'Incoming Quality Control Inspector (Edit IQC only, View all RM Store)' },
+    { name: RoleCode.PURCHASE_OFFICER, description: 'Purchase Team (Approve Hold / Rejection / Deviation on Gate Entry issues)' },
   ];
   const roleMap = new Map<RoleCode, string>();
   for (const r of roles) {
@@ -87,6 +93,14 @@ async function main() {
       pin: '3003',
       roleCode: RoleCode.IQC_INSPECTOR,
       departmentId: qaDept.id,
+    },
+    {
+      name: 'Purchase Officer',
+      email: 'purchase@rfelectro.com',
+      phone: '+919876500004',
+      pin: '3004',
+      roleCode: RoleCode.PURCHASE_OFFICER,
+      departmentId: purchaseDept.id,
     },
   ];
 

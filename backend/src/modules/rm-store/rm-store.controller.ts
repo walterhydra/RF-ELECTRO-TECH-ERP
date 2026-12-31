@@ -149,17 +149,37 @@ export class RmStoreController {
     return this.service.uploadDocument(body, req.user);
   }
 
-  // Gate Entry & Store Verification (2)
+  // Gate Entry, Store Verification, Purchase Approval & Unified History (2)
   @Get('gate-entries')
   listGateEntries(
     @Query('date') date?: string,
     @Query('month') month?: string,
     @Query('year') year?: string,
     @Query('itemId') itemId?: string,
+    @Query('categoryId') categoryId?: string,
+    @Query('overallStatus') overallStatus?: string,
+    @Query('routingType') routingType?: string,
+    @Query('purchaseApprovalStatus') purchaseApprovalStatus?: string,
     @Query('storeStatus') storeStatus?: string,
     @Query('iqcStatus') iqcStatus?: string,
   ) {
-    return this.service.listGateEntries({ date, month, year, itemId, storeStatus, iqcStatus });
+    return this.service.listGateEntries({
+      date,
+      month,
+      year,
+      itemId,
+      categoryId,
+      overallStatus,
+      routingType,
+      purchaseApprovalStatus,
+      storeStatus,
+      iqcStatus,
+    });
+  }
+
+  @Get('gate-entries/:id')
+  getGateEntryDetail(@Param('id') id: string) {
+    return this.service.getGateEntryDetail(id);
   }
 
   @Post('gate-entries')
@@ -170,6 +190,16 @@ export class RmStoreController {
   @Patch('gate-entries/:id/store-verify')
   verifyStoreReceipt(@Param('id') id: string, @Body() body: any, @Request() req: any) {
     return this.service.verifyStoreReceipt(id, body, req.user);
+  }
+
+  @Patch('gate-entry-items/:itemId/store-verify')
+  verifyStoreReceiptItem(@Param('itemId') itemId: string, @Body() body: any, @Request() req: any) {
+    return this.service.verifyStoreReceiptItem(itemId, body, req.user);
+  }
+
+  @Patch('gate-entry-items/:itemId/purchase-approval')
+  submitPurchaseApproval(@Param('itemId') itemId: string, @Body() body: any, @Request() req: any) {
+    return this.service.submitPurchaseApproval(itemId, body, req.user);
   }
 
   @Delete('gate-entries/:id')
@@ -183,9 +213,11 @@ export class RmStoreController {
     @Query('status') status?: string,
     @Query('date') date?: string,
     @Query('month') month?: string,
+    @Query('year') year?: string,
     @Query('itemId') itemId?: string,
+    @Query('categoryId') categoryId?: string,
   ) {
-    return this.service.listIqcQueue({ status, date, month, itemId });
+    return this.service.listIqcQueue({ status, date, month, year, itemId, categoryId });
   }
 
   @Post('iqc/:gateEntryId/inspect')

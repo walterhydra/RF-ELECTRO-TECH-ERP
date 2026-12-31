@@ -95,7 +95,7 @@ export const Sidebar: React.FC = () => {
     { label: 'Floor PWA Scanner', href: '/scan', icon: QrCode, roles: ['Super Admin', 'SUPER_ADMIN', 'Quality Head', 'Quality Inspector', 'Production Manager', 'Production Planner', 'Stage Operator', 'PROCESS_OPERATOR', 'NORMAL', 'Dispatch Manager'] },
     { label: 'Rejection & Rework', href: '/rejections', icon: Activity, roles: ['Super Admin', 'SUPER_ADMIN', 'Quality Head', 'Quality Inspector', 'Production Manager', 'Production Planner'] },
     { label: 'Dispatch & Delivery', href: '/dispatches', icon: Truck, roles: ['Super Admin', 'SUPER_ADMIN', 'Dispatch Manager'] },
-    { label: 'RM Store & Inventory', href: '/rm-store', icon: Warehouse, roles: ['Super Admin', 'SUPER_ADMIN', 'Production Manager', 'Production Planner', 'Quality Head', 'Quality Inspector', 'Dispatch Manager', 'SECURITY_GUARD', 'STORE_KEEPER', 'IQC_INSPECTOR', 'STORE_DISPATCH'] },
+    { label: 'RM Store & Inventory', href: '/rm-store', icon: Warehouse, roles: ['Super Admin', 'SUPER_ADMIN', 'Production Manager', 'Production Planner', 'Quality Head', 'Quality Inspector', 'Dispatch Manager', 'SECURITY_GUARD', 'STORE_KEEPER', 'IQC_INSPECTOR', 'PURCHASE_OFFICER', 'STORE_DISPATCH'] },
     { label: 'User & Stage Linkage', href: '/users', icon: Users, roles: ['Super Admin', 'SUPER_ADMIN'] },
   ];
 
@@ -131,7 +131,7 @@ export const Sidebar: React.FC = () => {
   });
 
   const qaAllowedHrefs = new Set(['/rejections', '/reports', '/scan']);
-  const isRmRole = ['SECURITY_GUARD', 'STORE_KEEPER', 'IQC_INSPECTOR'].includes(userRole.toUpperCase().replace(/\s+/g, '_'));
+  const isRmRole = ['SECURITY_GUARD', 'STORE_KEEPER', 'IQC_INSPECTOR', 'PURCHASE_OFFICER'].includes(userRole.toUpperCase().replace(/\s+/g, '_'));
   const displayedNavItems =
     activeModule === 'RM_STORE' || isRmRole
       ? rmStoreNavItems

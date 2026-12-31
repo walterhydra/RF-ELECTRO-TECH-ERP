@@ -94,11 +94,15 @@ model User {
   assignedStage         ProcessStage?        @relation("StageAssignedUsers", fields: [assignedStageId], references: [id])
   department            Department?          @relation(fields: [departmentId], references: [id])
   role                  Role                 @relation(fields: [roleId], references: [id])
-  rmDocsUploaded        RmItemDocument[]     @relation("RmDocUploadedBy")
-  rmGateSecurityEntries RmGateEntry[]        @relation("RmGateSecurityBy")
-  rmGateStoreVerifies   RmGateEntry[]        @relation("RmGateStoreVerifiedBy")
-  rmGateIqcInspections  RmGateEntry[]        @relation("RmGateIqcBy")
-  rmIqcLogs             RmIqcLog[]           @relation("RmIqcLogBy")
+  rmDocsUploaded        RmItemDocument[]      @relation("RmDocUploadedBy")
+  rmGateSecurityEntries RmGateEntry[]         @relation("RmGateSecurityBy")
+  rmGateStoreVerifies   RmGateEntry[]         @relation("RmGateStoreVerifiedBy")
+  rmGateIqcInspections  RmGateEntry[]         @relation("RmGateIqcBy")
+  rmGateItemVerifies    RmGateEntryItem[]     @relation("RmGateItemStoreVerifiedBy")
+  rmGateItemApprovals   RmGateEntryItem[]     @relation("RmGateItemPurchaseApprovedBy")
+  rmGateItemIqcs        RmGateEntryItem[]     @relation("RmGateItemIqcBy")
+  rmGateAuditLogs       RmGateEntryAuditLog[] @relation("RmGateAuditActor")
+  rmIqcLogs             RmIqcLog[]            @relation("RmIqcLogBy")
   rmStockTransactions   RmStockTransaction[] @relation("RmTxCreatedBy")
   rmIssuesCreated       RmMaterialIssue[]    @relation("RmIssueBy")
   rmReturnsReceived     RmMaterialReturn[]   @relation("RmReturnReceivedBy")
@@ -451,6 +455,7 @@ enum RoleCode {
   SECURITY_GUARD
   STORE_KEEPER
   IQC_INSPECTOR
+  PURCHASE_OFFICER
   ACCOUNTS_FINANCE
   MIS_VIEWER
   CUSTOMER
@@ -554,6 +559,8 @@ model RmItem {
   maxStockLevel           Float                @default(0) @map("max_stock_level")
   shelfLifeDays           Int?                 @map("shelf_life_days")
   nearExpiryDays          Int                  @default(30) @map("near_expiry_days")
+  leadTimeDays            Int?                 @map("lead_time_days")
+  hasExpiryCondition      Boolean              @default(false) @map("has_expiry_condition")
   storageLocation         String?              @map("storage_location") @db.VarChar(100)
   preferredSupplierId     String?              @map("preferred_supplier_id") @db.Uuid
   unitPrice               Float                @default(0) @map("unit_price")
@@ -567,6 +574,7 @@ model RmItem {
   stockBucket             RmStockBucket?
   batches                 RmBatch[]
   gateEntries             RmGateEntry[]
+  gateEntryItems          RmGateEntryItem[]
   iqcLogs                 RmIqcLog[]
   transactions            RmStockTransaction[]
   issues                  RmMaterialIssue[]
@@ -628,11 +636,13 @@ model RmBatch {
   scrapQty      Float                @default(0) @map("scrap_qty")
   unitCost      Float                @default(0) @map("unit_cost")
   status        String               @default("LIVE") @db.VarChar(20) // LIVE | HOLD | REJECTED | EXPIRED | SCRAP | DEPLETED
-  gateEntryId   String?              @map("gate_entry_id") @db.Uuid
-  createdAt     DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt     DateTime             @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
-  item          RmItem               @relation(fields: [itemId], references: [id])
-  gateEntry     RmGateEntry?         @relation(fields: [gateEntryId], references: [id])
+  gateEntryId     String?              @map("gate_entry_id") @db.Uuid
+  gateEntryItemId String?              @map("gate_entry_item_id") @db.Uuid
+  createdAt       DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime             @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  item            RmItem               @relation(fields: [itemId], references: [id])
+  gateEntry       RmGateEntry?         @relation(fields: [gateEntryId], references: [id])
+  gateEntryItem   RmGateEntryItem?     @relation(fields: [gateEntryItemId], references: [id])
   transactions  RmStockTransaction[]
   issues        RmMaterialIssue[]
   returns       RmMaterialReturn[]
@@ -653,61 +663,155 @@ model RmGateEntry {
   unitPrice            Float?     @map("unit_price")
   invoiceNo            String?    @map("invoice_no") @db.VarChar(80)
   orderedBy            String?    @map("ordered_by") @db.VarChar(120)
-  broughtBy            String?    @map("brought_by") @db.VarChar(120)
-  sentBy               String?    @map("sent_by") @db.VarChar(120)
-  batchNo              String?    @map("batch_no") @db.VarChar(80)
-  mfgDate              DateTime?  @map("mfg_date") @db.Date
-  expiryDate           DateTime?  @map("expiry_date") @db.Date
-  photoUrlsJson        String?    @map("photo_urls_json")
-  invoiceUrl           String?    @map("invoice_url")
-  securityStatus       String     @default("COMPLETED") @map("security_status") @db.VarChar(20)
-  securityCompletedAt  DateTime   @default(now()) @map("security_completed_at") @db.Timestamptz(6)
-  securityById         String     @map("security_by_id") @db.Uuid
-  storeStatus          String     @default("PENDING") @map("store_status") @db.VarChar(20) // PENDING | OK | MISMATCH
-  storeVerifiedQty     Float?     @map("store_verified_qty")
-  storeDiscrepancyNote String?    @map("store_discrepancy_note")
-  storeVerifiedAt      DateTime?  @map("store_verified_at") @db.Timestamptz(6)
-  storeVerifiedById    String?    @map("store_verified_by_id") @db.Uuid
-  iqcStatus            String     @default("NOT_READY") @map("iqc_status") @db.VarChar(20) // NOT_READY | PENDING | APPROVED | REJECTED | HOLD
-  iqcApprovedQty       Float      @default(0) @map("iqc_approved_qty")
-  iqcRejectedQty       Float      @default(0) @map("iqc_rejected_qty")
-  iqcHoldQty           Float      @default(0) @map("iqc_hold_qty")
-  iqcRemarks           String?    @map("iqc_remarks")
-  iqcReportUrl         String?    @map("iqc_report_url")
-  iqcInspectedAt       DateTime?  @map("iqc_inspected_at") @db.Timestamptz(6)
-  iqcInspectedById     String?    @map("iqc_inspected_by_id") @db.Uuid
-  createdAt            DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt            DateTime   @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
-  item                 RmItem     @relation(fields: [itemId], references: [id])
-  supplier             RmSupplier @relation(fields: [supplierId], references: [id])
-  securityBy           User       @relation("RmGateSecurityBy", fields: [securityById], references: [id])
-  storeVerifiedBy      User?      @relation("RmGateStoreVerifiedBy", fields: [storeVerifiedById], references: [id])
-  iqcInspectedBy       User?      @relation("RmGateIqcBy", fields: [iqcInspectedById], references: [id])
+  broughtBy            String?               @map("brought_by") @db.VarChar(120)
+  sentBy               String?               @map("sent_by") @db.VarChar(120)
+  transportMode        String?               @map("transport_mode") @db.VarChar(50)
+  vehicleNumber        String?               @map("vehicle_number") @db.VarChar(40)
+  deliveredBy          String?               @map("delivered_by") @db.VarChar(120)
+  companyName          String?               @map("company_name") @db.VarChar(150)
+  overallStatus        String                @default("NEW_GATE_ENTRY") @map("overall_status") @db.VarChar(30) // NEW_GATE_ENTRY | PENDING_VERIFICATION | ON_HOLD | REJECTED | PASSED | PASS_UNDER_DEVIATION
+  batchNo              String?               @map("batch_no") @db.VarChar(80)
+  mfgDate              DateTime?             @map("mfg_date") @db.Date
+  expiryDate           DateTime?             @map("expiry_date") @db.Date
+  photoUrlsJson        String?               @map("photo_urls_json")
+  invoiceUrl           String?               @map("invoice_url")
+  securityStatus       String                @default("COMPLETED") @map("security_status") @db.VarChar(20)
+  securityCompletedAt  DateTime              @default(now()) @map("security_completed_at") @db.Timestamptz(6)
+  securityById         String                @map("security_by_id") @db.Uuid
+  storeStatus          String                @default("PENDING") @map("store_status") @db.VarChar(20) // PENDING | OK | MISMATCH | ISSUE_FLAGGED | PASSED
+  storeVerifiedQty     Float?                @map("store_verified_qty")
+  storeDiscrepancyNote String?               @map("store_discrepancy_note")
+  storeVerifiedAt      DateTime?             @map("store_verified_at") @db.Timestamptz(6)
+  storeVerifiedById    String?               @map("store_verified_by_id") @db.Uuid
+  iqcStatus            String                @default("NOT_READY") @map("iqc_status") @db.VarChar(30) // NOT_READY | SKIPPED_DIRECT_STORE | PENDING | APPROVED | REJECTED | HOLD
+  iqcApprovedQty       Float                 @default(0) @map("iqc_approved_qty")
+  iqcRejectedQty       Float                 @default(0) @map("iqc_rejected_qty")
+  iqcHoldQty           Float                 @default(0) @map("iqc_hold_qty")
+  iqcRemarks           String?               @map("iqc_remarks")
+  iqcReportUrl         String?               @map("iqc_report_url")
+  iqcInspectedAt       DateTime?             @map("iqc_inspected_at") @db.Timestamptz(6)
+  iqcInspectedById     String?               @map("iqc_inspected_by_id") @db.Uuid
+  createdAt            DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime              @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  item                 RmItem                @relation(fields: [itemId], references: [id])
+  supplier             RmSupplier            @relation(fields: [supplierId], references: [id])
+  securityBy           User                  @relation("RmGateSecurityBy", fields: [securityById], references: [id])
+  storeVerifiedBy      User?                 @relation("RmGateStoreVerifiedBy", fields: [storeVerifiedById], references: [id])
+  iqcInspectedBy       User?                 @relation("RmGateIqcBy", fields: [iqcInspectedById], references: [id])
   batches              RmBatch[]
   iqcLogs              RmIqcLog[]
+  items                RmGateEntryItem[]
+  auditLogs            RmGateEntryAuditLog[]
 
   @@index([itemId])
   @@index([supplierId])
   @@index([storeStatus])
   @@index([iqcStatus])
+  @@index([overallStatus])
   @@index([createdAt])
   @@map("rm_gate_entries")
 }
 
+model RmGateEntryItem {
+  id                     String                @id @default(uuid()) @db.Uuid
+  gateEntryId            String                @map("gate_entry_id") @db.Uuid
+  lineNo                 Int                   @default(1) @map("line_no")
+  itemId                 String                @map("item_id") @db.Uuid
+  receivedQty            Float                 @map("received_qty")
+  unitPrice              Float?                @map("unit_price")
+  batchNo                String?               @map("batch_no") @db.VarChar(80)
+  mfgDate                DateTime?             @map("mfg_date") @db.Date
+  expiryDate             DateTime?             @map("expiry_date") @db.Date
+  photoUrlsJson          String?               @map("photo_urls_json")
+  routingType            String                @default("IQC") @map("routing_type") @db.VarChar(20) // IQC | DIRECT_STORE
+  overallStatus          String                @default("PENDING_VERIFICATION") @map("overall_status") @db.VarChar(30) // NEW_GATE_ENTRY | PENDING_VERIFICATION | ON_HOLD | REJECTED | PASSED | PASS_UNDER_DEVIATION
+  // Step 2: Store Verification
+  storeStatus            String                @default("PENDING") @map("store_status") @db.VarChar(20) // PENDING | PASSED | ISSUE_FLAGGED
+  storeVerifiedQty       Float?                @map("store_verified_qty")
+  poInvoiceMatch         Boolean?              @map("po_invoice_match")
+  qtyMismatchRemark      String?               @map("qty_mismatch_remark")
+  hasDamage              Boolean               @default(false) @map("has_damage")
+  damageRemark           String?               @map("damage_remark")
+  damagePhotoUrl         String?               @map("damage_photo_url")
+  hasPoorPackaging       Boolean               @default(false) @map("has_poor_packaging")
+  packagingRemark        String?               @map("packaging_remark")
+  packagingPhotoUrl      String?               @map("packaging_photo_url")
+  storeVerifiedByName    String?               @map("store_verified_by_name") @db.VarChar(120)
+  storeVerifiedContact   String?               @map("store_verified_contact") @db.VarChar(30)
+  storeVerifiedAt        DateTime?             @map("store_verified_at") @db.Timestamptz(6)
+  storeVerifiedById      String?               @map("store_verified_by_id") @db.Uuid
+  // Step 2B: Purchase Team Approval (when issue raised)
+  purchaseApprovalStatus String                @default("NOT_REQUIRED") @map("purchase_approval_status") @db.VarChar(30) // NOT_REQUIRED | PENDING | HOLD | REJECTED | PASS_UNDER_DEVIATION
+  purchaseRemark         String?               @map("purchase_remark")
+  purchaseApprovedAt     DateTime?             @map("purchase_approved_at") @db.Timestamptz(6)
+  purchaseApprovedById   String?               @map("purchase_approved_by_id") @db.Uuid
+  directStockPosted      Boolean               @default(false) @map("direct_stock_posted")
+  // Step 3: IQC (mandatory for RFMS1 & RFMS3)
+  iqcStatus              String                @default("NOT_READY") @map("iqc_status") @db.VarChar(30) // NOT_READY | SKIPPED_DIRECT_STORE | PENDING | APPROVED | REJECTED | HOLD
+  iqcApprovedQty         Float                 @default(0) @map("iqc_approved_qty")
+  iqcRejectedQty         Float                 @default(0) @map("iqc_rejected_qty")
+  iqcHoldQty             Float                 @default(0) @map("iqc_hold_qty")
+  iqcRemarks             String?               @map("iqc_remarks")
+  iqcReportUrl           String?               @map("iqc_report_url")
+  iqcInspectedAt         DateTime?             @map("iqc_inspected_at") @db.Timestamptz(6)
+  iqcInspectedById       String?               @map("iqc_inspected_by_id") @db.Uuid
+  createdAt              DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt              DateTime              @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  gateEntry              RmGateEntry           @relation(fields: [gateEntryId], references: [id], onDelete: Cascade)
+  item                   RmItem                @relation(fields: [itemId], references: [id])
+  storeVerifiedBy        User?                 @relation("RmGateItemStoreVerifiedBy", fields: [storeVerifiedById], references: [id])
+  purchaseApprovedBy     User?                 @relation("RmGateItemPurchaseApprovedBy", fields: [purchaseApprovedById], references: [id])
+  iqcInspectedBy         User?                 @relation("RmGateItemIqcBy", fields: [iqcInspectedById], references: [id])
+  batches                RmBatch[]
+  iqcLogs                RmIqcLog[]
+  auditLogs              RmGateEntryAuditLog[]
+
+  @@index([gateEntryId])
+  @@index([itemId])
+  @@index([overallStatus])
+  @@index([purchaseApprovalStatus])
+  @@index([iqcStatus])
+  @@index([routingType])
+  @@map("rm_gate_entry_items")
+}
+
+model RmGateEntryAuditLog {
+  id              String           @id @default(uuid()) @db.Uuid
+  gateEntryId     String           @map("gate_entry_id") @db.Uuid
+  gateEntryItemId String?          @map("gate_entry_item_id") @db.Uuid
+  action          String           @db.VarChar(50)
+  fromStatus      String?          @map("from_status") @db.VarChar(30)
+  toStatus        String?          @map("to_status") @db.VarChar(30)
+  remarks         String?
+  actorUserId     String           @map("actor_user_id") @db.Uuid
+  actorName       String?          @map("actor_name") @db.VarChar(120)
+  actorRole       String?          @map("actor_role") @db.VarChar(50)
+  createdAt       DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  gateEntry       RmGateEntry      @relation(fields: [gateEntryId], references: [id], onDelete: Cascade)
+  gateEntryItem   RmGateEntryItem? @relation(fields: [gateEntryItemId], references: [id], onDelete: Cascade)
+  actor           User             @relation("RmGateAuditActor", fields: [actorUserId], references: [id])
+
+  @@index([gateEntryId, createdAt])
+  @@index([gateEntryItemId])
+  @@map("rm_gate_entry_audit_logs")
+}
+
 model RmIqcLog {
-  id            String      @id @default(uuid()) @db.Uuid
-  gateEntryId   String      @map("gate_entry_id") @db.Uuid
-  itemId        String      @map("item_id") @db.Uuid
-  status        String      @db.VarChar(20) // APPROVED | REJECTED | HOLD
-  inspectedQty  Float       @map("inspected_qty")
-  approvedQty   Float       @default(0) @map("approved_qty")
-  rejectedQty   Float       @default(0) @map("rejected_qty")
-  holdQty       Float       @default(0) @map("hold_qty")
-  remarks       String?
-  reportUrl     String?     @map("report_url")
-  inspectedById String      @map("inspected_by_id") @db.Uuid
-  createdAt     DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
-  gateEntry     RmGateEntry @relation(fields: [gateEntryId], references: [id], onDelete: Cascade)
+  id              String           @id @default(uuid()) @db.Uuid
+  gateEntryId     String           @map("gate_entry_id") @db.Uuid
+  gateEntryItemId String?          @map("gate_entry_item_id") @db.Uuid
+  itemId          String           @map("item_id") @db.Uuid
+  status          String           @db.VarChar(20) // APPROVED | REJECTED | HOLD
+  inspectedQty    Float            @map("inspected_qty")
+  approvedQty     Float            @default(0) @map("approved_qty")
+  rejectedQty     Float            @default(0) @map("rejected_qty")
+  holdQty         Float            @default(0) @map("hold_qty")
+  remarks         String?
+  reportUrl       String?          @map("report_url")
+  inspectedById   String           @map("inspected_by_id") @db.Uuid
+  createdAt       DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  gateEntry       RmGateEntry      @relation(fields: [gateEntryId], references: [id], onDelete: Cascade)
+  gateEntryItem   RmGateEntryItem? @relation(fields: [gateEntryItemId], references: [id])
   item          RmItem      @relation(fields: [itemId], references: [id])
   inspectedBy   User        @relation("RmIqcLogBy", fields: [inspectedById], references: [id])
 

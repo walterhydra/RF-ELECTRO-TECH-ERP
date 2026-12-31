@@ -35,7 +35,13 @@ function buildColumns(reportType: string): Array<{ header: string; get: (r: any)
         { header: 'Qty', get: (r) => r.receivedQty },
         { header: 'UOM', get: (r) => r.item?.uom || '' },
         { header: 'Store Status', get: (r) => r.storeStatus },
+        { header: 'Purchase Decision', get: (r) => r.purchaseApprovalStatus || 'NOT_REQUIRED' },
+        { header: 'Overall Status', get: (r) => r.overallStatus || '' },
+        { header: 'Route', get: (r) => r.routingType || '' },
         { header: 'IQC Status', get: (r) => r.iqcStatus },
+        { header: 'Delivered By', get: (r) => r.deliveredBy || '' },
+        { header: 'Transport', get: (r) => r.transportMode || '' },
+        { header: 'Vehicle No', get: (r) => r.vehicleNumber || '' },
       ];
     case 'current-inventory':
     case 'stock-valuation':
@@ -79,7 +85,9 @@ function buildColumns(reportType: string): Array<{ header: string; get: (r: any)
         { header: 'Date', get: (r) => formatDateTime(r.iqcInspectedAt || r.createdAt) },
         { header: 'Item Code', get: (r) => r.item?.itemCode || '' },
         { header: 'Item Name', get: (r) => r.item?.itemName || '' },
+        { header: 'Category', get: (r) => r.item?.category?.code || '' },
         { header: 'Supplier', get: (r) => r.supplier?.name || '' },
+        { header: 'Purchase Approval', get: (r) => r.purchaseApprovalStatus || '' },
         { header: 'Status', get: (r) => r.iqcStatus },
         { header: 'OK Qty', get: (r) => r.iqcApprovedQty || 0 },
         { header: 'Rejected Qty', get: (r) => r.iqcRejectedQty || 0 },

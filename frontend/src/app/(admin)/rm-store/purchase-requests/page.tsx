@@ -144,10 +144,10 @@ export default function RmPurchaseRequestsPage() {
                         <button type="button" onClick={() => handleStatus(r.id, 'REJECTED')} className="px-2 py-1 rounded bg-rose-600 text-white text-[10px] font-semibold cursor-pointer">Reject</button>
                       </>
                     )}
-                    {canRmManageMasters(role) && r.status === 'APPROVED' && (
+                    {(canRmManageMasters(role) || canRmApprove(role)) && r.status === 'APPROVED' && (
                       <button type="button" onClick={() => handleStatus(r.id, 'PO_PLACED')} className="px-2 py-1 rounded bg-blue-600 text-white text-[10px] font-semibold cursor-pointer">Mark PO Placed</button>
                     )}
-                    {canRmManageMasters(role) && r.status === 'PO_PLACED' && (
+                    {(canRmManageMasters(role) || canRmApprove(role)) && r.status === 'PO_PLACED' && (
                       <button type="button" onClick={() => handleStatus(r.id, 'RECEIVED')} className="px-2 py-1 rounded bg-emerald-700 text-white text-[10px] font-semibold cursor-pointer">Mark Received</button>
                     )}
                   </td>

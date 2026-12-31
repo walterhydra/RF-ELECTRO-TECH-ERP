@@ -191,7 +191,21 @@ export default function RmDocumentsPage() {
             <label className="block space-y-1"><span className="font-semibold">Document Title *</span><input required value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} className="w-full px-3 py-2 border border-slate-200 rounded-lg" /></label>
             <label className="block space-y-1">
               <span className="font-semibold">File (PDF, Image, Office) *</span>
-              <input type="file" required accept=".pdf,.doc,.docx,.xls,.xlsx,.csv,image/*" onChange={async (e) => { const f = e.target.files?.[0]; if (f) setFileObj({ data: await fileToBase64(f), fileName: f.name }); }} className="w-full text-[11px]" />
+              <input
+                type="file"
+                required
+                accept=".pdf,.doc,.docx,.xls,.xlsx,.csv,image/*"
+                onChange={async (e) => {
+                  const f = e.target.files?.[0];
+                  if (!f) return;
+                  try {
+                    setFileObj({ data: await fileToBase64(f), fileName: f.name });
+                  } catch {
+                    setModalError('Failed to read selected document file.');
+                  }
+                }}
+                className="w-full text-[11px]"
+              />
             </label>
             <p className="text-[10px] text-slate-500">Uploading a new version automatically marks previous versions of the same item & type as Archived History.</p>
             <div className="flex justify-end gap-2 pt-2">

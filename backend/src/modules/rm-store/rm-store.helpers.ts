@@ -29,7 +29,7 @@ export function isSuperAdmin(user: any): boolean {
 
 export function canEditGateEntry(user: any): boolean {
   const role = getRoleName(user);
-  return role === 'SECURITY_GUARD' || role === 'SUPER_ADMIN';
+  return role === 'SECURITY_GUARD';
 }
 
 export function canDeleteGateEntry(user: any): boolean {
@@ -61,14 +61,47 @@ export function canIssueReturn(user: any): boolean {
   return role === 'STORE_KEEPER' || role === 'STORE_DISPATCH' || role === 'SUPER_ADMIN';
 }
 
+export const TRANSPORT_MODES = [
+  'Car',
+  'Bike',
+  'Electric 3 Wheeler',
+  'Electric 2 Wheeler',
+  'Mini Truck',
+  'Large Truck',
+  'Container with Truck',
+] as const;
+
+export const IQC_REQUIRED_CATEGORY_CODES = new Set(['RFMS1', 'RFMS3']);
+
+export function resolveRoutingType(categoryCode?: string | null): 'IQC' | 'DIRECT_STORE' {
+  const code = String(categoryCode || '').trim().toUpperCase();
+  return IQC_REQUIRED_CATEGORY_CODES.has(code) ? 'IQC' : 'DIRECT_STORE';
+}
+
+export function canPurchaseApprove(user: any): boolean {
+  const role = getRoleName(user);
+  return role === 'PURCHASE_OFFICER' || role === 'SUPER_ADMIN';
+}
+
 export function canApproveScrapOrPr(user: any): boolean {
   const role = getRoleName(user);
-  return role === 'SUPER_ADMIN' || role === 'PRODUCTION_PLANNER';
+  return role === 'SUPER_ADMIN' || role === 'PRODUCTION_PLANNER' || role === 'PURCHASE_OFFICER';
+}
+
+export function computeHeaderOverallStatus(itemStatuses: string[]): string {
+  if (!itemStatuses || itemStatuses.length === 0) return 'NEW_GATE_ENTRY';
+  if (itemStatuses.every((s) => s === 'REJECTED')) return 'REJECTED';
+  if (itemStatuses.some((s) => s === 'ON_HOLD')) return 'ON_HOLD';
+  if (itemStatuses.some((s) => s === 'PENDING_VERIFICATION')) return 'PENDING_VERIFICATION';
+  if (itemStatuses.some((s) => s === 'NEW_GATE_ENTRY')) return 'NEW_GATE_ENTRY';
+  if (itemStatuses.some((s) => s === 'PASS_UNDER_DEVIATION')) return 'PASS_UNDER_DEVIATION';
+  if (itemStatuses.some((s) => s === 'REJECTED')) return 'ON_HOLD';
+  return 'PASSED';
 }
 
 export function saveBase64Upload(
   dataUrlOrUrl: string | undefined | null,
-  subDir: 'gate' | 'invoices' | 'iqc' | 'docs',
+  subDir: 'gate' | 'invoices' | 'iqc' | 'docs' | 'damage' | 'packaging',
   originalFileName?: string,
 ): { url: string; fileName: string } | null {
   if (!dataUrlOrUrl || typeof dataUrlOrUrl !== 'string') return null;

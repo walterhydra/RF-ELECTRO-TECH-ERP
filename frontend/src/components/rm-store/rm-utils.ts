@@ -32,7 +32,7 @@ export function isRmSuperAdmin(role?: string): boolean {
 
 export function canRmEditGateEntry(role?: string): boolean {
   const r = (role || getRmUserRole()).toUpperCase();
-  return r === 'SECURITY_GUARD' || r === 'SECURITY GUARD' || isRmSuperAdmin(r);
+  return r === 'SECURITY_GUARD' || r === 'SECURITY GUARD';
 }
 
 export function canRmVerifyStore(role?: string): boolean {
@@ -63,15 +63,47 @@ export function canRmManageMasters(role?: string): boolean {
   );
 }
 
+export const RM_TRANSPORT_MODES = [
+  'Car',
+  'Bike',
+  'Electric 3 Wheeler',
+  'Electric 2 Wheeler',
+  'Mini Truck',
+  'Large Truck',
+  'Container with Truck',
+] as const;
+
+export const RM_IQC_CATEGORY_CODES = new Set(['RFMS1', 'RFMS3']);
+
+export function isRmIqcRequiredCategory(categoryCode?: string | null): boolean {
+  return RM_IQC_CATEGORY_CODES.has(String(categoryCode || '').trim().toUpperCase());
+}
+
+export function canRmPurchaseApprove(role?: string): boolean {
+  const r = (role || getRmUserRole()).toUpperCase();
+  return r === 'PURCHASE_OFFICER' || r === 'PURCHASE OFFICER' || isRmSuperAdmin(r);
+}
+
 export function canRmApprove(role?: string): boolean {
   const r = (role || getRmUserRole()).toUpperCase();
   return (
     isRmSuperAdmin(r) ||
     r === 'PRODUCTION_PLANNER' ||
     r === 'PRODUCTION PLANNER' ||
-    r === 'PRODUCTION MANAGER'
+    r === 'PRODUCTION MANAGER' ||
+    r === 'PURCHASE_OFFICER' ||
+    r === 'PURCHASE OFFICER'
   );
 }
+
+export const RM_OVERALL_STATUS_LABEL: Record<string, string> = {
+  NEW_GATE_ENTRY: 'New Gate Entry',
+  PENDING_VERIFICATION: 'Pending for Verification',
+  ON_HOLD: 'On Hold',
+  REJECTED: 'Rejected',
+  PASSED: 'Passed',
+  PASS_UNDER_DEVIATION: 'Pass Under Deviation',
+};
 
 export function resolveRmUploadUrl(fileUrl?: string | null): string {
   if (!fileUrl) return '';
@@ -137,15 +169,25 @@ export function exportRowsToExcelCsv(fileName: string, headers: string[], rows: 
 export const RM_STATUS_BADGE: Record<string, string> = {
   COMPLETED: 'bg-emerald-50 text-emerald-700 border-emerald-200',
   OK: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+  PASSED: 'bg-emerald-50 text-emerald-700 border-emerald-200',
   APPROVED: 'bg-emerald-50 text-emerald-700 border-emerald-200',
   LIVE: 'bg-emerald-50 text-emerald-700 border-emerald-200',
   RECEIVED: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+  SKIPPED_DIRECT_STORE: 'bg-sky-50 text-sky-700 border-sky-200',
+  DIRECT_STORE: 'bg-sky-50 text-sky-700 border-sky-200',
+  IQC: 'bg-violet-50 text-violet-700 border-violet-200',
+  PASS_UNDER_DEVIATION: 'bg-indigo-50 text-indigo-700 border-indigo-200',
   DISPOSED: 'bg-slate-100 text-slate-700 border-slate-200',
+  NEW_GATE_ENTRY: 'bg-blue-50 text-blue-700 border-blue-200',
+  PENDING_VERIFICATION: 'bg-amber-50 text-amber-700 border-amber-200',
+  ON_HOLD: 'bg-amber-50 text-amber-700 border-amber-200',
+  ISSUE_FLAGGED: 'bg-orange-50 text-orange-700 border-orange-200',
   PENDING: 'bg-amber-50 text-amber-700 border-amber-200',
   PENDING_APPROVAL: 'bg-amber-50 text-amber-700 border-amber-200',
   HOLD: 'bg-amber-50 text-amber-700 border-amber-200',
   PO_PLACED: 'bg-blue-50 text-blue-700 border-blue-200',
   NOT_READY: 'bg-slate-100 text-slate-500 border-slate-200',
+  NOT_REQUIRED: 'bg-slate-100 text-slate-500 border-slate-200',
   MISMATCH: 'bg-rose-50 text-rose-700 border-rose-200',
   REJECTED: 'bg-rose-50 text-rose-700 border-rose-200',
   EXPIRED: 'bg-rose-50 text-rose-700 border-rose-200',

@@ -8,9 +8,13 @@ export interface RmItemOption {
   itemCode: string;
   itemName: string;
   uom?: string;
+  categoryId?: string;
+  category?: { id?: string; code?: string; name?: string } | null;
   subCategory1?: string | null;
   subCategory2?: string | null;
   storageLocation?: string | null;
+  hasExpiryCondition?: boolean;
+  leadTimeDays?: number | null;
   stockBucket?: { liveQty?: number } | null;
   liveQty?: number;
 }

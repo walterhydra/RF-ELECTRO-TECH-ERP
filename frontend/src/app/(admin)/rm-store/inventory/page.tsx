@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState, useCallback } from 'react';
+import Link from 'next/link';
 import { History, X } from 'lucide-react';
 import { rmFetchJson as fetchApi } from '@/components/rm-store/rm-utils';
 import { RmStoreHeader } from '@/components/rm-store/RmStoreHeader';
@@ -138,17 +139,31 @@ export default function RmInventoryPage() {
                       </button>
                     </td>
                   </tr>
-                  {bucket === 'HOLD' && canRmEditIqc(role) && (r.batches || []).filter((bt: any) => bt.holdQty > 0).map((bt: any) => (
-                    <tr key={bt.id} className="bg-amber-50/40">
-                      <td colSpan={7} className="py-2 px-6 text-[11px] text-amber-900">
-                        Hold Batch <strong>{bt.batchNo}</strong> • Hold Qty: {formatQty(bt.holdQty, r.uom)} • Exp: {formatDate(bt.expiryDate)}
-                      </td>
-                      <td colSpan={3} className="py-2 px-3 text-right space-x-2">
-                        <button type="button" onClick={() => handleReleaseHold(bt.id, 'LIVE')} className="px-2 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-semibold cursor-pointer">Approve → Live</button>
-                        <button type="button" onClick={() => handleReleaseHold(bt.id, 'REJECTED')} className="px-2 py-0.5 rounded bg-rose-600 text-white text-[10px] font-semibold cursor-pointer">Reject</button>
-                      </td>
-                    </tr>
-                  ))}
+                  {bucket === 'HOLD' && (r.batches || []).filter((bt: any) => bt.holdQty > 0).map((bt: any) => {
+                    const isPurchaseHold = bt.gateEntryItem?.purchaseApprovalStatus === 'HOLD';
+                    return (
+                      <tr key={bt.id} className="bg-amber-50/40">
+                        <td colSpan={7} className="py-2 px-6 text-[11px] text-amber-900">
+                          {isPurchaseHold ? 'Purchase Hold' : 'IQC Hold'} Batch <strong>{bt.batchNo}</strong> • Hold Qty: {formatQty(bt.holdQty, r.uom)} • Exp: {formatDate(bt.expiryDate)}
+                        </td>
+                        <td colSpan={3} className="py-2 px-3 text-right space-x-2">
+                          {isPurchaseHold ? (
+                            <Link
+                              href="/rm-store/gate-entry?purchaseApprovalStatus=HOLD"
+                              className="inline-flex px-2 py-0.5 rounded bg-amber-600 text-white text-[10px] font-semibold hover:bg-amber-700"
+                            >
+                              Decide in Gate Entry →
+                            </Link>
+                          ) : canRmEditIqc(role) ? (
+                            <>
+                              <button type="button" onClick={() => handleReleaseHold(bt.id, 'LIVE')} className="px-2 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-semibold cursor-pointer">Approve → Live</button>
+                              <button type="button" onClick={() => handleReleaseHold(bt.id, 'REJECTED')} className="px-2 py-0.5 rounded bg-rose-600 text-white text-[10px] font-semibold cursor-pointer">Reject</button>
+                            </>
+                          ) : null}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </React.Fragment>
               ))}
               {!isLoading && rows.length === 0 && (

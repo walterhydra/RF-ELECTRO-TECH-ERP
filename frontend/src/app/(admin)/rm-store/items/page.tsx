@@ -28,6 +28,8 @@ const EMPTY_FORM = {
   maxStockLevel: '0',
   shelfLifeDays: '',
   nearExpiryDays: '30',
+  leadTimeDays: '',
+  hasExpiryCondition: false,
   storageLocation: '',
   preferredSupplierId: '',
   unitPrice: '0',
@@ -84,6 +86,8 @@ function parseCsvRows(text: string): Array<Record<string, string>> {
     if (norm === 'maxstocklevel' || norm === 'maxstock' || norm === 'max') return 'maxStockLevel';
     if (norm === 'shelflifedays' || norm === 'shelflife') return 'shelfLifeDays';
     if (norm === 'nearexpirydays' || norm === 'nearexpiry') return 'nearExpiryDays';
+    if (norm === 'leadtimedays' || norm === 'leadtime') return 'leadTimeDays';
+    if (norm === 'hasexpirycondition' || norm === 'expirycondition' || norm === 'expiryapplicable') return 'hasExpiryCondition';
     if (norm === 'storagelocation' || norm === 'location' || norm === 'rack') return 'storageLocation';
     if (norm === 'preferredsuppliercode' || norm === 'suppliercode') return 'preferredSupplierCode';
     if (norm === 'unitprice' || norm === 'unitpriceinr' || norm === 'rate' || norm === 'price') return 'unitPrice';
@@ -409,6 +413,8 @@ export default function RmItemsPage() {
         'maxStockLevel',
         'shelfLifeDays',
         'nearExpiryDays',
+        'leadTimeDays',
+        'hasExpiryCondition',
         'storageLocation',
         'preferredSupplierCode',
         'unitPrice',
@@ -426,6 +432,8 @@ export default function RmItemsPage() {
         it.maxStockLevel ?? 0,
         it.shelfLifeDays ?? '',
         it.nearExpiryDays ?? 30,
+        it.leadTimeDays ?? '',
+        it.hasExpiryCondition ? 'YES' : 'NO',
         it.storageLocation || '',
         it.preferredSupplier?.supplierCode || '',
         it.unitPrice ?? 0,
@@ -578,7 +586,7 @@ export default function RmItemsPage() {
   const handleExportCsv = () => {
     exportRowsToExcelCsv(
       `rm-item-master-${new Date().toISOString().slice(0, 10)}.csv`,
-      ['Item Code', 'Item Name', 'Main Category Code', 'Main Category', 'Sub Category 1', 'Sub Category 2', 'UOM', 'Live Stock', 'Min Stock', 'Avg Stock', 'Max Stock', 'Shelf Life (Days)', 'Location', 'Preferred Supplier', 'Unit Price (INR)', 'Stock Value (INR)', 'Status'],
+      ['Item Code', 'Item Name', 'Main Category Code', 'Main Category', 'Sub Category 1', 'Sub Category 2', 'UOM', 'Live Stock', 'Min Stock', 'Avg Stock', 'Max Stock', 'Lead Time (Days)', 'Expiry Condition', 'Shelf Life (Days)', 'Location', 'Preferred Supplier', 'Unit Price (INR)', 'Stock Value (INR)', 'Status'],
       filteredItems.map((it) => [
         it.itemCode,
         it.itemName,
@@ -591,6 +599,8 @@ export default function RmItemsPage() {
         it.minStockLevel,
         it.avgStockLevel,
         it.maxStockLevel,
+        it.leadTimeDays ?? '',
+        it.hasExpiryCondition ? 'YES' : 'NO',
         it.shelfLifeDays ?? '',
         it.storageLocation || '',
         it.preferredSupplier?.name || '',
@@ -671,6 +681,8 @@ export default function RmItemsPage() {
       maxStockLevel: String(it.maxStockLevel ?? 0),
       shelfLifeDays: it.shelfLifeDays ? String(it.shelfLifeDays) : '',
       nearExpiryDays: String(it.nearExpiryDays ?? 30),
+      leadTimeDays: it.leadTimeDays != null ? String(it.leadTimeDays) : '',
+      hasExpiryCondition: Boolean(it.hasExpiryCondition),
       storageLocation: it.storageLocation || '',
       preferredSupplierId: it.preferredSupplierId || '',
       unitPrice: String(it.unitPrice ?? 0),
@@ -691,9 +703,10 @@ export default function RmItemsPage() {
       const unitPrice = Number(form.unitPrice || 0);
       const shelfLife = form.shelfLifeDays !== '' ? Number(form.shelfLifeDays) : null;
       const nearExpiry = Number(form.nearExpiryDays || 30);
+      const leadTime = form.leadTimeDays !== '' ? Number(form.leadTimeDays) : null;
       const stdCons = form.standardConsumptionPerSqm !== '' ? Number(form.standardConsumptionPerSqm) : null;
-      if (minQty < 0 || avgQty < 0 || maxQty < 0 || unitPrice < 0 || (stdCons !== null && stdCons < 0)) {
-        setModalError('Stock levels, unit price, and consumption rate cannot be negative.');
+      if (minQty < 0 || avgQty < 0 || maxQty < 0 || unitPrice < 0 || (stdCons !== null && stdCons < 0) || (leadTime !== null && leadTime < 0)) {
+        setModalError('Stock levels, lead time, unit price, and consumption rate cannot be negative.');
         setSaving(false);
         return;
       }
@@ -714,6 +727,8 @@ export default function RmItemsPage() {
         maxStockLevel: maxQty,
         shelfLifeDays: shelfLife,
         nearExpiryDays: nearExpiry,
+        leadTimeDays: leadTime,
+        hasExpiryCondition: Boolean(form.hasExpiryCondition),
         preferredSupplierId: form.preferredSupplierId || null,
         unitPrice,
         standardConsumptionPerSqm: stdCons,
@@ -856,7 +871,7 @@ export default function RmItemsPage() {
                 <th className="py-2.5 px-3">Category / Sub</th>
                 <th className="py-2.5 px-3 text-right">Live Stock</th>
                 <th className="py-2.5 px-3 text-right">Min / Avg / Max</th>
-                <th className="py-2.5 px-3 text-right">Shelf Life</th>
+                <th className="py-2.5 px-3 text-right">Lead / Expiry</th>
                 <th className="py-2.5 px-3">Location / Supplier</th>
                 <th className="py-2.5 px-3 text-right">Rate / Value</th>
                 <th className="py-2.5 px-3 text-right">Edit</th>
@@ -905,7 +920,15 @@ export default function RmItemsPage() {
                       `${it.minStockLevel} / ${it.avgStockLevel} / ${it.maxStockLevel}`
                     )}
                   </td>
-                  <td className="py-3 px-3 text-right font-mono">{it.shelfLifeDays ? `${it.shelfLifeDays} d` : 'N/A'}</td>
+                  <td className="py-3 px-3 text-right font-mono">
+                    <div>{it.leadTimeDays != null ? `${it.leadTimeDays}d lead` : '—'}</div>
+                    <div className="mt-0.5 flex items-center justify-end gap-1">
+                      <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold border ${it.hasExpiryCondition ? 'bg-amber-50 text-amber-800 border-amber-200' : 'bg-slate-50 text-slate-500 border-slate-200'}`}>
+                        {it.hasExpiryCondition ? 'EXP: YES' : 'EXP: NO'}
+                      </span>
+                      {it.shelfLifeDays ? <span className="text-[10px] text-slate-500">{it.shelfLifeDays}d</span> : null}
+                    </div>
+                  </td>
                   <td className="py-3 px-3 text-[11px]">
                     {quickEditMode && d ? (
                       <input value={d.storageLocation} onChange={(e) => updateDraft(it.id, it, 'storageLocation', e.target.value)} placeholder="Rack / Bin" className="w-28 px-1.5 py-1 border border-amber-300 rounded text-[11px] bg-white" />
@@ -1219,6 +1242,21 @@ export default function RmItemsPage() {
                 </label>
               </div>
               <label className="space-y-1">
+                <span className="font-semibold">Lead Time (Days)</span>
+                <input type="number" min="0" value={form.leadTimeDays} onChange={(e) => setForm({ ...form, leadTimeDays: e.target.value })} placeholder="Days to procure" className="w-full px-3 py-2 border border-slate-200 rounded-lg" />
+              </label>
+              <label className="space-y-1">
+                <span className="font-semibold">Expiry Condition</span>
+                <select
+                  value={form.hasExpiryCondition ? 'YES' : 'NO'}
+                  onChange={(e) => setForm({ ...form, hasExpiryCondition: e.target.value === 'YES' })}
+                  className="w-full px-3 py-2 border border-slate-200 rounded-lg bg-white"
+                >
+                  <option value="NO">No — Mfg/Expiry Optional in Gate Entry</option>
+                  <option value="YES">Yes — Mfg & Expiry Mandatory in Gate Entry</option>
+                </select>
+              </label>
+              <label className="space-y-1">
                 <span className="font-semibold">Shelf Life (Days, if applicable)</span>
                 <input type="number" min="1" value={form.shelfLifeDays} onChange={(e) => setForm({ ...form, shelfLifeDays: e.target.value })} className="w-full px-3 py-2 border border-slate-200 rounded-lg" />
               </label>
@@ -1302,6 +1340,13 @@ export default function RmItemsPage() {
                   <div className="text-sm font-mono font-bold">{formatQty(b.val, detail.uom)}</div>
                 </div>
               ))}
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] bg-slate-50 border border-slate-200 rounded-lg p-2.5">
+              <div><span className="text-slate-500">Min / Avg / Max:</span> <strong className="font-mono">{detail.minStockLevel} / {detail.avgStockLevel} / {detail.maxStockLevel}</strong></div>
+              <div><span className="text-slate-500">Lead Time:</span> <strong className="font-mono">{detail.leadTimeDays != null ? `${detail.leadTimeDays} days` : '—'}</strong></div>
+              <div><span className="text-slate-500">Expiry Condition:</span> <strong className={detail.hasExpiryCondition ? 'text-amber-700' : 'text-slate-700'}>{detail.hasExpiryCondition ? 'YES (Mandatory at Gate)' : 'NO (Optional)'}</strong></div>
+              <div><span className="text-slate-500">Shelf Life:</span> <strong className="font-mono">{detail.shelfLifeDays ? `${detail.shelfLifeDays} days` : 'N/A'}</strong></div>
             </div>
 
             <div>

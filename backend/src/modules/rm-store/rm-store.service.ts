@@ -17,11 +17,15 @@ import {
   canEditIqc,
   canIssueReturn,
   canManageMasters,
+  canPurchaseApprove,
   canVerifyStore,
+  computeHeaderOverallStatus,
   formatDocNumber,
   num,
+  resolveRoutingType,
   round2,
   saveBase64Upload,
+  TRANSPORT_MODES,
 } from './rm-store.helpers';
 
 const RM_MAIN_CATEGORIES = [
@@ -407,21 +411,27 @@ export class RmStoreService {
     const itemWhere: any = { isActive: true };
     if (filters.categoryId) itemWhere.categoryId = filters.categoryId;
 
-    const [categories, items, pendingIqcCount, pendingPrCount, batches, rejectedLogsAll, rejectedLogsMonth] = await Promise.all([
+    const [categories, items, pendingIqcCount, pendingPrCount, pendingVerificationCount, pendingPurchaseCount, batches, rejectedLogsAll, rejectedLogsMonth, purRejAll, purRejMonth] = await Promise.all([
       this.prisma.rmCategory.findMany({ where: { isActive: true }, orderBy: { sortOrder: 'asc' } }),
       this.prisma.rmItem.findMany({
         where: itemWhere,
         include: { category: true, stockBucket: true, preferredSupplier: { select: { id: true, name: true } } },
         orderBy: { itemCode: 'asc' },
       }),
-      this.prisma.rmGateEntry.count({
-        where: { iqcStatus: 'PENDING', ...(filters.categoryId ? { item: { categoryId: filters.categoryId } } : {}) },
+      this.prisma.rmGateEntryItem.count({
+        where: { routingType: 'IQC', iqcStatus: 'PENDING', ...(filters.categoryId ? { item: { categoryId: filters.categoryId } } : {}) },
       }),
       this.prisma.rmPurchaseRequest.count({
         where: {
           status: { in: ['PENDING_APPROVAL', 'APPROVED', 'PO_PLACED'] },
           ...(filters.categoryId ? { item: { categoryId: filters.categoryId } } : {}),
         },
+      }),
+      this.prisma.rmGateEntryItem.count({
+        where: { storeStatus: 'PENDING', ...(filters.categoryId ? { item: { categoryId: filters.categoryId } } : {}) },
+      }),
+      this.prisma.rmGateEntryItem.count({
+        where: { purchaseApprovalStatus: 'PENDING', ...(filters.categoryId ? { item: { categoryId: filters.categoryId } } : {}) },
       }),
       this.prisma.rmBatch.findMany({
         where: {
@@ -442,6 +452,20 @@ export class RmStoreService {
           ...(filters.categoryId ? { item: { categoryId: filters.categoryId } } : {}),
         },
         _sum: { rejectedQty: true },
+        _count: true,
+      }),
+      this.prisma.rmGateEntryItem.aggregate({
+        where: { purchaseApprovalStatus: 'REJECTED', ...(filters.categoryId ? { item: { categoryId: filters.categoryId } } : {}) },
+        _sum: { storeVerifiedQty: true },
+        _count: true,
+      }),
+      this.prisma.rmGateEntryItem.aggregate({
+        where: {
+          purchaseApprovalStatus: 'REJECTED',
+          purchaseApprovedAt: { gte: curMonthStart, lte: curMonthEnd },
+          ...(filters.categoryId ? { item: { categoryId: filters.categoryId } } : {}),
+        },
+        _sum: { storeVerifiedQty: true },
         _count: true,
       }),
     ]);
@@ -528,16 +552,18 @@ export class RmStoreService {
         belowAvgCount,
         pendingIqcCount,
         pendingPurchaseCount: pendingPrCount,
+        pendingVerificationCount,
+        pendingPurchaseApprovalCount: pendingPurchaseCount,
         nearExpiryCount,
         nearExpiryQty: round2(nearExpiryQty),
         expiredCurrentMonthCount,
         expiredCurrentMonthQty: round2(expiredCurrentMonthQty),
         expiredAllCount,
         expiredAllQty: round2(expiredAllQty),
-        rejectedCurrentMonthCount: rejectedLogsMonth._count || 0,
-        rejectedCurrentMonthQty: round2(rejectedLogsMonth._sum?.rejectedQty || 0),
-        rejectedAllCount: rejectedLogsAll._count || 0,
-        rejectedAllQty: round2(rejectedLogsAll._sum?.rejectedQty || 0),
+        rejectedCurrentMonthCount: (rejectedLogsMonth._count || 0) + (purRejMonth._count || 0),
+        rejectedCurrentMonthQty: round2((rejectedLogsMonth._sum?.rejectedQty || 0) + (purRejMonth._sum?.storeVerifiedQty || 0)),
+        rejectedAllCount: (rejectedLogsAll._count || 0) + (purRejAll._count || 0),
+        rejectedAllQty: round2((rejectedLogsAll._sum?.rejectedQty || 0) + (purRejAll._sum?.storeVerifiedQty || 0)),
         holdBucketQty: round2(totalHoldBucketQty),
         rejectedBucketQty: round2(totalRejectedBucketQty),
         expiredBucketQty: round2(totalExpiredBucketQty),
@@ -921,6 +947,13 @@ export class RmStoreService {
     const dup = await this.prisma.rmItem.findUnique({ where: { itemCode } });
     if (dup) throw new ConflictException(`Item Code "${itemCode}" already exists.`);
 
+    const minStockLevel = Math.max(0, num(body.minStockLevel));
+    const avgStockLevel = Math.max(0, num(body.avgStockLevel));
+    const maxStockLevel = Math.max(0, num(body.maxStockLevel));
+    if (maxStockLevel > 0 && (minStockLevel > maxStockLevel || avgStockLevel > maxStockLevel)) {
+      throw new BadRequestException('Max Stock Level must be greater than or equal to Min and Avg Stock Levels.');
+    }
+
     return this.prisma.$transaction(async (tx) => {
       const item = await tx.rmItem.create({
         data: {
@@ -930,11 +963,19 @@ export class RmStoreService {
           subCategory1: subCat1,
           subCategory2: subCat2,
           uom,
-          minStockLevel: Math.max(0, num(body.minStockLevel)),
-          avgStockLevel: Math.max(0, num(body.avgStockLevel)),
-          maxStockLevel: Math.max(0, num(body.maxStockLevel)),
+          minStockLevel,
+          avgStockLevel,
+          maxStockLevel,
           shelfLifeDays: body.shelfLifeDays ? Math.max(1, Math.round(num(body.shelfLifeDays))) : null,
           nearExpiryDays: body.nearExpiryDays ? Math.max(1, Math.round(num(body.nearExpiryDays))) : 30,
+          leadTimeDays:
+            body.leadTimeDays !== undefined && body.leadTimeDays !== '' && body.leadTimeDays !== null
+              ? Math.max(0, Math.round(num(body.leadTimeDays)))
+              : null,
+          hasExpiryCondition:
+            body.hasExpiryCondition !== undefined
+              ? body.hasExpiryCondition === true || String(body.hasExpiryCondition).toLowerCase() === 'true' || String(body.hasExpiryCondition).toLowerCase() === 'yes'
+              : false,
           storageLocation: body.storageLocation?.trim() || null,
           preferredSupplierId: body.preferredSupplierId || null,
           unitPrice: Math.max(0, num(body.unitPrice)),
@@ -973,6 +1014,13 @@ export class RmStoreService {
       throw new BadRequestException('Sub Category 1 is required when specifying Sub Category 2.');
     }
 
+    const nextMin = body.minStockLevel !== undefined ? Math.max(0, num(body.minStockLevel)) : existing.minStockLevel;
+    const nextAvg = body.avgStockLevel !== undefined ? Math.max(0, num(body.avgStockLevel)) : existing.avgStockLevel;
+    const nextMax = body.maxStockLevel !== undefined ? Math.max(0, num(body.maxStockLevel)) : existing.maxStockLevel;
+    if (nextMax > 0 && (nextMin > nextMax || nextAvg > nextMax)) {
+      throw new BadRequestException('Max Stock Level must be greater than or equal to Min and Avg Stock Levels.');
+    }
+
     return this.prisma.rmItem.update({
       where: { id },
       data: {
@@ -992,6 +1040,16 @@ export class RmStoreService {
               : null
             : undefined,
         nearExpiryDays: body.nearExpiryDays !== undefined ? Math.max(1, Math.round(num(body.nearExpiryDays))) : undefined,
+        leadTimeDays:
+          body.leadTimeDays !== undefined
+            ? body.leadTimeDays === '' || body.leadTimeDays === null
+              ? null
+              : Math.max(0, Math.round(num(body.leadTimeDays)))
+            : undefined,
+        hasExpiryCondition:
+          body.hasExpiryCondition !== undefined
+            ? body.hasExpiryCondition === true || String(body.hasExpiryCondition).toLowerCase() === 'true' || String(body.hasExpiryCondition).toLowerCase() === 'yes'
+            : undefined,
         storageLocation: body.storageLocation !== undefined ? body.storageLocation?.trim() || null : undefined,
         preferredSupplierId: body.preferredSupplierId !== undefined ? body.preferredSupplierId || null : undefined,
         unitPrice: body.unitPrice !== undefined ? Math.max(0, num(body.unitPrice)) : undefined,
@@ -1157,6 +1215,13 @@ export class RmStoreService {
         if (nearExpiryRaw !== undefined && (!Number.isFinite(nearExpiryRaw) || nearExpiryRaw < 1)) {
           throw new Error('Near-Expiry Alert Days must be at least 1.');
         }
+        const leadTimeRaw = hasVal(raw.leadTimeDays) ? Number(raw.leadTimeDays) : undefined;
+        if (leadTimeRaw !== undefined && (!Number.isFinite(leadTimeRaw) || leadTimeRaw < 0)) {
+          throw new Error('Lead Time (Days) must be a non-negative integer.');
+        }
+        const hasExpiryRaw = hasVal(raw.hasExpiryCondition)
+          ? ['yes', 'true', '1', 'y'].includes(String(raw.hasExpiryCondition).trim().toLowerCase())
+          : undefined;
 
         let preferredSupplierId: string | null | undefined = undefined;
         if (raw.preferredSupplierCode !== undefined) {
@@ -1200,6 +1265,8 @@ export class RmStoreService {
               ...(maxStockLevel !== undefined ? { maxStockLevel } : {}),
               ...(shelfLifeRaw !== undefined ? { shelfLifeDays: Math.round(shelfLifeRaw) } : {}),
               ...(nearExpiryRaw !== undefined ? { nearExpiryDays: Math.round(nearExpiryRaw) } : {}),
+              ...(leadTimeRaw !== undefined ? { leadTimeDays: Math.round(leadTimeRaw) } : {}),
+              ...(hasExpiryRaw !== undefined ? { hasExpiryCondition: hasExpiryRaw } : {}),
               ...(raw.storageLocation !== undefined ? { storageLocation: String(raw.storageLocation || '').trim() || null } : {}),
               ...(preferredSupplierId !== undefined ? { preferredSupplierId } : {}),
               ...(unitPrice !== undefined ? { unitPrice } : {}),
@@ -1233,6 +1300,8 @@ export class RmStoreService {
                 maxStockLevel: maxStockLevel ?? 0,
                 shelfLifeDays: shelfLifeRaw !== undefined ? Math.round(shelfLifeRaw) : null,
                 nearExpiryDays: nearExpiryRaw !== undefined ? Math.round(nearExpiryRaw) : 30,
+                leadTimeDays: leadTimeRaw !== undefined ? Math.round(leadTimeRaw) : null,
+                hasExpiryCondition: hasExpiryRaw ?? false,
                 storageLocation: hasVal(raw.storageLocation) ? String(raw.storageLocation).trim() : null,
                 preferredSupplierId: preferredSupplierId ?? null,
                 unitPrice: unitPrice ?? 0,
@@ -1312,12 +1381,362 @@ export class RmStoreService {
     });
   }
 
-  // ── Store Receipt / Gate Entry (Step 1 & 2) ──────────────────────────────
-  async listGateEntries(params: { date?: string; month?: string; year?: string; itemId?: string; storeStatus?: string; iqcStatus?: string }) {
+  // ── Gate Entry Helpers (Audit Trail, Header Sync & Direct Store Stock) ───
+  private async logGateAudit(
+    tx: any,
+    params: {
+      gateEntryId: string;
+      gateEntryItemId?: string | null;
+      action: string;
+      fromStatus?: string | null;
+      toStatus?: string | null;
+      remarks?: string | null;
+      user: any;
+    },
+  ) {
+    await tx.rmGateEntryAuditLog.create({
+      data: {
+        gateEntryId: params.gateEntryId,
+        gateEntryItemId: params.gateEntryItemId || null,
+        action: params.action,
+        fromStatus: params.fromStatus || null,
+        toStatus: params.toStatus || null,
+        remarks: params.remarks?.trim() || null,
+        actorUserId: params.user.id,
+        actorName: params.user?.name || null,
+        actorRole: String(params.user?.roleName || params.user?.role?.name || params.user?.role || '').trim().toUpperCase() || null,
+      },
+    });
+  }
+
+  private async syncGateEntryHeader(tx: any, gateEntryId: string) {
+    const items = await tx.rmGateEntryItem.findMany({
+      where: { gateEntryId },
+      orderBy: { lineNo: 'asc' },
+    });
+    if (items.length === 0) return null;
+    const headerStatus = computeHeaderOverallStatus(items.map((i: any) => i.overallStatus));
+    const first = items[0];
+    return tx.rmGateEntry.update({
+      where: { id: gateEntryId },
+      data: {
+        overallStatus: headerStatus,
+        storeStatus: first.storeStatus,
+        storeVerifiedQty: first.storeVerifiedQty,
+        storeDiscrepancyNote: first.qtyMismatchRemark || first.damageRemark || first.packagingRemark || null,
+        storeVerifiedAt: first.storeVerifiedAt,
+        storeVerifiedById: first.storeVerifiedById,
+        iqcStatus: first.iqcStatus,
+        iqcApprovedQty: first.iqcApprovedQty,
+        iqcRejectedQty: first.iqcRejectedQty,
+        iqcHoldQty: first.iqcHoldQty,
+        iqcRemarks: first.iqcRemarks,
+        iqcReportUrl: first.iqcReportUrl,
+        iqcInspectedAt: first.iqcInspectedAt,
+        iqcInspectedById: first.iqcInspectedById,
+      },
+    });
+  }
+
+  private async postDirectStoreStock(
+    tx: any,
+    entry: any,
+    line: any,
+    item: any,
+    qty: number,
+    user: any,
+    isDeviation: boolean,
+    remarks?: string | null,
+  ) {
+    const unitCost = (line.unitPrice || 0) > 0 ? line.unitPrice : item.unitPrice || 0;
+    const bucket = await this.ensureBucket(tx, line.itemId, unitCost);
+    const daysLeft = calcDaysRemaining(line.expiryDate);
+    const isAlreadyExpired = daysLeft !== null && daysLeft < 0;
+
+    const batch = await tx.rmBatch.create({
+      data: {
+        itemId: line.itemId,
+        batchNo: line.batchNo || `${entry.entryNo}-L${line.lineNo}`,
+        mfgDate: line.mfgDate,
+        expiryDate: line.expiryDate,
+        shelfLifeDays: item.shelfLifeDays,
+        receivedQty: qty,
+        availableQty: isAlreadyExpired ? 0 : qty,
+        expiredQty: isAlreadyExpired ? qty : 0,
+        unitCost,
+        status: isAlreadyExpired ? 'EXPIRED' : 'LIVE',
+        gateEntryId: entry.id,
+        gateEntryItemId: line.id,
+      },
+    });
+
+    let newLive = bucket.liveQty;
+    let newExpired = bucket.expiredQty;
+    let newAvgCost = bucket.avgUnitCost || item.unitPrice || 0;
+    if (isAlreadyExpired) {
+      newExpired = round2(newExpired + qty);
+    } else {
+      const oldVal = bucket.liveQty * (bucket.avgUnitCost || item.unitPrice || 0);
+      const inVal = qty * unitCost;
+      newLive = round2(bucket.liveQty + qty);
+      newAvgCost = newLive > 0 ? round2((oldVal + inVal) / newLive) : unitCost;
+    }
+
+    await tx.rmStockBucket.update({
+      where: { id: bucket.id },
+      data: { liveQty: newLive, expiredQty: newExpired, avgUnitCost: newAvgCost },
+    });
+    if (!isAlreadyExpired && newAvgCost > 0) {
+      await tx.rmItem.update({ where: { id: line.itemId }, data: { unitPrice: newAvgCost } });
+    }
+
+    const txType = isAlreadyExpired ? 'EXPIRY_MOVE' : isDeviation ? 'DEVIATION_DIRECT_IN' : 'DIRECT_STORE_IN';
+    await tx.rmStockTransaction.create({
+      data: {
+        itemId: line.itemId,
+        batchId: batch.id,
+        txType,
+        bucket: isAlreadyExpired ? 'EXPIRED' : 'LIVE',
+        direction: 'IN',
+        qty,
+        unitCost,
+        totalValue: round2(qty * unitCost),
+        balanceAfter: isAlreadyExpired ? newExpired : newLive,
+        sourceType: isDeviation ? 'PURCHASE_DEVIATION' : 'DIRECT_STORE',
+        sourceRef: entry.entryNo,
+        remarks: `${isDeviation ? '[DEVIATION] ' : ''}${remarks?.trim() || `Direct Store Receipt (${entry.entryNo})`}`,
+        createdById: user.id,
+      },
+    });
+
+    return batch;
+  }
+
+  private async postPurchaseHoldOrRejectBatch(
+    tx: any,
+    entry: any,
+    line: any,
+    item: any,
+    qty: number,
+    target: 'HOLD' | 'REJECTED',
+    user: any,
+    remarks: string,
+  ) {
+    const unitCost = (line.unitPrice || 0) > 0 ? line.unitPrice : item.unitPrice || 0;
+    const bucket = await this.ensureBucket(tx, line.itemId, unitCost);
+    const existingHoldBatch = await tx.rmBatch.findFirst({
+      where: { gateEntryItemId: line.id, holdQty: { gt: 0 } },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    if (target === 'HOLD') {
+      if (existingHoldBatch) return existingHoldBatch;
+      const batch = await tx.rmBatch.create({
+        data: {
+          itemId: line.itemId,
+          batchNo: line.batchNo || `${entry.entryNo}-L${line.lineNo}`,
+          mfgDate: line.mfgDate,
+          expiryDate: line.expiryDate,
+          shelfLifeDays: item.shelfLifeDays,
+          receivedQty: qty,
+          availableQty: 0,
+          holdQty: qty,
+          unitCost,
+          status: 'HOLD',
+          gateEntryId: entry.id,
+          gateEntryItemId: line.id,
+        },
+      });
+      const newHold = round2(bucket.holdQty + qty);
+      await tx.rmStockBucket.update({ where: { id: bucket.id }, data: { holdQty: newHold } });
+      await tx.rmStockTransaction.create({
+        data: {
+          itemId: line.itemId,
+          batchId: batch.id,
+          txType: 'PURCHASE_HOLD',
+          bucket: 'HOLD',
+          direction: 'IN',
+          qty,
+          unitCost,
+          totalValue: round2(qty * unitCost),
+          balanceAfter: newHold,
+          sourceType: 'PURCHASE_APPROVAL',
+          sourceRef: entry.entryNo,
+          remarks: `[HOLD] ${remarks}`,
+          createdById: user.id,
+        },
+      });
+      return batch;
+    }
+
+    if (existingHoldBatch) {
+      const moveQty = round2(existingHoldBatch.holdQty);
+      const batch = await tx.rmBatch.update({
+        where: { id: existingHoldBatch.id },
+        data: { holdQty: 0, rejectedQty: round2(existingHoldBatch.rejectedQty + moveQty), status: 'REJECTED' },
+      });
+      const newHold = round2(Math.max(0, bucket.holdQty - moveQty));
+      const newRej = round2(bucket.rejectedQty + moveQty);
+      await tx.rmStockBucket.update({ where: { id: bucket.id }, data: { holdQty: newHold, rejectedQty: newRej } });
+      await tx.rmStockTransaction.create({
+        data: {
+          itemId: line.itemId,
+          batchId: batch.id,
+          txType: 'PURCHASE_HOLD_TO_REJECT',
+          bucket: 'REJECTED',
+          direction: 'IN',
+          qty: moveQty,
+          unitCost,
+          totalValue: round2(moveQty * unitCost),
+          balanceAfter: newRej,
+          sourceType: 'PURCHASE_APPROVAL',
+          sourceRef: entry.entryNo,
+          remarks: `[REJECTED FROM HOLD] ${remarks}`,
+          createdById: user.id,
+        },
+      });
+      return batch;
+    }
+
+    const batch = await tx.rmBatch.create({
+      data: {
+        itemId: line.itemId,
+        batchNo: line.batchNo || `${entry.entryNo}-L${line.lineNo}`,
+        mfgDate: line.mfgDate,
+        expiryDate: line.expiryDate,
+        shelfLifeDays: item.shelfLifeDays,
+        receivedQty: qty,
+        availableQty: 0,
+        rejectedQty: qty,
+        unitCost,
+        status: 'REJECTED',
+        gateEntryId: entry.id,
+        gateEntryItemId: line.id,
+      },
+    });
+    const newRej = round2(bucket.rejectedQty + qty);
+    await tx.rmStockBucket.update({ where: { id: bucket.id }, data: { rejectedQty: newRej } });
+    await tx.rmStockTransaction.create({
+      data: {
+        itemId: line.itemId,
+        batchId: batch.id,
+        txType: 'PURCHASE_REJECT',
+        bucket: 'REJECTED',
+        direction: 'IN',
+        qty,
+        unitCost,
+        totalValue: round2(qty * unitCost),
+        balanceAfter: newRej,
+        sourceType: 'PURCHASE_APPROVAL',
+        sourceRef: entry.entryNo,
+        remarks: `[REJECTED] ${remarks}`,
+        createdById: user.id,
+      },
+    });
+    return batch;
+  }
+
+  private async releasePurchaseHoldForDeviation(tx: any, entry: any, line: any, user: any, remarks: string) {
+    const existingHoldBatch = await tx.rmBatch.findFirst({
+      where: { gateEntryItemId: line.id, holdQty: { gt: 0 } },
+      orderBy: { createdAt: 'desc' },
+    });
+    if (!existingHoldBatch) return;
+    const moveQty = round2(existingHoldBatch.holdQty);
+    const bucket = await this.ensureBucket(tx, line.itemId, existingHoldBatch.unitCost);
+    await tx.rmBatch.update({ where: { id: existingHoldBatch.id }, data: { holdQty: 0, status: 'DEPLETED' } });
+    const newHold = round2(Math.max(0, bucket.holdQty - moveQty));
+    await tx.rmStockBucket.update({ where: { id: bucket.id }, data: { holdQty: newHold } });
+    await tx.rmStockTransaction.create({
+      data: {
+        itemId: line.itemId,
+        batchId: existingHoldBatch.id,
+        txType: 'PURCHASE_HOLD_RELEASE',
+        bucket: 'HOLD',
+        direction: 'OUT',
+        qty: moveQty,
+        unitCost: existingHoldBatch.unitCost,
+        totalValue: round2(moveQty * existingHoldBatch.unitCost),
+        balanceAfter: newHold,
+        sourceType: 'PURCHASE_APPROVAL',
+        sourceRef: entry.entryNo,
+        remarks: `[RELEASED UNDER DEVIATION] ${remarks}`,
+        createdById: user.id,
+      },
+    });
+  }
+
+  private safeParseStringArray(raw?: string | null): string[] {
+    if (!raw) return [];
+    try {
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+
+  private serializeGateEntry(row: any) {
+    const items = (row.items || []).map((li: any) => ({
+      ...li,
+      photoUrls: this.safeParseStringArray(li.photoUrlsJson),
+    }));
+    const pendingVerificationCount = items.filter((i: any) => i.storeStatus === 'PENDING').length;
+    const pendingPurchaseCount = items.filter((i: any) => i.purchaseApprovalStatus === 'PENDING').length;
+    const holdCount = items.filter((i: any) => i.overallStatus === 'ON_HOLD').length;
+    return {
+      ...row,
+      photoUrls: this.safeParseStringArray(row.photoUrlsJson),
+      items,
+      pendingVerificationCount,
+      pendingPurchaseCount,
+      holdCount,
+    };
+  }
+
+  // ── Store Receipt / Gate Entry (Step 1, 2, 2B Purchase & 3 Routing) ──────
+  async listGateEntries(params: {
+    date?: string;
+    month?: string;
+    year?: string;
+    itemId?: string;
+    categoryId?: string;
+    overallStatus?: string;
+    routingType?: string;
+    purchaseApprovalStatus?: string;
+    storeStatus?: string;
+    iqcStatus?: string;
+  }) {
     const where: any = {};
     const dt = buildDateFilter(params);
     if (dt) where.createdAt = dt;
-    if (params.itemId) where.itemId = params.itemId;
+    if (params.itemId) {
+      where.OR = [{ itemId: params.itemId }, { items: { some: { itemId: params.itemId } } }];
+    }
+    if (params.categoryId) {
+      where.AND = [
+        ...(where.AND || []),
+        {
+          OR: [
+            { item: { categoryId: params.categoryId } },
+            { items: { some: { item: { categoryId: params.categoryId } } } },
+          ],
+        },
+      ];
+    }
+    if (params.overallStatus && params.overallStatus !== 'ALL') {
+      where.overallStatus = params.overallStatus.toUpperCase();
+    }
+    const lineCond: any = {};
+    if (params.routingType && params.routingType !== 'ALL') {
+      lineCond.routingType = params.routingType.toUpperCase();
+    }
+    if (params.purchaseApprovalStatus && params.purchaseApprovalStatus !== 'ALL') {
+      lineCond.purchaseApprovalStatus = params.purchaseApprovalStatus.toUpperCase();
+    }
+    if (Object.keys(lineCond).length > 0) {
+      where.AND = [...(where.AND || []), { items: { some: lineCond } }];
+    }
     if (params.storeStatus) where.storeStatus = params.storeStatus.toUpperCase();
     if (params.iqcStatus) where.iqcStatus = params.iqcStatus.toUpperCase();
 
@@ -1330,179 +1749,750 @@ export class RmStoreService {
         securityBy: { select: { name: true, email: true } },
         storeVerifiedBy: { select: { name: true, email: true } },
         iqcInspectedBy: { select: { name: true, email: true } },
+        items: {
+          orderBy: { lineNo: 'asc' },
+          include: {
+            item: { include: { category: true } },
+            storeVerifiedBy: { select: { name: true, email: true } },
+            purchaseApprovedBy: { select: { name: true, email: true } },
+            iqcInspectedBy: { select: { name: true, email: true } },
+            iqcLogs: { orderBy: { createdAt: 'desc' }, include: { inspectedBy: { select: { name: true } } } },
+          },
+        },
+        auditLogs: { orderBy: { createdAt: 'desc' }, take: 30 },
       },
     });
 
-    return rows.map((r) => ({
-      ...r,
-      photoUrls: r.photoUrlsJson ? JSON.parse(r.photoUrlsJson) : [],
-    }));
+    return rows.map((r) => this.serializeGateEntry(r));
+  }
+
+  async getGateEntryDetail(id: string) {
+    const row = await this.prisma.rmGateEntry.findUnique({
+      where: { id },
+      include: {
+        item: { include: { category: true } },
+        supplier: true,
+        securityBy: { select: { name: true, email: true } },
+        storeVerifiedBy: { select: { name: true, email: true } },
+        iqcInspectedBy: { select: { name: true, email: true } },
+        items: {
+          orderBy: { lineNo: 'asc' },
+          include: {
+            item: { include: { category: true } },
+            storeVerifiedBy: { select: { name: true, email: true } },
+            purchaseApprovedBy: { select: { name: true, email: true } },
+            iqcInspectedBy: { select: { name: true, email: true } },
+            batches: { orderBy: { createdAt: 'desc' } },
+            iqcLogs: { orderBy: { createdAt: 'desc' }, include: { inspectedBy: { select: { name: true } } } },
+          },
+        },
+        auditLogs: { orderBy: { createdAt: 'desc' } },
+      },
+    });
+    if (!row) throw new NotFoundException('Gate Entry not found');
+    return this.serializeGateEntry(row);
   }
 
   async createGateEntry(body: any, user: any) {
     if (!canEditGateEntry(user)) {
-      throw new ForbiddenException('Only Security ID (SECURITY_GUARD) or Super Admin can create Gate Entries.');
+      throw new ForbiddenException('Only Security ID (SECURITY_GUARD) can create Gate Entries.');
     }
-    const item = await this.prisma.rmItem.findUnique({ where: { id: body.itemId } });
-    if (!item) throw new NotFoundException('Item not found');
+
     const supplier = await this.prisma.rmSupplier.findUnique({ where: { id: body.supplierId } });
     if (!supplier) throw new NotFoundException('Supplier not found');
 
-    const receivedQty = round2(num(body.receivedQty));
-    if (receivedQty <= 0) throw new BadRequestException('Received Quantity must be greater than zero.');
+    const rawMode = String(body.transportMode || '').trim();
+    if (!rawMode) {
+      throw new BadRequestException('Transport Mode is required.');
+    }
+    if (!TRANSPORT_MODES.includes(rawMode as any)) {
+      throw new BadRequestException(`Invalid Transport Mode "${rawMode}". Allowed: ${TRANSPORT_MODES.join(', ')}`);
+    }
 
-    const photoUrls: string[] = [];
-    if (Array.isArray(body.photos)) {
-      for (const p of body.photos.slice(0, 2)) {
+    const invoiceSaved = saveBase64Upload(body.invoiceFile, 'invoices', body.invoiceFileName);
+    if (!invoiceSaved) {
+      throw new BadRequestException('Invoice Copy attachment is mandatory to submit a Gate Entry.');
+    }
+
+    const vehicleNumber = body.vehicleNumber?.trim() || null;
+    const deliveredBy = (body.deliveredBy ?? body.broughtBy)?.trim() || null;
+    const companyName = body.companyName?.trim() || supplier.name;
+
+    const rawLines: any[] =
+      Array.isArray(body.items) && body.items.length > 0
+        ? body.items
+        : [
+            {
+              itemId: body.itemId,
+              receivedQty: body.receivedQty,
+              unitPrice: body.unitPrice,
+              batchNo: body.batchNo,
+              mfgDate: body.mfgDate,
+              expiryDate: body.expiryDate,
+              photos: body.photos,
+            },
+          ];
+
+    if (rawLines.length === 0) {
+      throw new BadRequestException('At least one material must be added to the Gate Entry.');
+    }
+
+    const validatedLines: Array<{
+      lineNo: number;
+      item: any;
+      receivedQty: number;
+      unitPrice: number;
+      batchNo: string | null;
+      mfgDate: Date | null;
+      expiryDate: Date | null;
+      photoUrls: string[];
+      routingType: 'IQC' | 'DIRECT_STORE';
+    }> = [];
+
+    for (let idx = 0; idx < rawLines.length; idx++) {
+      const ln = rawLines[idx] || {};
+      const item = await this.prisma.rmItem.findUnique({ where: { id: ln.itemId }, include: { category: true } });
+      if (!item) throw new NotFoundException(`Line ${idx + 1}: Material not found in Item Master.`);
+
+      const receivedQty = round2(num(ln.receivedQty));
+      if (receivedQty <= 0) {
+        throw new BadRequestException(`Line ${idx + 1} (${item.itemCode}): Received Quantity must be greater than zero.`);
+      }
+
+      const photoList = Array.isArray(ln.photos) ? ln.photos : idx === 0 && Array.isArray(body.photos) ? body.photos : [];
+      const photoUrls: string[] = [];
+      for (const p of photoList.slice(0, 2)) {
         const saved = saveBase64Upload(typeof p === 'string' ? p : p?.data, 'gate', typeof p === 'object' ? p?.fileName : undefined);
         if (saved) photoUrls.push(saved.url);
       }
-    }
-    const invoiceSaved = saveBase64Upload(body.invoiceFile, 'invoices', body.invoiceFileName);
+      if (photoUrls.length === 0) {
+        throw new BadRequestException(`Line ${idx + 1} (${item.itemCode}): Material Photograph is mandatory.`);
+      }
 
-    let mfgDate: Date | null = body.mfgDate ? new Date(body.mfgDate) : null;
-    let expiryDate: Date | null = body.expiryDate ? new Date(body.expiryDate) : null;
-    if (mfgDate && !expiryDate && item.shelfLifeDays) {
-      expiryDate = new Date(mfgDate.getTime() + item.shelfLifeDays * 24 * 60 * 60 * 1000);
-    }
-    if (mfgDate && isNaN(mfgDate.getTime())) mfgDate = null;
-    if (expiryDate && isNaN(expiryDate.getTime())) expiryDate = null;
+      let mfgDate: Date | null = ln.mfgDate ? new Date(ln.mfgDate) : null;
+      let expiryDate: Date | null = ln.expiryDate ? new Date(ln.expiryDate) : null;
+      if (mfgDate && isNaN(mfgDate.getTime())) throw new BadRequestException(`Line ${idx + 1}: Invalid Manufacturing Date.`);
+      if (expiryDate && isNaN(expiryDate.getTime())) throw new BadRequestException(`Line ${idx + 1}: Invalid Expiry Date.`);
 
-    const entryNo = await this.nextSeqNumber('GE', 'gate');
+      if (item.hasExpiryCondition) {
+        if (!mfgDate || !expiryDate) {
+          throw new BadRequestException(
+            `Line ${idx + 1} (${item.itemCode}): Both Manufacturing Date and Expiry Date are mandatory because Expiry Condition is enabled in Item Master.`,
+          );
+        }
+        if (expiryDate < mfgDate) {
+          throw new BadRequestException(`Line ${idx + 1} (${item.itemCode}): Expiry Date cannot be earlier than Manufacturing Date.`);
+        }
+      } else if (mfgDate && !expiryDate && item.shelfLifeDays) {
+        expiryDate = new Date(mfgDate.getTime() + item.shelfLifeDays * 24 * 60 * 60 * 1000);
+      }
 
-    const entry = await this.prisma.rmGateEntry.create({
-      data: {
-        entryNo,
-        itemId: item.id,
-        supplierId: supplier.id,
+      const unitPrice =
+        ln.unitPrice !== undefined && ln.unitPrice !== '' && ln.unitPrice !== null ? Math.max(0, num(ln.unitPrice)) : item.unitPrice || 0;
+
+      validatedLines.push({
+        lineNo: idx + 1,
+        item,
         receivedQty,
-        unitPrice: body.unitPrice !== undefined && body.unitPrice !== '' ? Math.max(0, num(body.unitPrice)) : item.unitPrice,
-        invoiceNo: body.invoiceNo?.trim() || null,
-        orderedBy: body.orderedBy?.trim() || null,
-        broughtBy: body.broughtBy?.trim() || null,
-        sentBy: body.sentBy?.trim() || null,
-        batchNo: body.batchNo?.trim() || `${entryNo}-B1`,
+        unitPrice,
+        batchNo: ln.batchNo?.trim() || null,
         mfgDate,
         expiryDate,
-        photoUrlsJson: JSON.stringify(photoUrls),
-        invoiceUrl: invoiceSaved?.url || null,
-        securityStatus: 'COMPLETED',
-        securityCompletedAt: new Date(),
-        securityById: user.id,
-        storeStatus: 'PENDING',
-        iqcStatus: 'NOT_READY',
-      },
-      include: { item: true, supplier: true, securityBy: { select: { name: true, email: true } } },
+        photoUrls,
+        routingType: resolveRoutingType(item.category?.code),
+      });
+    }
+
+    const entryNo = await this.nextSeqNumber('GE', 'gate');
+    const first = validatedLines[0];
+
+    const created = await this.prisma.$transaction(async (tx) => {
+      const entry = await tx.rmGateEntry.create({
+        data: {
+          entryNo,
+          itemId: first.item.id,
+          supplierId: supplier.id,
+          receivedQty: first.receivedQty,
+          unitPrice: first.unitPrice,
+          invoiceNo: body.invoiceNo?.trim() || null,
+          orderedBy: body.orderedBy?.trim() || null,
+          broughtBy: deliveredBy,
+          deliveredBy,
+          companyName,
+          sentBy: body.sentBy?.trim() || companyName,
+          transportMode: rawMode,
+          vehicleNumber,
+          overallStatus: 'PENDING_VERIFICATION',
+          batchNo: first.batchNo || `${entryNo}-L1`,
+          mfgDate: first.mfgDate,
+          expiryDate: first.expiryDate,
+          photoUrlsJson: JSON.stringify(first.photoUrls),
+          invoiceUrl: invoiceSaved.url,
+          securityStatus: 'COMPLETED',
+          securityCompletedAt: new Date(),
+          securityById: user.id,
+          storeStatus: 'PENDING',
+          iqcStatus: 'NOT_READY',
+        },
+      });
+
+      for (const vl of validatedLines) {
+        const line = await tx.rmGateEntryItem.create({
+          data: {
+            gateEntryId: entry.id,
+            lineNo: vl.lineNo,
+            itemId: vl.item.id,
+            receivedQty: vl.receivedQty,
+            unitPrice: vl.unitPrice,
+            batchNo: vl.batchNo || `${entryNo}-L${vl.lineNo}`,
+            mfgDate: vl.mfgDate,
+            expiryDate: vl.expiryDate,
+            photoUrlsJson: JSON.stringify(vl.photoUrls),
+            routingType: vl.routingType,
+            overallStatus: 'PENDING_VERIFICATION',
+            storeStatus: 'PENDING',
+            purchaseApprovalStatus: 'NOT_REQUIRED',
+            iqcStatus: 'NOT_READY',
+          },
+        });
+        await this.logGateAudit(tx, {
+          gateEntryId: entry.id,
+          gateEntryItemId: line.id,
+          action: 'GATE_ENTRY_CREATED',
+          fromStatus: 'NEW_GATE_ENTRY',
+          toStatus: 'PENDING_VERIFICATION',
+          remarks: `Security logged ${vl.receivedQty} ${vl.item.uom} of ${vl.item.itemCode} via ${rawMode}${vehicleNumber ? ` (${vehicleNumber})` : ''}. Auto-route: ${vl.routingType}.`,
+          user,
+        });
+      }
+
+      return tx.rmGateEntry.findUnique({
+        where: { id: entry.id },
+        include: {
+          item: { include: { category: true } },
+          supplier: true,
+          securityBy: { select: { name: true, email: true } },
+          items: { orderBy: { lineNo: 'asc' }, include: { item: { include: { category: true } } } },
+          auditLogs: { orderBy: { createdAt: 'desc' } },
+        },
+      });
     });
 
     await this.notifyRoles(
       ['SUPER_ADMIN', 'STORE_KEEPER'],
       NotificationType.SYSTEM_ALERT,
-      `New Gate Entry: ${entry.entryNo}`,
-      `Security logged ${receivedQty} ${item.uom} of ${item.itemName} from ${supplier.name}. Pending Store Verification.`,
+      `New Gate Entry: ${entryNo}`,
+      `Security logged ${validatedLines.length} material(s) from ${companyName} via ${rawMode}. Pending Store Verification.`,
       'RM_GATE_ENTRY',
-      entry.id,
+      created?.id,
     );
 
-    return { ...entry, photoUrls };
+    return this.serializeGateEntry(created);
   }
 
-  async verifyStoreReceipt(id: string, body: any, user: any) {
+  async verifyStoreReceiptItem(itemId: string, body: any, user: any) {
     if (!canVerifyStore(user)) {
       throw new ForbiddenException('Only Store Team (STORE_KEEPER / STORE_DISPATCH) or Super Admin can verify receipts.');
     }
-    const entry = await this.prisma.rmGateEntry.findUnique({ where: { id }, include: { item: true } });
-    if (!entry) throw new NotFoundException('Gate Entry not found');
-    if (entry.iqcStatus !== 'NOT_READY' && entry.iqcStatus !== 'PENDING') {
-      throw new BadRequestException('Cannot modify Store Verification after IQC has already processed this entry.');
+
+    const line = await this.prisma.rmGateEntryItem.findUnique({
+      where: { id: itemId },
+      include: { gateEntry: { include: { supplier: true } }, item: { include: { category: true } } },
+    });
+    if (!line) throw new NotFoundException('Gate Entry material line not found.');
+    if (line.directStockPosted) {
+      throw new BadRequestException('Cannot modify Store Verification after stock has already been posted to Live Inventory.');
+    }
+    if (!['NOT_READY', 'PENDING'].includes(line.iqcStatus)) {
+      throw new BadRequestException('Cannot modify Store Verification after IQC has already processed this material.');
+    }
+    if (['HOLD', 'REJECTED', 'PASS_UNDER_DEVIATION'].includes(line.purchaseApprovalStatus)) {
+      throw new BadRequestException('Purchase Team has already issued a decision for this material.');
     }
 
-    const verifiedQty = round2(num(body.storeVerifiedQty ?? entry.receivedQty));
-    if (verifiedQty <= 0) throw new BadRequestException('Verified quantity must be greater than zero.');
-    const status = String(body.storeStatus || (verifiedQty === entry.receivedQty ? 'OK' : 'MISMATCH')).toUpperCase();
-    if (!['OK', 'MISMATCH'].includes(status)) {
-      throw new BadRequestException('storeStatus must be OK or MISMATCH.');
+    const verifiedQty = round2(num(body.storeVerifiedQty ?? line.receivedQty));
+    if (verifiedQty <= 0) throw new BadRequestException('Verified Quantity must be greater than zero.');
+
+    const poInvoiceMatch = body.poInvoiceMatch !== undefined ? Boolean(body.poInvoiceMatch) : true;
+    const hasDamage = Boolean(body.hasDamage);
+    const hasPoorPackaging = Boolean(body.hasPoorPackaging);
+    const manualIssueFlag = Boolean(body.manualIssueFlag);
+    const qtyMismatch = Math.abs(verifiedQty - line.receivedQty) > 0.001;
+
+    const qtyMismatchRemark = (body.qtyMismatchRemark ?? body.storeDiscrepancyNote ?? '').trim() || null;
+    if (qtyMismatch && !qtyMismatchRemark) {
+      throw new BadRequestException('Remark is mandatory when Verified Quantity does not match Received Quantity.');
+    }
+    if (manualIssueFlag && !qtyMismatchRemark) {
+      throw new BadRequestException('Remark is mandatory when raising a manual issue to Purchase Team.');
     }
 
-    const updated = await this.prisma.rmGateEntry.update({
-      where: { id },
-      data: {
-        storeStatus: status,
-        storeVerifiedQty: verifiedQty,
-        storeDiscrepancyNote: body.storeDiscrepancyNote?.trim() || null,
-        storeVerifiedAt: new Date(),
-        storeVerifiedById: user.id,
-        // Automatically moves to IQC Pending page once Store Verification completes OK
-        iqcStatus: status === 'OK' ? 'PENDING' : 'NOT_READY',
-      },
-      include: { item: true, supplier: true, storeVerifiedBy: { select: { name: true, email: true } } },
+    const damageRemark = (body.damageRemark || '').trim() || null;
+    const damageSaved = hasDamage ? saveBase64Upload(body.damagePhotoFile, 'damage', body.damagePhotoFileName) : null;
+    const damagePhotoUrl = hasDamage ? damageSaved?.url || line.damagePhotoUrl || null : null;
+    if (hasDamage) {
+      if (!damageRemark) throw new BadRequestException('Damage Remark is mandatory when "Any Damage" is Yes.');
+      if (!damagePhotoUrl) throw new BadRequestException('Damage Photograph is mandatory when "Any Damage" is Yes.');
+    }
+
+    const packagingRemark = (body.packagingRemark || '').trim() || null;
+    const packagingSaved = hasPoorPackaging ? saveBase64Upload(body.packagingPhotoFile, 'packaging', body.packagingPhotoFileName) : null;
+    const packagingPhotoUrl = hasPoorPackaging ? packagingSaved?.url || line.packagingPhotoUrl || null : null;
+    if (hasPoorPackaging) {
+      if (!packagingRemark) throw new BadRequestException('Packaging Remark is mandatory when "Poor Packaging" is Yes.');
+      if (!packagingPhotoUrl) throw new BadRequestException('Poor Packaging Photograph is mandatory when "Poor Packaging" is Yes.');
+    }
+
+    const storeVerifiedByName = String(body.storeVerifiedByName || user?.name || '').trim();
+    const storeVerifiedContact = String(body.storeVerifiedContact || '').trim();
+    if (!storeVerifiedByName) throw new BadRequestException('Verified By (name) is mandatory.');
+    if (!storeVerifiedContact) throw new BadRequestException('Contact Number of the verifying person is mandatory.');
+
+    const routingType = resolveRoutingType(line.item.category?.code);
+    const hasIssue = qtyMismatch || !poInvoiceMatch || hasDamage || hasPoorPackaging || manualIssueFlag;
+    const issueReasons: string[] = [];
+    if (qtyMismatch) issueReasons.push(`Qty mismatch (Recv: ${line.receivedQty}, Verified: ${verifiedQty})`);
+    if (!poInvoiceMatch) issueReasons.push('Material does not match PO & Invoice');
+    if (hasDamage) issueReasons.push(`Damage: ${damageRemark}`);
+    if (hasPoorPackaging) issueReasons.push(`Poor Packaging: ${packagingRemark}`);
+    if (manualIssueFlag) issueReasons.push(`Other Issue: ${qtyMismatchRemark}`);
+
+    const result = await this.prisma.$transaction(async (tx) => {
+      // Atomic claim inside transaction prevents concurrent double-verification / double-posting
+      const freshLine = await tx.rmGateEntryItem.findUnique({ where: { id: line.id } });
+      if (!freshLine || freshLine.directStockPosted || !['NOT_READY', 'PENDING'].includes(freshLine.iqcStatus) || ['HOLD', 'REJECTED', 'PASS_UNDER_DEVIATION'].includes(freshLine.purchaseApprovalStatus)) {
+        throw new ConflictException('This Gate Entry material line has already been processed by another request.');
+      }
+      if (hasIssue) {
+        const updatedLine = await tx.rmGateEntryItem.update({
+          where: { id: line.id },
+          data: {
+            routingType,
+            storeStatus: 'ISSUE_FLAGGED',
+            storeVerifiedQty: verifiedQty,
+            poInvoiceMatch,
+            qtyMismatchRemark,
+            hasDamage,
+            damageRemark,
+            damagePhotoUrl,
+            hasPoorPackaging,
+            packagingRemark,
+            packagingPhotoUrl,
+            storeVerifiedByName,
+            storeVerifiedContact,
+            storeVerifiedAt: new Date(),
+            storeVerifiedById: user.id,
+            purchaseApprovalStatus: 'PENDING',
+            overallStatus: 'ON_HOLD',
+            iqcStatus: 'NOT_READY',
+          },
+        });
+        await this.logGateAudit(tx, {
+          gateEntryId: line.gateEntryId,
+          gateEntryItemId: line.id,
+          action: 'STORE_VERIFIED_ISSUE',
+          fromStatus: line.overallStatus,
+          toStatus: 'ON_HOLD',
+          remarks: `Sent to Purchase Approval — ${issueReasons.join(' | ')} (Verified by ${storeVerifiedByName}, ${storeVerifiedContact})`,
+          user,
+        });
+        await this.syncGateEntryHeader(tx, line.gateEntryId);
+        return { line: updatedLine, routed: 'PURCHASE_APPROVAL' as const };
+      }
+
+      if (routingType === 'IQC') {
+        const updatedLine = await tx.rmGateEntryItem.update({
+          where: { id: line.id },
+          data: {
+            routingType,
+            storeStatus: 'PASSED',
+            storeVerifiedQty: verifiedQty,
+            poInvoiceMatch: true,
+            qtyMismatchRemark,
+            hasDamage: false,
+            damageRemark: null,
+            damagePhotoUrl: null,
+            hasPoorPackaging: false,
+            packagingRemark: null,
+            packagingPhotoUrl: null,
+            storeVerifiedByName,
+            storeVerifiedContact,
+            storeVerifiedAt: new Date(),
+            storeVerifiedById: user.id,
+            purchaseApprovalStatus: 'NOT_REQUIRED',
+            overallStatus: 'PASSED',
+            iqcStatus: 'PENDING',
+          },
+        });
+        await this.logGateAudit(tx, {
+          gateEntryId: line.gateEntryId,
+          gateEntryItemId: line.id,
+          action: 'STORE_VERIFIED_PASS',
+          fromStatus: line.overallStatus,
+          toStatus: 'PASSED',
+          remarks: `Verified OK (${verifiedQty} ${line.item.uom}) by ${storeVerifiedByName} (${storeVerifiedContact}). Auto-routed to IQC (${line.item.category?.code} - ${line.item.category?.name}).`,
+          user,
+        });
+        await this.syncGateEntryHeader(tx, line.gateEntryId);
+        return { line: updatedLine, routed: 'IQC' as const };
+      }
+
+      await this.postDirectStoreStock(
+        tx,
+        line.gateEntry,
+        line,
+        line.item,
+        verifiedQty,
+        user,
+        false,
+        `Direct Store receipt verified by ${storeVerifiedByName} (${storeVerifiedContact})`,
+      );
+      const updatedLine = await tx.rmGateEntryItem.update({
+        where: { id: line.id },
+        data: {
+          routingType,
+          storeStatus: 'PASSED',
+          storeVerifiedQty: verifiedQty,
+          poInvoiceMatch: true,
+          qtyMismatchRemark,
+          hasDamage: false,
+          damageRemark: null,
+          damagePhotoUrl: null,
+          hasPoorPackaging: false,
+          packagingRemark: null,
+          packagingPhotoUrl: null,
+          storeVerifiedByName,
+          storeVerifiedContact,
+          storeVerifiedAt: new Date(),
+          storeVerifiedById: user.id,
+          purchaseApprovalStatus: 'NOT_REQUIRED',
+          overallStatus: 'PASSED',
+          iqcStatus: 'SKIPPED_DIRECT_STORE',
+          directStockPosted: true,
+        },
+      });
+      await this.logGateAudit(tx, {
+        gateEntryId: line.gateEntryId,
+        gateEntryItemId: line.id,
+        action: 'DIRECT_STORE_POSTED',
+        fromStatus: line.overallStatus,
+        toStatus: 'PASSED',
+        remarks: `Verified OK (${verifiedQty} ${line.item.uom}) by ${storeVerifiedByName}. Category ${line.item.category?.code} skipped IQC and posted directly to Live Inventory.`,
+        user,
+      });
+      await this.syncGateEntryHeader(tx, line.gateEntryId);
+      return { line: updatedLine, routed: 'DIRECT_STORE' as const };
     });
 
-    if (status === 'OK') {
+    if (result.routed === 'PURCHASE_APPROVAL') {
+      await this.notifyRoles(
+        ['SUPER_ADMIN', 'PURCHASE_OFFICER'],
+        NotificationType.PURCHASE_ALERT,
+        `Purchase Approval Needed: ${line.gateEntry.entryNo}`,
+        `${line.item.itemCode} — ${issueReasons.join('; ')}. Action: Hold / Reject / Pass Under Deviation.`,
+        'RM_GATE_ENTRY',
+        line.gateEntryId,
+      );
+    } else if (result.routed === 'IQC') {
       await this.notifyRoles(
         ['SUPER_ADMIN', 'IQC_INSPECTOR'],
         NotificationType.IQC_ALERT,
-        `IQC Pending: ${entry.entryNo}`,
-        `${verifiedQty} ${entry.item.uom} of ${entry.item.itemName} verified by Store. Ready for IQC Inspection.`,
+        `IQC Pending: ${line.gateEntry.entryNo}`,
+        `${verifiedQty} ${line.item.uom} of ${line.item.itemName} (${line.item.category?.code}) auto-routed to IQC.`,
         'RM_GATE_ENTRY',
-        entry.id,
+        line.gateEntryId,
       );
     }
 
-    return updated;
+    return this.getGateEntryDetail(line.gateEntryId);
+  }
+
+  async verifyStoreReceipt(id: string, body: any, user: any) {
+    if (body.gateEntryItemId) {
+      return this.verifyStoreReceiptItem(body.gateEntryItemId, body, user);
+    }
+    const firstItem = await this.prisma.rmGateEntryItem.findFirst({
+      where: { gateEntryId: id },
+      orderBy: { lineNo: 'asc' },
+    });
+    if (!firstItem) throw new NotFoundException('No material lines found on this Gate Entry.');
+    return this.verifyStoreReceiptItem(firstItem.id, body, user);
+  }
+
+  async submitPurchaseApproval(itemId: string, body: any, user: any) {
+    if (!canPurchaseApprove(user)) {
+      throw new ForbiddenException('Only Purchase Team (PURCHASE_OFFICER) or Super Admin can approve Hold / Rejection / Deviation.');
+    }
+    const decision = String(body.decision || '').trim().toUpperCase();
+    if (!['HOLD', 'REJECTED', 'PASS_UNDER_DEVIATION'].includes(decision)) {
+      throw new BadRequestException('decision must be HOLD, REJECTED, or PASS_UNDER_DEVIATION.');
+    }
+    const remarks = String(body.remarks || '').trim();
+    if (!remarks) {
+      throw new BadRequestException('Remark is mandatory for Hold, Rejection Approved, or Pass Under Deviation decisions.');
+    }
+
+    const line = await this.prisma.rmGateEntryItem.findUnique({
+      where: { id: itemId },
+      include: { gateEntry: { include: { supplier: true } }, item: { include: { category: true } } },
+    });
+    if (!line) throw new NotFoundException('Gate Entry material line not found.');
+    if (!['PENDING', 'HOLD'].includes(line.purchaseApprovalStatus)) {
+      throw new BadRequestException(`Material is in purchase status "${line.purchaseApprovalStatus}" and cannot be approved again.`);
+    }
+    if (line.directStockPosted) {
+      throw new BadRequestException('Stock has already been posted for this line item.');
+    }
+
+    const qty = round2(line.storeVerifiedQty || line.receivedQty);
+    const routingType = resolveRoutingType(line.item.category?.code);
+
+    const outcome = await this.prisma.$transaction(async (tx) => {
+      // Atomic claim inside transaction prevents concurrent double Purchase decisions / double stock posting
+      const claimed = await tx.rmGateEntryItem.updateMany({
+        where: {
+          id: line.id,
+          directStockPosted: false,
+          purchaseApprovalStatus: { in: ['PENDING', 'HOLD'] },
+        },
+        data: { updatedAt: new Date() },
+      });
+      if (claimed.count !== 1) {
+        throw new ConflictException('This Gate Entry material line has already been decided or posted by another request.');
+      }
+      if (decision === 'HOLD') {
+        await this.postPurchaseHoldOrRejectBatch(tx, line.gateEntry, line, line.item, qty, 'HOLD', user, remarks);
+        await tx.rmGateEntryItem.update({
+          where: { id: line.id },
+          data: {
+            purchaseApprovalStatus: 'HOLD',
+            purchaseRemark: remarks,
+            purchaseApprovedAt: new Date(),
+            purchaseApprovedById: user.id,
+            overallStatus: 'ON_HOLD',
+            iqcStatus: 'NOT_READY',
+          },
+        });
+        await this.logGateAudit(tx, {
+          gateEntryId: line.gateEntryId,
+          gateEntryItemId: line.id,
+          action: 'PURCHASE_HOLD',
+          fromStatus: line.overallStatus,
+          toStatus: 'ON_HOLD',
+          remarks: `Purchase Team placed on HOLD (${qty} ${line.item.uom} moved to Hold Stock). Remark: ${remarks}`,
+          user,
+        });
+        await this.syncGateEntryHeader(tx, line.gateEntryId);
+        return 'HOLD' as const;
+      }
+
+      if (decision === 'REJECTED') {
+        await this.postPurchaseHoldOrRejectBatch(tx, line.gateEntry, line, line.item, qty, 'REJECTED', user, remarks);
+        await tx.rmGateEntryItem.update({
+          where: { id: line.id },
+          data: {
+            purchaseApprovalStatus: 'REJECTED',
+            purchaseRemark: remarks,
+            purchaseApprovedAt: new Date(),
+            purchaseApprovedById: user.id,
+            overallStatus: 'REJECTED',
+            iqcStatus: 'NOT_READY',
+          },
+        });
+        await this.logGateAudit(tx, {
+          gateEntryId: line.gateEntryId,
+          gateEntryItemId: line.id,
+          action: 'PURCHASE_REJECTED',
+          fromStatus: line.overallStatus,
+          toStatus: 'REJECTED',
+          remarks: `Purchase Team APPROVED REJECTION (${qty} ${line.item.uom} moved to Rejected Stock). Remark: ${remarks}`,
+          user,
+        });
+        await this.syncGateEntryHeader(tx, line.gateEntryId);
+        return 'REJECTED' as const;
+      }
+
+      if (line.purchaseApprovalStatus === 'HOLD') {
+        await this.releasePurchaseHoldForDeviation(tx, line.gateEntry, line, user, remarks);
+      }
+
+      if (routingType === 'IQC') {
+        await tx.rmGateEntryItem.update({
+          where: { id: line.id },
+          data: {
+            routingType,
+            purchaseApprovalStatus: 'PASS_UNDER_DEVIATION',
+            purchaseRemark: remarks,
+            purchaseApprovedAt: new Date(),
+            purchaseApprovedById: user.id,
+            overallStatus: 'PASS_UNDER_DEVIATION',
+            iqcStatus: 'PENDING',
+          },
+        });
+        await this.logGateAudit(tx, {
+          gateEntryId: line.gateEntryId,
+          gateEntryItemId: line.id,
+          action: 'PURCHASE_PASS_UNDER_DEVIATION',
+          fromStatus: line.overallStatus,
+          toStatus: 'PASS_UNDER_DEVIATION',
+          remarks: `Approved under deviation → routed to IQC (${line.item.category?.code}). Remark: ${remarks}`,
+          user,
+        });
+        await this.syncGateEntryHeader(tx, line.gateEntryId);
+        return 'DEVIATION_IQC' as const;
+      }
+
+      await this.postDirectStoreStock(tx, line.gateEntry, line, line.item, qty, user, true, remarks);
+      await tx.rmGateEntryItem.update({
+        where: { id: line.id },
+        data: {
+          routingType,
+          purchaseApprovalStatus: 'PASS_UNDER_DEVIATION',
+          purchaseRemark: remarks,
+          purchaseApprovedAt: new Date(),
+          purchaseApprovedById: user.id,
+          overallStatus: 'PASS_UNDER_DEVIATION',
+          iqcStatus: 'SKIPPED_DIRECT_STORE',
+          directStockPosted: true,
+        },
+      });
+      await this.logGateAudit(tx, {
+        gateEntryId: line.gateEntryId,
+        gateEntryItemId: line.id,
+        action: 'PURCHASE_PASS_UNDER_DEVIATION',
+        fromStatus: line.overallStatus,
+        toStatus: 'PASS_UNDER_DEVIATION',
+        remarks: `Approved under deviation → posted directly to Live Inventory (${line.item.category?.code}, IQC skipped). Remark: ${remarks}`,
+        user,
+      });
+      await this.syncGateEntryHeader(tx, line.gateEntryId);
+      return 'DEVIATION_DIRECT' as const;
+    });
+
+    if (outcome === 'DEVIATION_IQC') {
+      await this.notifyRoles(
+        ['SUPER_ADMIN', 'IQC_INSPECTOR'],
+        NotificationType.IQC_ALERT,
+        `IQC Pending (Deviation): ${line.gateEntry.entryNo}`,
+        `${line.item.itemName} passed under deviation by Purchase Team. Ready for mandatory IQC.`,
+        'RM_GATE_ENTRY',
+        line.gateEntryId,
+      );
+    }
+
+    return this.getGateEntryDetail(line.gateEntryId);
   }
 
   async deleteGateEntry(id: string, user: any) {
     if (!canDeleteGateEntry(user)) {
       throw new ForbiddenException('Only Admin (SUPER_ADMIN) can delete Gate Entries.');
     }
-    const entry = await this.prisma.rmGateEntry.findUnique({ where: { id }, include: { _count: { select: { batches: true, iqcLogs: true } } } });
+    const entry = await this.prisma.rmGateEntry.findUnique({
+      where: { id },
+      include: {
+        items: { select: { directStockPosted: true, purchaseApprovalStatus: true } },
+        _count: { select: { batches: true, iqcLogs: true } },
+      },
+    });
     if (!entry) throw new NotFoundException('Gate Entry not found');
-    if (entry._count.batches > 0 || entry._count.iqcLogs > 0) {
-      throw new BadRequestException('Cannot delete a Gate Entry after IQC stock has already been posted.');
+    const anyPosted =
+      entry._count.batches > 0 ||
+      entry._count.iqcLogs > 0 ||
+      entry.items.some((i) => i.directStockPosted || ['HOLD', 'REJECTED', 'PASS_UNDER_DEVIATION'].includes(i.purchaseApprovalStatus));
+    if (anyPosted) {
+      throw new BadRequestException('Cannot delete a Gate Entry after Purchase stock movement, Direct Store posting, or IQC stock posting.');
     }
     await this.prisma.rmGateEntry.delete({ where: { id } });
     return { success: true, message: `Gate Entry ${entry.entryNo} deleted.` };
   }
 
-  // ── IQC Inspection (Step 3) ──────────────────────────────────────────────
-  async listIqcQueue(params: { status?: string; date?: string; month?: string; itemId?: string }) {
-    const where: any = {};
+  // ── IQC Inspection (Step 3 — Mandatory for RFMS1 & RFMS3 only) ───────────
+  async listIqcQueue(params: { status?: string; date?: string; month?: string; year?: string; itemId?: string; categoryId?: string }) {
+    const where: any = { routingType: 'IQC' };
     if (params.status && params.status !== 'ALL') {
       where.iqcStatus = params.status.toUpperCase();
     } else if (!params.status) {
       where.iqcStatus = { in: ['PENDING', 'HOLD', 'APPROVED', 'REJECTED'] };
     }
     if (params.itemId) where.itemId = params.itemId;
+    if (params.categoryId) where.item = { categoryId: params.categoryId };
     const dt = buildDateFilter(params);
     if (dt) where.createdAt = dt;
 
-    const entries = await this.prisma.rmGateEntry.findMany({
+    const lines = await this.prisma.rmGateEntryItem.findMany({
       where,
       orderBy: [{ iqcStatus: 'asc' }, { updatedAt: 'desc' }],
       include: {
+        gateEntry: { include: { supplier: true, securityBy: { select: { name: true } } } },
         item: { include: { category: true } },
-        supplier: true,
-        securityBy: { select: { name: true } },
         storeVerifiedBy: { select: { name: true } },
+        purchaseApprovedBy: { select: { name: true } },
         iqcInspectedBy: { select: { name: true } },
         iqcLogs: { orderBy: { createdAt: 'desc' }, include: { inspectedBy: { select: { name: true } } } },
       },
     });
-    return entries.map((e) => ({ ...e, photoUrls: e.photoUrlsJson ? JSON.parse(e.photoUrlsJson) : [] }));
+
+    return lines.map((li) => ({
+      id: li.id,
+      gateEntryId: li.gateEntryId,
+      gateEntryItemId: li.id,
+      entryNo: li.gateEntry.entryNo,
+      lineNo: li.lineNo,
+      invoiceNo: li.gateEntry.invoiceNo,
+      invoiceUrl: li.gateEntry.invoiceUrl,
+      supplier: li.gateEntry.supplier,
+      securityBy: li.gateEntry.securityBy,
+      itemId: li.itemId,
+      item: li.item,
+      batchNo: li.batchNo,
+      receivedQty: li.receivedQty,
+      storeVerifiedQty: li.storeVerifiedQty,
+      storeVerifiedAt: li.storeVerifiedAt,
+      storeVerifiedBy: li.storeVerifiedBy,
+      routingType: li.routingType,
+      overallStatus: li.overallStatus,
+      purchaseApprovalStatus: li.purchaseApprovalStatus,
+      purchaseRemark: li.purchaseRemark,
+      iqcStatus: li.iqcStatus,
+      iqcApprovedQty: li.iqcApprovedQty,
+      iqcRejectedQty: li.iqcRejectedQty,
+      iqcHoldQty: li.iqcHoldQty,
+      iqcRemarks: li.iqcRemarks,
+      iqcReportUrl: li.iqcReportUrl,
+      iqcInspectedAt: li.iqcInspectedAt,
+      iqcInspectedBy: li.iqcInspectedBy,
+      iqcLogs: li.iqcLogs,
+      photoUrls: this.safeParseStringArray(li.photoUrlsJson),
+      createdAt: li.createdAt,
+      updatedAt: li.updatedAt,
+    }));
   }
 
-  async submitIqcInspection(gateEntryId: string, body: any, user: any) {
+  async submitIqcInspection(gateEntryOrItemId: string, body: any, user: any) {
     if (!canEditIqc(user)) {
       throw new ForbiddenException('Only IQC Person (IQC_INSPECTOR) or Super Admin can submit IQC inspections.');
     }
-    const entry = await this.prisma.rmGateEntry.findUnique({ where: { id: gateEntryId }, include: { item: true } });
-    if (!entry) throw new NotFoundException('Gate Entry not found');
-    if (entry.iqcStatus !== 'PENDING') {
-      throw new BadRequestException(`Gate Entry is in status "${entry.iqcStatus}" and is not awaiting initial IQC.`);
+
+    let line = await this.prisma.rmGateEntryItem.findUnique({
+      where: { id: gateEntryOrItemId },
+      include: { gateEntry: true, item: { include: { category: true } } },
+    });
+    if (!line) {
+      line = await this.prisma.rmGateEntryItem.findFirst({
+        where: { gateEntryId: gateEntryOrItemId },
+        orderBy: { lineNo: 'asc' },
+        include: { gateEntry: true, item: { include: { category: true } } },
+      });
+    }
+    if (!line) throw new NotFoundException('Gate Entry / material line not found.');
+    if (line.routingType !== 'IQC') {
+      throw new BadRequestException('This category is configured for Direct Store routing and does not require IQC.');
+    }
+    if (line.iqcStatus !== 'PENDING') {
+      throw new BadRequestException(`Material is in IQC status "${line.iqcStatus}" and is not awaiting initial IQC.`);
     }
 
-    const totalQty = round2(entry.storeVerifiedQty || entry.receivedQty);
+    const totalQty = round2(line.storeVerifiedQty || line.receivedQty);
     const status = String(body.status || '').toUpperCase();
     if (!['APPROVED', 'REJECTED', 'HOLD'].includes(status)) {
       throw new BadRequestException('IQC status must be APPROVED, REJECTED, or HOLD.');
@@ -1529,21 +2519,30 @@ export class RmStoreService {
     }
 
     const reportSaved = saveBase64Upload(body.reportFile, 'iqc', body.reportFileName);
-    const unitCost = (entry.unitPrice || 0) > 0 ? entry.unitPrice! : entry.item.unitPrice || 0;
+    const unitCost = (line.unitPrice || 0) > 0 ? line.unitPrice! : line.item.unitPrice || 0;
+    const isDeviation = line.purchaseApprovalStatus === 'PASS_UNDER_DEVIATION';
 
     return this.prisma.$transaction(async (tx) => {
-      const bucket = await this.ensureBucket(tx, entry.itemId, unitCost);
-      const batchNo = entry.batchNo || `${entry.entryNo}-B1`;
-      const daysLeft = calcDaysRemaining(entry.expiryDate);
+      // Atomic claim inside transaction prevents concurrent double IQC inspection / double stock posting
+      const claimed = await tx.rmGateEntryItem.updateMany({
+        where: { id: line!.id, iqcStatus: 'PENDING' },
+        data: { updatedAt: new Date() },
+      });
+      if (claimed.count !== 1) {
+        throw new ConflictException('This material has already been inspected by another request.');
+      }
+      const bucket = await this.ensureBucket(tx, line!.itemId, unitCost);
+      const batchNo = line!.batchNo || `${line!.gateEntry.entryNo}-L${line!.lineNo}`;
+      const daysLeft = calcDaysRemaining(line!.expiryDate);
       const isAlreadyExpired = daysLeft !== null && daysLeft < 0;
 
       const batch = await tx.rmBatch.create({
         data: {
-          itemId: entry.itemId,
+          itemId: line!.itemId,
           batchNo,
-          mfgDate: entry.mfgDate,
-          expiryDate: entry.expiryDate,
-          shelfLifeDays: entry.item.shelfLifeDays,
+          mfgDate: line!.mfgDate,
+          expiryDate: line!.expiryDate,
+          shelfLifeDays: line!.item.shelfLifeDays,
           receivedQty: totalQty,
           availableQty: isAlreadyExpired ? 0 : approvedQty,
           expiredQty: isAlreadyExpired ? approvedQty : 0,
@@ -1558,27 +2557,27 @@ export class RmStoreService {
               : holdQty > 0
                 ? 'HOLD'
                 : 'REJECTED',
-          gateEntryId: entry.id,
+          gateEntryId: line!.gateEntryId,
+          gateEntryItemId: line!.id,
         },
       });
 
       let newLive = bucket.liveQty;
       let newExpired = bucket.expiredQty;
-      let newAvgCost = bucket.avgUnitCost || entry.item.unitPrice || 0;
+      let newAvgCost = bucket.avgUnitCost || line!.item.unitPrice || 0;
 
       if (approvedQty > 0) {
         if (isAlreadyExpired) {
           newExpired = round2(newExpired + approvedQty);
         } else {
-          // Weighted average unit cost update
-          const oldVal = bucket.liveQty * (bucket.avgUnitCost || entry.item.unitPrice || 0);
+          const oldVal = bucket.liveQty * (bucket.avgUnitCost || line!.item.unitPrice || 0);
           const inVal = approvedQty * unitCost;
           newLive = round2(bucket.liveQty + approvedQty);
           newAvgCost = newLive > 0 ? round2((oldVal + inVal) / newLive) : unitCost;
         }
         await tx.rmStockTransaction.create({
           data: {
-            itemId: entry.itemId,
+            itemId: line!.itemId,
             batchId: batch.id,
             txType: isAlreadyExpired ? 'EXPIRY_MOVE' : 'INWARD_IQC_OK',
             bucket: isAlreadyExpired ? 'EXPIRED' : 'LIVE',
@@ -1588,8 +2587,8 @@ export class RmStoreService {
             totalValue: round2(approvedQty * unitCost),
             balanceAfter: isAlreadyExpired ? newExpired : newLive,
             sourceType: 'IQC',
-            sourceRef: entry.entryNo,
-            remarks: body.remarks?.trim() || `IQC Approved (${entry.entryNo})`,
+            sourceRef: line!.gateEntry.entryNo,
+            remarks: `${isDeviation ? '[DEVIATION] ' : ''}${body.remarks?.trim() || `IQC Approved (${line!.gateEntry.entryNo})`}`,
             createdById: user.id,
           },
         });
@@ -1599,7 +2598,7 @@ export class RmStoreService {
       if (rejectedQty > 0) {
         await tx.rmStockTransaction.create({
           data: {
-            itemId: entry.itemId,
+            itemId: line!.itemId,
             batchId: batch.id,
             txType: 'INWARD_IQC_REJECTED',
             bucket: 'REJECTED',
@@ -1609,8 +2608,8 @@ export class RmStoreService {
             totalValue: round2(rejectedQty * unitCost),
             balanceAfter: newRejected,
             sourceType: 'IQC',
-            sourceRef: entry.entryNo,
-            remarks: body.remarks?.trim() || `IQC Rejected (${entry.entryNo})`,
+            sourceRef: line!.gateEntry.entryNo,
+            remarks: `${isDeviation ? '[DEVIATION] ' : ''}${body.remarks?.trim() || `IQC Rejected (${line!.gateEntry.entryNo})`}`,
             createdById: user.id,
           },
         });
@@ -1620,7 +2619,7 @@ export class RmStoreService {
       if (holdQty > 0) {
         await tx.rmStockTransaction.create({
           data: {
-            itemId: entry.itemId,
+            itemId: line!.itemId,
             batchId: batch.id,
             txType: 'INWARD_IQC_HOLD',
             bucket: 'HOLD',
@@ -1630,8 +2629,8 @@ export class RmStoreService {
             totalValue: round2(holdQty * unitCost),
             balanceAfter: newHold,
             sourceType: 'IQC',
-            sourceRef: entry.entryNo,
-            remarks: body.remarks?.trim() || `IQC Hold (${entry.entryNo})`,
+            sourceRef: line!.gateEntry.entryNo,
+            remarks: `${isDeviation ? '[DEVIATION] ' : ''}${body.remarks?.trim() || `IQC Hold (${line!.gateEntry.entryNo})`}`,
             createdById: user.id,
           },
         });
@@ -1639,26 +2638,18 @@ export class RmStoreService {
 
       await tx.rmStockBucket.update({
         where: { id: bucket.id },
-        data: {
-          liveQty: newLive,
-          expiredQty: newExpired,
-          rejectedQty: newRejected,
-          holdQty: newHold,
-          avgUnitCost: newAvgCost,
-        },
+        data: { liveQty: newLive, expiredQty: newExpired, rejectedQty: newRejected, holdQty: newHold, avgUnitCost: newAvgCost },
       });
 
       if (newAvgCost > 0) {
-        await tx.rmItem.update({
-          where: { id: entry.itemId },
-          data: { unitPrice: newAvgCost },
-        });
+        await tx.rmItem.update({ where: { id: line!.itemId }, data: { unitPrice: newAvgCost } });
       }
 
       await tx.rmIqcLog.create({
         data: {
-          gateEntryId: entry.id,
-          itemId: entry.itemId,
+          gateEntryId: line!.gateEntryId,
+          gateEntryItemId: line!.id,
+          itemId: line!.itemId,
           status,
           inspectedQty: totalQty,
           approvedQty,
@@ -1670,9 +2661,19 @@ export class RmStoreService {
         },
       });
 
-      const updatedEntry = await tx.rmGateEntry.update({
-        where: { id: entry.id },
+      const nextOverall =
+        status === 'REJECTED'
+          ? 'REJECTED'
+          : status === 'HOLD'
+            ? 'ON_HOLD'
+            : isDeviation
+              ? 'PASS_UNDER_DEVIATION'
+              : 'PASSED';
+
+      const updatedLine = await tx.rmGateEntryItem.update({
+        where: { id: line!.id },
         data: {
+          overallStatus: nextOverall,
           iqcStatus: status,
           iqcApprovedQty: approvedQty,
           iqcRejectedQty: rejectedQty,
@@ -1682,10 +2683,21 @@ export class RmStoreService {
           iqcInspectedAt: new Date(),
           iqcInspectedById: user.id,
         },
-        include: { item: true, supplier: true },
+        include: { item: true },
       });
 
-      return updatedEntry;
+      await this.logGateAudit(tx, {
+        gateEntryId: line!.gateEntryId,
+        gateEntryItemId: line!.id,
+        action: `IQC_${status}`,
+        fromStatus: line!.overallStatus,
+        toStatus: nextOverall,
+        remarks: `IQC ${status} — OK: ${approvedQty}, Rejected: ${rejectedQty}, Hold: ${holdQty}. ${body.remarks?.trim() || ''}`.trim(),
+        user,
+      });
+
+      await this.syncGateEntryHeader(tx, line!.gateEntryId);
+      return updatedLine;
     });
   }
 
@@ -1698,8 +2710,18 @@ export class RmStoreService {
       throw new BadRequestException('decision must be LIVE or REJECTED.');
     }
     return this.prisma.$transaction(async (tx) => {
-      const batch = await tx.rmBatch.findUnique({ where: { id: batchId }, include: { item: true } });
+      const batch = await tx.rmBatch.findUnique({
+        where: { id: batchId },
+        include: { item: true, gateEntryItem: true },
+      });
       if (!batch || batch.holdQty <= 0) throw new BadRequestException('No Hold quantity available on this batch.');
+
+      // Prevent IQC/Inventory release from bypassing Purchase Team approval on Purchase-held batches
+      if (batch.gateEntryItem && batch.gateEntryItem.purchaseApprovalStatus === 'HOLD') {
+        throw new BadRequestException(
+          'This batch is on Purchase Team HOLD. Update its decision (Rejection Approved / Pass Under Deviation) from Gate Entry → Update Hold.',
+        );
+      }
 
       const requestedQty =
         body.qty !== undefined && body.qty !== null && body.qty !== '' ? round2(num(body.qty)) : batch.holdQty;
@@ -1710,7 +2732,20 @@ export class RmStoreService {
       const bucket = await this.ensureBucket(tx, batch.itemId, batch.unitCost);
       const nextHold = round2(Math.max(0, batch.holdQty - qty));
 
-      if (decision === 'LIVE') {
+      const daysLeft = calcDaysRemaining(batch.expiryDate);
+      const releaseToExpired = decision === 'LIVE' && daysLeft !== null && daysLeft < 0;
+      const targetBucket: 'LIVE' | 'EXPIRED' | 'REJECTED' = releaseToExpired ? 'EXPIRED' : (decision as 'LIVE' | 'REJECTED');
+
+      if (releaseToExpired) {
+        await tx.rmBatch.update({
+          where: { id: batch.id },
+          data: { holdQty: nextHold, expiredQty: round2(batch.expiredQty + qty), status: nextHold > 0 ? 'HOLD' : 'EXPIRED' },
+        });
+        await tx.rmStockBucket.update({
+          where: { id: bucket.id },
+          data: { holdQty: round2(Math.max(0, bucket.holdQty - qty)), expiredQty: round2(bucket.expiredQty + qty) },
+        });
+      } else if (decision === 'LIVE') {
         const nextAvail = round2(batch.availableQty + qty);
         await tx.rmBatch.update({
           where: { id: batch.id },
@@ -1735,19 +2770,70 @@ export class RmStoreService {
         data: {
           itemId: batch.itemId,
           batchId: batch.id,
-          txType: 'HOLD_RELEASE',
-          bucket: decision,
+          txType: releaseToExpired ? 'EXPIRY_MOVE' : 'HOLD_RELEASE',
+          bucket: targetBucket,
           direction: 'IN',
           qty,
           unitCost: batch.unitCost,
           totalValue: round2(qty * batch.unitCost),
-          balanceAfter: decision === 'LIVE' ? round2(bucket.liveQty + qty) : round2(bucket.rejectedQty + qty),
+          balanceAfter:
+            targetBucket === 'LIVE'
+              ? round2(bucket.liveQty + qty)
+              : targetBucket === 'EXPIRED'
+                ? round2(bucket.expiredQty + qty)
+                : round2(bucket.rejectedQty + qty),
           sourceType: 'IQC',
           sourceRef: batch.batchNo,
-          remarks: body.remarks?.trim() || `Hold released to ${decision}.`,
+          remarks: releaseToExpired
+            ? `[EXPIRED ON HOLD] ${body.remarks?.trim() || 'Hold released directly to EXPIRED bucket.'}`
+            : body.remarks?.trim() || `Hold released to ${decision}.`,
           createdById: user.id,
         },
       });
+
+      // Keep IQC rejection logs & Dashboard Rejected Material metric accurate when Hold is released to REJECTED
+      if (decision === 'REJECTED' && batch.gateEntryId) {
+        await tx.rmIqcLog.create({
+          data: {
+            gateEntryId: batch.gateEntryId,
+            gateEntryItemId: batch.gateEntryItemId || null,
+            itemId: batch.itemId,
+            status: 'REJECTED',
+            inspectedQty: qty,
+            approvedQty: 0,
+            rejectedQty: qty,
+            holdQty: 0,
+            remarks: body.remarks?.trim() || `IQC Hold released to REJECTED (${batch.batchNo})`,
+            inspectedById: user.id,
+          },
+        });
+      }
+
+      if (batch.gateEntryItem && nextHold <= 0) {
+        const isDev = batch.gateEntryItem.purchaseApprovalStatus === 'PASS_UNDER_DEVIATION';
+        const nextOverall = decision === 'LIVE' ? (isDev ? 'PASS_UNDER_DEVIATION' : 'PASSED') : 'REJECTED';
+        await tx.rmGateEntryItem.update({
+          where: { id: batch.gateEntryItem.id },
+          data: {
+            overallStatus: nextOverall,
+            iqcStatus: decision === 'LIVE' ? 'APPROVED' : 'REJECTED',
+            iqcApprovedQty: decision === 'LIVE' ? round2(batch.gateEntryItem.iqcApprovedQty + qty) : batch.gateEntryItem.iqcApprovedQty,
+            iqcRejectedQty: decision === 'REJECTED' ? round2(batch.gateEntryItem.iqcRejectedQty + qty) : batch.gateEntryItem.iqcRejectedQty,
+            iqcHoldQty: 0,
+          },
+        });
+        await this.logGateAudit(tx, {
+          gateEntryId: batch.gateEntryItem.gateEntryId,
+          gateEntryItemId: batch.gateEntryItem.id,
+          action: decision === 'LIVE' ? 'IQC_APPROVED' : 'IQC_REJECTED',
+          fromStatus: batch.gateEntryItem.overallStatus,
+          toStatus: nextOverall,
+          remarks: `IQC Hold released (${qty} ${batch.item.uom}) → ${decision}. ${body.remarks?.trim() || ''}`.trim(),
+          user,
+        });
+        await this.syncGateEntryHeader(tx, batch.gateEntryItem.gateEntryId);
+      }
+
       return { success: true, batchId, decision, qty };
     });
   }
@@ -1771,7 +2857,11 @@ export class RmStoreService {
         category: true,
         preferredSupplier: { select: { name: true, supplierCode: true } },
         stockBucket: true,
-        batches: { where: { OR: [{ availableQty: { gt: 0 } }, { holdQty: { gt: 0 } }, { rejectedQty: { gt: 0 } }, { expiredQty: { gt: 0 } }] }, orderBy: { expiryDate: 'asc' } },
+        batches: {
+          where: { OR: [{ availableQty: { gt: 0 } }, { holdQty: { gt: 0 } }, { rejectedQty: { gt: 0 } }, { expiredQty: { gt: 0 } }] },
+          orderBy: { expiryDate: 'asc' },
+          include: { gateEntryItem: { select: { id: true, purchaseApprovalStatus: true } } },
+        },
       },
     });
     const rows = items.map((item) => {
@@ -2049,39 +3139,55 @@ export class RmStoreService {
         });
       }
 
+      let returnedToExpired = false;
       if (ret.batchId) {
         const batch = await tx.rmBatch.findUnique({ where: { id: ret.batchId } });
         if (batch) {
-          await tx.rmBatch.update({
-            where: { id: batch.id },
-            data: { availableQty: round2(batch.availableQty + returnQty), status: 'LIVE' },
-          });
+          const daysLeft = calcDaysRemaining(batch.expiryDate);
+          if (daysLeft !== null && daysLeft < 0) {
+            returnedToExpired = true;
+            await tx.rmBatch.update({
+              where: { id: batch.id },
+              data: { expiredQty: round2(batch.expiredQty + returnQty), status: 'EXPIRED' },
+            });
+          } else {
+            await tx.rmBatch.update({
+              where: { id: batch.id },
+              data: {
+                availableQty: round2(batch.availableQty + returnQty),
+                status: batch.holdQty > 0 ? 'HOLD' : 'LIVE',
+              },
+            });
+          }
         }
       }
 
       const bucket = await this.ensureBucket(tx, item.id, item.unitPrice);
-      const newLive = round2(bucket.liveQty + returnQty);
       const unitCost = (bucket.avgUnitCost || 0) > 0 ? bucket.avgUnitCost : item.unitPrice || 0;
+      const newLive = returnedToExpired ? bucket.liveQty : round2(bucket.liveQty + returnQty);
+      const newExpired = returnedToExpired ? round2(bucket.expiredQty + returnQty) : bucket.expiredQty;
       await tx.rmStockBucket.update({
         where: { id: bucket.id },
-        data: { liveQty: newLive },
+        data: { liveQty: newLive, expiredQty: newExpired },
       });
 
       await tx.rmStockTransaction.create({
         data: {
           itemId: item.id,
           batchId: ret.batchId,
-          txType: 'RETURN',
-          bucket: 'LIVE',
+          txType: returnedToExpired ? 'EXPIRY_MOVE' : 'RETURN',
+          bucket: returnedToExpired ? 'EXPIRED' : 'LIVE',
           direction: 'IN',
           qty: returnQty,
           unitCost,
           totalValue: round2(returnQty * unitCost),
-          balanceAfter: newLive,
+          balanceAfter: returnedToExpired ? newExpired : newLive,
           sourceType: 'RETURN',
           sourceRef: returnNo,
           departmentId: ret.departmentId,
-          remarks: body.reason?.trim() || `Unused material returned (${returnNo})`,
+          remarks: returnedToExpired
+            ? `[EXPIRED BATCH RETURN] ${body.reason?.trim() || `Returned expired material (${returnNo})`}`
+            : body.reason?.trim() || `Unused material returned (${returnNo})`,
           createdById: user.id,
         },
       });
@@ -2182,6 +3288,35 @@ export class RmStoreService {
         throw new BadRequestException(`Insufficient ${sourceBucket} stock (${bucket[field] || 0} ${item.uom}) to scrap ${qty}.`);
       }
 
+      if (body.batchId) {
+        const batch = await tx.rmBatch.findUnique({ where: { id: body.batchId }, include: { gateEntryItem: true } });
+        if (!batch || batch.itemId !== item.id) {
+          throw new NotFoundException('Selected batch not found for this item.');
+        }
+        if (sourceBucket === 'HOLD' && batch.gateEntryItem?.purchaseApprovalStatus === 'HOLD') {
+          throw new BadRequestException('Cannot scrap a Purchase-held batch before Purchase Team approval.');
+        }
+        const batchFieldMap: Record<string, 'availableQty' | 'rejectedQty' | 'holdQty' | 'expiredQty'> = {
+          LIVE: 'availableQty',
+          REJECTED: 'rejectedQty',
+          HOLD: 'holdQty',
+          EXPIRED: 'expiredQty',
+        };
+        const bField = batchFieldMap[sourceBucket];
+        if ((batch[bField] || 0) < qty) {
+          throw new BadRequestException(`Insufficient batch ${sourceBucket} stock (${batch[bField] || 0} ${item.uom}) to scrap ${qty}.`);
+        }
+        const nextBatchField = round2(Math.max(0, (batch[bField] || 0) - qty));
+        await tx.rmBatch.update({
+          where: { id: batch.id },
+          data: {
+            [bField]: nextBatchField,
+            scrapQty: round2((batch.scrapQty || 0) + qty),
+            ...(bField === 'availableQty' && nextBatchField <= 0 ? { status: 'SCRAP' } : {}),
+          },
+        });
+      }
+
       const scrapNo = await this.nextSeqNumber('SCR', 'scrap', tx);
       const scrap = await tx.rmScrapRecord.create({
         data: {
@@ -2231,7 +3366,7 @@ export class RmStoreService {
 
   async updateScrapStatus(id: string, body: any, user: any) {
     if (!canApproveScrapOrPr(user)) {
-      throw new ForbiddenException('Only Super Admin or Production Planner can approve/dispose/reject scrap entries.');
+      throw new ForbiddenException('Only Super Admin, Production Planner, or Purchase Officer can approve/dispose/reject scrap entries.');
     }
     const status = String(body.status || '').toUpperCase();
     if (!['APPROVED', 'DISPOSED', 'REJECTED'].includes(status)) {
@@ -2262,21 +3397,45 @@ export class RmStoreService {
           EXPIRED: 'expiredQty',
         };
         const field = fieldMap[scrap.sourceBucket] || 'liveQty';
-        const restoredBalance = round2((bucket[field] || 0) + scrap.qty);
+        const batchForRestore = scrap.batchId ? await tx.rmBatch.findUnique({ where: { id: scrap.batchId } }) : null;
+        const restoreToExpired =
+          field === 'liveQty' &&
+          batchForRestore !== null &&
+          calcDaysRemaining(batchForRestore.expiryDate) !== null &&
+          calcDaysRemaining(batchForRestore.expiryDate)! < 0;
+        const targetField = restoreToExpired ? 'expiredQty' : field;
+        const restoredBalance = round2((bucket[targetField] || 0) + scrap.qty);
         const unitCost = (bucket.avgUnitCost || 0) > 0 ? bucket.avgUnitCost : scrap.item?.unitPrice || 0;
         await tx.rmStockBucket.update({
           where: { id: bucket.id },
           data: {
-            [field]: restoredBalance,
+            [targetField]: restoredBalance,
             scrapQty: round2(Math.max(0, bucket.scrapQty - scrap.qty)),
           },
         });
+        if (batchForRestore) {
+          const batchFieldMap: Record<string, 'availableQty' | 'rejectedQty' | 'holdQty' | 'expiredQty'> = {
+            LIVE: 'availableQty',
+            REJECTED: 'rejectedQty',
+            HOLD: 'holdQty',
+            EXPIRED: 'expiredQty',
+          };
+          const bField = restoreToExpired ? 'expiredQty' : batchFieldMap[scrap.sourceBucket] || 'availableQty';
+          await tx.rmBatch.update({
+            where: { id: batchForRestore.id },
+            data: {
+              [bField]: round2((batchForRestore[bField] || 0) + scrap.qty),
+              scrapQty: round2(Math.max(0, (batchForRestore.scrapQty || 0) - scrap.qty)),
+              ...(restoreToExpired ? { status: 'EXPIRED' } : bField === 'availableQty' ? { status: 'LIVE' } : {}),
+            },
+          });
+        }
         await tx.rmStockTransaction.create({
           data: {
             itemId: scrap.itemId,
             batchId: scrap.batchId || null,
             txType: 'SCRAP_REJECT_RESTORE',
-            bucket: scrap.sourceBucket,
+            bucket: restoreToExpired ? 'EXPIRED' : scrap.sourceBucket,
             direction: 'IN',
             qty: scrap.qty,
             unitCost,
@@ -2378,7 +3537,7 @@ export class RmStoreService {
       throw new BadRequestException('Invalid Purchase Request status.');
     }
     if ((status === 'APPROVED' || status === 'REJECTED') && !canApproveScrapOrPr(user)) {
-      throw new ForbiddenException('Only Super Admin or Production Planner can approve/reject Purchase Requests.');
+      throw new ForbiddenException('Only Super Admin, Production Planner, or Purchase Officer can approve/reject Purchase Requests.');
     }
 
     const existingPr = await this.prisma.rmPurchaseRequest.findUnique({ where: { id } });
@@ -2483,8 +3642,43 @@ export class RmStoreService {
   async getReport(reportType: string, params: Record<string, string | undefined>, userId?: string) {
     switch (reportType) {
       case 'daily-inward':
-      case 'monthly-inward':
-        return { reportType, rows: await this.listGateEntries({ date: params.date, month: params.month, year: params.year, itemId: params.itemId }) };
+      case 'monthly-inward': {
+        const gates = await this.listGateEntries({
+          date: params.date,
+          month: params.month,
+          year: params.year,
+          itemId: params.itemId,
+          categoryId: params.categoryId,
+        });
+        const rows = gates.flatMap((en: any) =>
+          (en.items || []).length > 0
+            ? en.items
+                .filter(
+                  (li: any) =>
+                    (!params.itemId || li.itemId === params.itemId) &&
+                    (!params.categoryId || li.item?.categoryId === params.categoryId),
+                )
+                .map((li: any) => ({
+                  id: li.id,
+                  entryNo: en.entryNo,
+                  createdAt: en.createdAt,
+                  item: li.item,
+                  supplier: en.supplier,
+                  deliveredBy: en.deliveredBy || en.broughtBy,
+                  transportMode: en.transportMode,
+                  vehicleNumber: en.vehicleNumber,
+                  receivedQty: li.receivedQty,
+                  storeVerifiedQty: li.storeVerifiedQty,
+                  routingType: li.routingType,
+                  storeStatus: li.storeStatus,
+                  purchaseApprovalStatus: li.purchaseApprovalStatus,
+                  overallStatus: li.overallStatus,
+                  iqcStatus: li.iqcStatus,
+                }))
+            : [en],
+        );
+        return { reportType, rows };
+      }
       case 'current-inventory':
       case 'stock-valuation':
         return { reportType, rows: await this.getInventoryOverview({ categoryId: params.categoryId, search: params.search, bucket: params.bucket }, userId) };
@@ -2493,7 +3687,17 @@ export class RmStoreService {
       case 'material-return':
         return { reportType, rows: await this.listReturns({ itemId: params.itemId, departmentId: params.departmentId, date: params.date, month: params.month }) };
       case 'iqc-status':
-        return { reportType, rows: await this.listIqcQueue({ status: params.status || 'ALL', date: params.date, month: params.month, itemId: params.itemId }) };
+        return {
+          reportType,
+          rows: await this.listIqcQueue({
+            status: params.status || 'ALL',
+            date: params.date,
+            month: params.month,
+            year: params.year,
+            itemId: params.itemId,
+            categoryId: params.categoryId,
+          }),
+        };
       case 'expiry': {
         const sl = await this.getShelfLifeOverview({ categoryId: params.categoryId }, userId);
         return { reportType, rows: [...sl.expired, ...sl.nearExpiry, ...sl.healthy], summary: { expiredCount: sl.expired.length, nearExpiryCount: sl.nearExpiry.length, healthyCount: sl.healthy.length } };

@@ -1,56 +1,157 @@
 'use client';
 
-import React, { useEffect, useState, useCallback } from 'react';
-import { CheckCircle2, Plus, Trash2, ShieldCheck, ExternalLink, X } from 'lucide-react';
-import { rmFetchJson as fetchApi } from '@/components/rm-store/rm-utils';
+import React, { useEffect, useState, useCallback, useMemo } from 'react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  ClipboardCheck,
+  ExternalLink,
+  Eye,
+  Plus,
+  Scale,
+  ShieldCheck,
+  Trash2,
+  Truck,
+  X,
+} from 'lucide-react';
 import { RmStoreHeader } from '@/components/rm-store/RmStoreHeader';
 import { RmItemSelect } from '@/components/rm-store/RmItemSelect';
 import {
   canRmEditGateEntry,
+  canRmPurchaseApprove,
   canRmVerifyStore,
   fileToBase64,
+  formatDate,
   formatDateTime,
   formatQty,
+  isRmIqcRequiredCategory,
   isRmSuperAdmin,
   resolveRmUploadUrl,
+  RM_OVERALL_STATUS_LABEL,
   RM_STATUS_BADGE,
+  RM_TRANSPORT_MODES,
+  rmFetchJson as fetchApi,
 } from '@/components/rm-store/rm-utils';
+
+interface GateLineDraft {
+  key: string;
+  categoryFilter: string;
+  itemId: string;
+  receivedQty: string;
+  unitPrice: string;
+  batchNo: string;
+  mfgDate: string;
+  expiryDate: string;
+  photos: Array<{ data: string; fileName: string }>;
+}
+
+function makeLineDraft(): GateLineDraft {
+  return {
+    key: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    categoryFilter: '',
+    itemId: '',
+    receivedQty: '',
+    unitPrice: '',
+    batchNo: '',
+    mfgDate: '',
+    expiryDate: '',
+    photos: [],
+  };
+}
+
+const AUDIT_ACTION_LABEL: Record<string, string> = {
+  GATE_ENTRY_CREATED: 'Gate Entry Created (Security)',
+  STORE_VERIFIED_PASS: 'Store Verification Passed',
+  STORE_VERIFIED_ISSUE: 'Issue Flagged → Purchase Approval',
+  DIRECT_STORE_POSTED: 'Direct Store Stock Posted (IQC Skipped)',
+  PURCHASE_HOLD: 'Purchase Team: Placed on HOLD',
+  PURCHASE_REJECTED: 'Purchase Team: Rejection Approved',
+  PURCHASE_PASS_UNDER_DEVIATION: 'Purchase Team: Pass Under Deviation',
+  IQC_APPROVED: 'IQC Approved',
+  IQC_REJECTED: 'IQC Rejected',
+  IQC_HOLD: 'IQC Hold',
+};
+
+const OVERALL_STATUS_OPTIONS = [
+  'ALL',
+  'NEW_GATE_ENTRY',
+  'PENDING_VERIFICATION',
+  'ON_HOLD',
+  'REJECTED',
+  'PASSED',
+  'PASS_UNDER_DEVIATION',
+];
 
 export default function RmGateEntryPage() {
   const [entries, setEntries] = useState<any[]>([]);
   const [items, setItems] = useState<any[]>([]);
+  const [categories, setCategories] = useState<any[]>([]);
   const [suppliers, setSuppliers] = useState<any[]>([]);
+
   const [dateFilter, setDateFilter] = useState('');
   const [monthFilter, setMonthFilter] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState('');
   const [itemFilter, setItemFilter] = useState('');
+  const [statusFilter, setStatusFilter] = useState('ALL');
+  const [routingFilter, setRoutingFilter] = useState('ALL');
+  const [purchaseFilter, setPurchaseFilter] = useState('ALL');
+
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState('');
+  const [successMsg, setSuccessMsg] = useState('');
   const [role, setRole] = useState('');
+  const [userName, setUserName] = useState('');
 
+  // Create Gate Entry modal
   const [showCreate, setShowCreate] = useState(false);
-  const [form, setForm] = useState({
-    itemId: '',
+  const [headerForm, setHeaderForm] = useState({
     supplierId: '',
-    receivedQty: '',
-    unitPrice: '',
+    companyName: '',
     invoiceNo: '',
     orderedBy: '',
-    broughtBy: '',
+    transportMode: '',
+    vehicleNumber: '',
+    deliveredBy: '',
     sentBy: '',
-    batchNo: '',
-    mfgDate: '',
-    expiryDate: '',
   });
-  const [photos, setPhotos] = useState<Array<{ data: string; fileName: string }>>([]);
   const [invoiceFile, setInvoiceFile] = useState<{ data: string; fileName: string } | null>(null);
+  const [lineDrafts, setLineDrafts] = useState<GateLineDraft[]>([makeLineDraft()]);
   const [saving, setSaving] = useState(false);
   const [modalError, setModalError] = useState('');
 
-  const [verifyEntry, setVerifyEntry] = useState<any>(null);
-  const [verifyForm, setVerifyForm] = useState({ storeStatus: 'OK', storeVerifiedQty: '', storeDiscrepancyNote: '' });
+  // Store Verification modal (line-scoped)
+  const [verifyTarget, setVerifyTarget] = useState<{ entry: any; line: any } | null>(null);
+  const [verifyForm, setVerifyForm] = useState({
+    storeVerifiedQty: '',
+    poInvoiceMatch: true,
+    manualIssueFlag: false,
+    qtyMismatchRemark: '',
+    hasDamage: false,
+    damageRemark: '',
+    hasPoorPackaging: false,
+    packagingRemark: '',
+    storeVerifiedByName: '',
+    storeVerifiedContact: '',
+  });
+  const [damagePhoto, setDamagePhoto] = useState<{ data: string; fileName: string } | null>(null);
+  const [packagingPhoto, setPackagingPhoto] = useState<{ data: string; fileName: string } | null>(null);
+
+  // Purchase Approval modal (line-scoped)
+  const [approvalTarget, setApprovalTarget] = useState<{ entry: any; line: any } | null>(null);
+  const [approvalDecision, setApprovalDecision] = useState<'HOLD' | 'REJECTED' | 'PASS_UNDER_DEVIATION'>('HOLD');
+  const [approvalRemarks, setApprovalRemarks] = useState('');
+
+  // Unified Detail modal
+  const [detailEntry, setDetailEntry] = useState<any>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
 
   useEffect(() => {
     setRole(localStorage.getItem('userRole') || '');
+    setUserName(localStorage.getItem('userName') || '');
+    const sp = new URLSearchParams(window.location.search);
+    if (sp.get('status')) setStatusFilter(sp.get('status')!.toUpperCase());
+    if (sp.get('purchaseApprovalStatus')) setPurchaseFilter(sp.get('purchaseApprovalStatus')!.toUpperCase());
+    if (sp.get('routingType')) setRoutingFilter(sp.get('routingType')!.toUpperCase());
   }, []);
 
   const loadData = useCallback(async () => {
@@ -60,94 +161,339 @@ export default function RmGateEntryPage() {
       const qs = new URLSearchParams();
       if (dateFilter) qs.set('date', dateFilter);
       if (monthFilter) qs.set('month', monthFilter);
+      if (categoryFilter) qs.set('categoryId', categoryFilter);
       if (itemFilter) qs.set('itemId', itemFilter);
+      if (statusFilter && statusFilter !== 'ALL') qs.set('overallStatus', statusFilter);
+      if (routingFilter && routingFilter !== 'ALL') qs.set('routingType', routingFilter);
+      if (purchaseFilter && purchaseFilter !== 'ALL') qs.set('purchaseApprovalStatus', purchaseFilter);
+
       const [rows, lookups] = await Promise.all([
         fetchApi(`/rm-store/gate-entries${qs.toString() ? `?${qs}` : ''}`),
         fetchApi('/rm-store/lookups'),
       ]);
       setEntries(Array.isArray(rows) ? rows : []);
       setItems(lookups?.items || []);
+      setCategories(lookups?.categories || []);
       setSuppliers(lookups?.suppliers || []);
     } catch (err: any) {
       setError(err?.message || 'Failed to load gate entries');
     } finally {
       setIsLoading(false);
     }
-  }, [dateFilter, monthFilter, itemFilter]);
+  }, [dateFilter, monthFilter, categoryFilter, itemFilter, statusFilter, routingFilter, purchaseFilter]);
 
   useEffect(() => {
     loadData();
   }, [loadData]);
 
-  const handlePhotoUpload = async (files: FileList | null) => {
-    if (!files) return;
-    const selected = Array.from(files).slice(0, 2);
-    const converted = await Promise.all(selected.map(async (f) => ({ data: await fileToBase64(f), fileName: f.name })));
-    setPhotos(converted);
+  const itemById = useMemo(() => {
+    const m = new Map<string, any>();
+    for (const it of items) m.set(it.id, it);
+    return m;
+  }, [items]);
+
+  const kpiCounts = useMemo(() => {
+    let pendingVerify = 0;
+    let pendingPurchase = 0;
+    let onHold = 0;
+    let rejected = 0;
+    let passed = 0;
+    let deviation = 0;
+    for (const en of entries) {
+      const lines = en.items?.length ? en.items : [en];
+      for (const li of lines) {
+        if (li.storeStatus === 'PENDING') pendingVerify++;
+        if (li.purchaseApprovalStatus === 'PENDING') pendingPurchase++;
+        if (li.overallStatus === 'ON_HOLD') onHold++;
+        if (li.overallStatus === 'REJECTED') rejected++;
+        if (li.overallStatus === 'PASSED') passed++;
+        if (li.overallStatus === 'PASS_UNDER_DEVIATION') deviation++;
+      }
+    }
+    return { pendingVerify, pendingPurchase, onHold, rejected, passed, deviation };
+  }, [entries]);
+
+  const flashSuccess = (msg: string) => {
+    setSuccessMsg(msg);
+    setTimeout(() => setSuccessMsg((prev) => (prev === msg ? '' : prev)), 4000);
   };
 
-  const handleInvoiceUpload = async (files: FileList | null) => {
-    if (!files || !files[0]) return;
-    setInvoiceFile({ data: await fileToBase64(files[0]), fileName: files[0].name });
+  const openCreateModal = () => {
+    setModalError('');
+    setHeaderForm({
+      supplierId: '',
+      companyName: '',
+      invoiceNo: '',
+      orderedBy: '',
+      transportMode: '',
+      vehicleNumber: '',
+      deliveredBy: '',
+      sentBy: '',
+    });
+    setInvoiceFile(null);
+    setLineDrafts([makeLineDraft()]);
+    setShowCreate(true);
+  };
+
+  const updateLineDraft = (key: string, patch: Partial<GateLineDraft>) => {
+    setLineDrafts((prev) => prev.map((ln) => (ln.key === key ? { ...ln, ...patch } : ln)));
+  };
+
+  const handleLinePhotoUpload = async (key: string, files: FileList | null) => {
+    if (!files) return;
+    try {
+      const selected = Array.from(files).slice(0, 2);
+      const converted = await Promise.all(selected.map(async (f) => ({ data: await fileToBase64(f), fileName: f.name })));
+      updateLineDraft(key, { photos: converted });
+    } catch {
+      setModalError('Failed to read material photograph. Please select a valid image file.');
+    }
   };
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
-    setSaving(true);
     setModalError('');
+
+    if (!headerForm.supplierId) {
+      setModalError('Please select a Supplier.');
+      return;
+    }
+    if (!headerForm.transportMode) {
+      setModalError('Transport Mode is mandatory.');
+      return;
+    }
+    if (!invoiceFile) {
+      setModalError('Invoice Copy attachment is mandatory to submit a Gate Entry.');
+      return;
+    }
+
+    for (let i = 0; i < lineDrafts.length; i++) {
+      const ln = lineDrafts[i];
+      const it = itemById.get(ln.itemId);
+      if (!it) {
+        setModalError(`Material #${i + 1}: Please select a material from Item Master.`);
+        return;
+      }
+      if (!ln.receivedQty || Number(ln.receivedQty) <= 0) {
+        setModalError(`Material #${i + 1} (${it.itemCode}): Received Quantity must be greater than zero.`);
+        return;
+      }
+      if (ln.photos.length === 0) {
+        setModalError(`Material #${i + 1} (${it.itemCode}): Material Photograph (1–2 images) is mandatory.`);
+        return;
+      }
+      if (it.hasExpiryCondition && (!ln.mfgDate || !ln.expiryDate)) {
+        setModalError(`Material #${i + 1} (${it.itemCode}): Both Manufacturing Date and Expiry Date are mandatory (Expiry Condition = YES).`);
+        return;
+      }
+      if (ln.mfgDate && ln.expiryDate && ln.expiryDate < ln.mfgDate) {
+        setModalError(`Material #${i + 1} (${it.itemCode}): Expiry Date cannot be before Manufacturing Date.`);
+        return;
+      }
+    }
+
+    setSaving(true);
     try {
-      await fetchApi('/rm-store/gate-entries', {
+      const created = await fetchApi('/rm-store/gate-entries', {
         method: 'POST',
         body: JSON.stringify({
-          ...form,
-          receivedQty: Number(form.receivedQty),
-          unitPrice: form.unitPrice ? Number(form.unitPrice) : undefined,
-          photos,
-          invoiceFile: invoiceFile?.data,
-          invoiceFileName: invoiceFile?.fileName,
+          ...headerForm,
+          invoiceFile: invoiceFile.data,
+          invoiceFileName: invoiceFile.fileName,
+          items: lineDrafts.map((ln) => ({
+            itemId: ln.itemId,
+            receivedQty: Number(ln.receivedQty),
+            unitPrice: ln.unitPrice !== '' ? Number(ln.unitPrice) : undefined,
+            batchNo: ln.batchNo || undefined,
+            mfgDate: ln.mfgDate || undefined,
+            expiryDate: ln.expiryDate || undefined,
+            photos: ln.photos,
+          })),
         }),
       });
       setShowCreate(false);
-      setModalError('');
-      setForm({ itemId: '', supplierId: '', receivedQty: '', unitPrice: '', invoiceNo: '', orderedBy: '', broughtBy: '', sentBy: '', batchNo: '', mfgDate: '', expiryDate: '' });
-      setPhotos([]);
-      setInvoiceFile(null);
+      flashSuccess(`Created Gate Entry ${created.entryNo} (${lineDrafts.length} material line(s)). Sent to Store Verification.`);
       loadData();
     } catch (err: any) {
-      setModalError(err?.message || 'Failed to save gate entry');
+      setModalError(err?.message || 'Failed to submit Gate Entry');
     } finally {
       setSaving(false);
     }
   };
 
-  const handleVerify = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!verifyEntry) return;
-    setSaving(true);
+  const openVerifyModal = (entry: any, line: any) => {
     setModalError('');
+    setVerifyTarget({ entry, line });
+    setVerifyForm({
+      storeVerifiedQty: String(line.storeVerifiedQty ?? line.receivedQty ?? ''),
+      poInvoiceMatch: line.poInvoiceMatch ?? true,
+      manualIssueFlag: false,
+      qtyMismatchRemark: line.qtyMismatchRemark || '',
+      hasDamage: Boolean(line.hasDamage),
+      damageRemark: line.damageRemark || '',
+      hasPoorPackaging: Boolean(line.hasPoorPackaging),
+      packagingRemark: line.packagingRemark || '',
+      storeVerifiedByName: line.storeVerifiedByName || userName || '',
+      storeVerifiedContact: line.storeVerifiedContact || '',
+    });
+    setDamagePhoto(null);
+    setPackagingPhoto(null);
+  };
+
+  const verifyQtyMismatch = useMemo(() => {
+    if (!verifyTarget) return false;
+    const v = Number(verifyForm.storeVerifiedQty);
+    return Number.isFinite(v) && Math.abs(v - Number(verifyTarget.line.receivedQty || 0)) > 0.001;
+  }, [verifyTarget, verifyForm.storeVerifiedQty]);
+
+  const verifyWillRaiseIssue = useMemo(
+    () => verifyQtyMismatch || !verifyForm.poInvoiceMatch || verifyForm.hasDamage || verifyForm.hasPoorPackaging || verifyForm.manualIssueFlag,
+    [verifyQtyMismatch, verifyForm.poInvoiceMatch, verifyForm.hasDamage, verifyForm.hasPoorPackaging, verifyForm.manualIssueFlag],
+  );
+
+  const handleVerifySubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!verifyTarget) return;
+    setModalError('');
+
+    const vQty = Number(verifyForm.storeVerifiedQty);
+    if (!Number.isFinite(vQty) || vQty <= 0) {
+      setModalError('Verified Quantity must be greater than zero.');
+      return;
+    }
+    if ((verifyQtyMismatch || verifyForm.manualIssueFlag) && !verifyForm.qtyMismatchRemark.trim()) {
+      setModalError(
+        verifyForm.manualIssueFlag
+          ? 'Remark is mandatory when raising an issue to Purchase Team.'
+          : 'Remark is mandatory when Verified Quantity differs from Received Quantity.',
+      );
+      return;
+    }
+    if (verifyForm.hasDamage) {
+      if (!verifyForm.damageRemark.trim()) {
+        setModalError('Damage Remark is mandatory when Any Damage = Yes.');
+        return;
+      }
+      if (!damagePhoto && !verifyTarget.line.damagePhotoUrl) {
+        setModalError('Damage Photograph is mandatory when Any Damage = Yes.');
+        return;
+      }
+    }
+    if (verifyForm.hasPoorPackaging) {
+      if (!verifyForm.packagingRemark.trim()) {
+        setModalError('Packaging Remark is mandatory when Poor Packaging = Yes.');
+        return;
+      }
+      if (!packagingPhoto && !verifyTarget.line.packagingPhotoUrl) {
+        setModalError('Poor Packaging Photograph is mandatory when Poor Packaging = Yes.');
+        return;
+      }
+    }
+    if (!verifyForm.storeVerifiedByName.trim() || !verifyForm.storeVerifiedContact.trim()) {
+      setModalError('Verified By (Name) and Contact Number are mandatory.');
+      return;
+    }
+
+    setSaving(true);
     try {
-      await fetchApi(`/rm-store/gate-entries/${verifyEntry.id}/store-verify`, {
+      const updated = await fetchApi(`/rm-store/gate-entry-items/${verifyTarget.line.id}/store-verify`, {
         method: 'PATCH',
         body: JSON.stringify({
-          storeStatus: verifyForm.storeStatus,
-          storeVerifiedQty: Number(verifyForm.storeVerifiedQty),
-          storeDiscrepancyNote: verifyForm.storeDiscrepancyNote,
+          storeVerifiedQty: vQty,
+          poInvoiceMatch: verifyForm.poInvoiceMatch,
+          manualIssueFlag: verifyForm.manualIssueFlag,
+          qtyMismatchRemark: verifyForm.qtyMismatchRemark,
+          hasDamage: verifyForm.hasDamage,
+          damageRemark: verifyForm.damageRemark,
+          damagePhotoFile: damagePhoto?.data,
+          damagePhotoFileName: damagePhoto?.fileName,
+          hasPoorPackaging: verifyForm.hasPoorPackaging,
+          packagingRemark: verifyForm.packagingRemark,
+          packagingPhotoFile: packagingPhoto?.data,
+          packagingPhotoFileName: packagingPhoto?.fileName,
+          storeVerifiedByName: verifyForm.storeVerifiedByName,
+          storeVerifiedContact: verifyForm.storeVerifiedContact,
         }),
       });
-      setVerifyEntry(null);
-      setModalError('');
+      setVerifyTarget(null);
+      if (detailEntry?.id === updated.id) setDetailEntry(updated);
+      flashSuccess(
+        verifyWillRaiseIssue
+          ? `Issue recorded for ${verifyTarget.line.item?.itemCode}. Approval request sent to Purchase Team.`
+          : isRmIqcRequiredCategory(verifyTarget.line.item?.category?.code)
+            ? `Verified OK — ${verifyTarget.line.item?.itemCode} auto-routed to IQC Pending.`
+            : `Verified OK — ${verifyTarget.line.item?.itemCode} posted directly to Live Store Inventory.`,
+      );
       loadData();
     } catch (err: any) {
-      setModalError(err?.message || 'Failed to verify receipt');
+      setModalError(err?.message || 'Store verification failed');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const openApprovalModal = (entry: any, line: any) => {
+    setModalError('');
+    setApprovalTarget({ entry, line });
+    setApprovalDecision(line.purchaseApprovalStatus === 'HOLD' ? 'PASS_UNDER_DEVIATION' : 'HOLD');
+    setApprovalRemarks('');
+  };
+
+  const handleApprovalSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!approvalTarget) return;
+    setModalError('');
+    if (!approvalRemarks.trim()) {
+      setModalError('Remark is mandatory for Hold, Rejection Approved, or Pass Under Deviation.');
+      return;
+    }
+
+    setSaving(true);
+    try {
+      const updated = await fetchApi(`/rm-store/gate-entry-items/${approvalTarget.line.id}/purchase-approval`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          decision: approvalDecision,
+          remarks: approvalRemarks.trim(),
+        }),
+      });
+      setApprovalTarget(null);
+      if (detailEntry?.id === updated.id) setDetailEntry(updated);
+      const label =
+        approvalDecision === 'HOLD'
+          ? 'Placed ON HOLD (moved to Hold Stock)'
+          : approvalDecision === 'REJECTED'
+            ? 'REJECTION APPROVED (moved to Rejected Stock)'
+            : 'PASS UNDER DEVIATION approved';
+      flashSuccess(`${approvalTarget.line.item?.itemCode}: ${label}`);
+      loadData();
+    } catch (err: any) {
+      setModalError(err?.message || 'Purchase approval failed');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const openDetailModal = async (entryId: string) => {
+    setDetailLoading(true);
+    setError('');
+    try {
+      const data = await fetchApi(`/rm-store/gate-entries/${entryId}`);
+      setDetailEntry(data);
+    } catch (err: any) {
+      setError(err?.message || 'Failed to load full Gate Entry record');
+    } finally {
+      setDetailLoading(false);
     }
   };
 
   const handleDelete = async (id: string, entryNo: string) => {
-    if (!confirm(`Delete Gate Entry ${entryNo}?`)) return;
+    if (!confirm(`Delete Gate Entry ${entryNo}? (Only allowed before stock posting or Purchase decisions.)`)) return;
+    setError('');
     try {
       await fetchApi(`/rm-store/gate-entries/${id}`, { method: 'DELETE' });
+      if (detailEntry?.id === id) setDetailEntry(null);
+      flashSuccess(`Deleted Gate Entry ${entryNo}`);
       loadData();
     } catch (err: any) {
       setError(err?.message || 'Delete failed');
@@ -158,14 +504,14 @@ export default function RmGateEntryPage() {
     <div className="p-4 lg:p-6 space-y-4 max-w-[1680px] mx-auto">
       <RmStoreHeader
         title="Store Receipt (Gate Entry)"
-        subtitle="3-step verification: Security Gate Entry (✓) → Store Verification → IQC Pending"
+        subtitle="Security Entry → Store Verification → Purchase Approval (on issue) → Auto Route (RFMS1/RFMS3 → IQC • Others → Direct Store)"
         onRefresh={loadData}
         isLoading={isLoading}
         actions={
           canRmEditGateEntry(role) && (
             <button
               type="button"
-              onClick={() => { setModalError(''); setShowCreate(true); }}
+              onClick={openCreateModal}
               className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" />
@@ -175,259 +521,1108 @@ export default function RmGateEntryPage() {
         }
       />
 
-      {error && <div className="bg-rose-50 border border-rose-200 text-rose-800 px-4 py-2 rounded-lg text-xs font-semibold">{error}</div>}
+      {error && (
+        <div className="bg-rose-50 border border-rose-200 text-rose-800 px-4 py-2 rounded-lg text-xs font-semibold">{error}</div>
+      )}
+      {successMsg && (
+        <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 px-4 py-2 rounded-lg text-xs font-semibold flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4 shrink-0" />
+          {successMsg}
+        </div>
+      )}
+
+      {/* Status Summary Strip */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+        {[
+          { label: 'Pending Verify', count: kpiCounts.pendingVerify, status: 'PENDING_VERIFICATION', purchase: 'ALL', tone: 'text-amber-700 bg-amber-50 border-amber-200' },
+          { label: 'Purchase Pending', count: kpiCounts.pendingPurchase, status: 'ALL', purchase: 'PENDING', tone: 'text-orange-700 bg-orange-50 border-orange-200' },
+          { label: 'On Hold', count: kpiCounts.onHold, status: 'ON_HOLD', purchase: 'ALL', tone: 'text-amber-800 bg-amber-50 border-amber-300' },
+          { label: 'Rejected', count: kpiCounts.rejected, status: 'REJECTED', purchase: 'ALL', tone: 'text-rose-700 bg-rose-50 border-rose-200' },
+          { label: 'Passed', count: kpiCounts.passed, status: 'PASSED', purchase: 'ALL', tone: 'text-emerald-700 bg-emerald-50 border-emerald-200' },
+          { label: 'Pass w/ Deviation', count: kpiCounts.deviation, status: 'PASS_UNDER_DEVIATION', purchase: 'ALL', tone: 'text-indigo-700 bg-indigo-50 border-indigo-200' },
+        ].map((k) => {
+          const isActive = k.purchase !== 'ALL' ? purchaseFilter === k.purchase : statusFilter === k.status && purchaseFilter === 'ALL';
+          return (
+            <button
+              key={k.label}
+              type="button"
+              onClick={() => {
+                if (isActive) {
+                  setStatusFilter('ALL');
+                  setPurchaseFilter('ALL');
+                } else {
+                  setStatusFilter(k.status);
+                  setPurchaseFilter(k.purchase);
+                }
+              }}
+              className={`text-left px-3 py-2 rounded-xl border transition cursor-pointer ${k.tone} ${isActive ? 'ring-2 ring-slate-900/20' : 'hover:opacity-90'}`}
+            >
+              <div className="text-[10px] font-semibold uppercase tracking-wide opacity-80">{k.label}</div>
+              <div className="text-lg font-mono font-bold leading-tight mt-0.5">{k.count}</div>
+            </button>
+          );
+        })}
+      </div>
 
       {/* Filters */}
       <div className="bg-white border border-slate-200 rounded-xl p-3 flex flex-wrap items-center gap-2.5 text-xs">
-        <input type="date" value={dateFilter} onChange={(e) => { setDateFilter(e.target.value); setMonthFilter(''); }} className="px-2.5 py-1.5 border border-slate-200 rounded-lg" />
-        <input type="month" value={monthFilter} onChange={(e) => { setMonthFilter(e.target.value); setDateFilter(''); }} className="px-2.5 py-1.5 border border-slate-200 rounded-lg" />
+        <input
+          type="date"
+          value={dateFilter}
+          onChange={(e) => { setDateFilter(e.target.value); setMonthFilter(''); }}
+          className="px-2.5 py-1.5 border border-slate-200 rounded-lg"
+          title="Filter by date"
+        />
+        <input
+          type="month"
+          value={monthFilter}
+          onChange={(e) => { setMonthFilter(e.target.value); setDateFilter(''); }}
+          className="px-2.5 py-1.5 border border-slate-200 rounded-lg"
+          title="Filter by month"
+        />
+        <select
+          value={categoryFilter}
+          onChange={(e) => setCategoryFilter(e.target.value)}
+          className="px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white"
+        >
+          <option value="">All Categories</option>
+          {categories.map((c) => (
+            <option key={c.id} value={c.id}>{c.code} • {c.name}</option>
+          ))}
+        </select>
         <RmItemSelect
-          items={items}
+          items={categoryFilter ? items.filter((i) => i.categoryId === categoryFilter) : items}
           value={itemFilter}
           onChange={setItemFilter}
           emptyLabel="All Items"
-          className="min-w-[260px]"
+          className="min-w-[230px]"
         />
-        {(dateFilter || monthFilter || itemFilter) && (
-          <button type="button" onClick={() => { setDateFilter(''); setMonthFilter(''); setItemFilter(''); }} className="text-blue-600 font-semibold hover:underline cursor-pointer">
+        <select
+          value={statusFilter}
+          onChange={(e) => setStatusFilter(e.target.value)}
+          className="px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white"
+        >
+          {OVERALL_STATUS_OPTIONS.map((st) => (
+            <option key={st} value={st}>
+              {st === 'ALL' ? 'All Statuses' : RM_OVERALL_STATUS_LABEL[st] || st}
+            </option>
+          ))}
+        </select>
+        <select
+          value={routingFilter}
+          onChange={(e) => setRoutingFilter(e.target.value)}
+          className="px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white"
+        >
+          <option value="ALL">All Routes</option>
+          <option value="IQC">Mandatory IQC (RFMS1 / RFMS3)</option>
+          <option value="DIRECT_STORE">Direct Store (Others)</option>
+        </select>
+        <select
+          value={purchaseFilter}
+          onChange={(e) => setPurchaseFilter(e.target.value)}
+          className="px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white"
+        >
+          <option value="ALL">All Purchase Decisions</option>
+          <option value="PENDING">Purchase Approval Pending</option>
+          <option value="HOLD">Purchase Hold</option>
+          <option value="REJECTED">Rejection Approved</option>
+          <option value="PASS_UNDER_DEVIATION">Pass Under Deviation</option>
+        </select>
+        {(dateFilter || monthFilter || categoryFilter || itemFilter || statusFilter !== 'ALL' || routingFilter !== 'ALL' || purchaseFilter !== 'ALL') && (
+          <button
+            type="button"
+            onClick={() => {
+              setDateFilter('');
+              setMonthFilter('');
+              setCategoryFilter('');
+              setItemFilter('');
+              setStatusFilter('ALL');
+              setRoutingFilter('ALL');
+              setPurchaseFilter('ALL');
+            }}
+            className="text-blue-600 font-semibold hover:underline cursor-pointer"
+          >
             Clear
           </button>
         )}
       </div>
 
-      {/* Entries Table */}
+      {/* Main Listing Table (Unified Record per Gate Entry with per-material statuses) */}
       <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead className="bg-slate-50 text-slate-500 uppercase font-semibold border-b border-slate-200">
               <tr>
-                <th className="py-2.5 px-3">Entry No</th>
-                <th className="py-2.5 px-3">Item</th>
-                <th className="py-2.5 px-3">Supplier</th>
-                <th className="py-2.5 px-3 text-right">Qty</th>
-                <th className="py-2.5 px-3">Details / Docs</th>
-                <th className="py-2.5 px-3 text-center">Step 1: Security</th>
-                <th className="py-2.5 px-3 text-center">Step 2: Store</th>
-                <th className="py-2.5 px-3 text-center">Step 3: IQC</th>
+                <th className="py-2.5 px-3">Entry No / Date</th>
+                <th className="py-2.5 px-3">Supplier &amp; Transport</th>
+                <th className="py-2.5 px-3">Material(s) • Auto Route • Per-Item Status</th>
+                <th className="py-2.5 px-3 text-center">Overall Status</th>
                 <th className="py-2.5 px-3 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {entries.map((en) => (
-                <tr key={en.id} className="hover:bg-slate-50">
-                  <td className="py-3 px-3">
-                    <div className="font-mono font-bold text-slate-900">{en.entryNo}</div>
-                    <div className="text-[10px] text-slate-500">{formatDateTime(en.createdAt)}</div>
-                  </td>
-                  <td className="py-3 px-3">
-                    <div className="font-semibold text-slate-900">{en.item?.itemName}</div>
-                    <div className="text-[10px] font-mono text-slate-500">{en.item?.itemCode} • Batch: {en.batchNo || '—'}</div>
-                  </td>
-                  <td className="py-3 px-3">
-                    <div className="font-medium text-slate-800">{en.supplier?.name}</div>
-                    <div className="text-[10px] text-slate-500">Inv: {en.invoiceNo || '—'}</div>
-                  </td>
-                  <td className="py-3 px-3 text-right font-mono font-semibold">
-                    {formatQty(en.receivedQty, en.item?.uom)}
-                    {en.storeVerifiedQty != null && en.storeVerifiedQty !== en.receivedQty && (
-                      <div className="text-[10px] text-rose-600">Verified: {formatQty(en.storeVerifiedQty)}</div>
-                    )}
-                  </td>
-                  <td className="py-3 px-3 text-[11px] text-slate-600">
-                    <div>By: {en.broughtBy || '—'} / Sent: {en.sentBy || '—'}</div>
-                    <div className="flex items-center gap-2 mt-1">
-                      {(en.photoUrls || []).map((p: string, idx: number) => (
-                        <a key={idx} href={resolveRmUploadUrl(p)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 text-blue-600 hover:underline">
-                          Photo {idx + 1} <ExternalLink className="w-3 h-3" />
-                        </a>
-                      ))}
+              {entries.map((en) => {
+                const lines: any[] = en.items?.length ? en.items : [];
+                const canDelete =
+                  isRmSuperAdmin(role) &&
+                  !lines.some(
+                    (li) =>
+                      li.directStockPosted ||
+                      ['APPROVED', 'REJECTED', 'HOLD'].includes(li.iqcStatus) ||
+                      ['HOLD', 'REJECTED', 'PASS_UNDER_DEVIATION'].includes(li.purchaseApprovalStatus),
+                  );
+                return (
+                  <tr key={en.id} className="hover:bg-slate-50/70 align-top">
+                    <td className="py-3 px-3 whitespace-nowrap">
+                      <div className="font-mono font-bold text-slate-900">{en.entryNo}</div>
+                      <div className="text-[10px] text-slate-500">{formatDateTime(en.createdAt)}</div>
+                      <div className="mt-1 inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded-full">
+                        <CheckCircle2 className="w-3 h-3" /> Security ✓
+                      </div>
                       {en.invoiceUrl && (
-                        <a href={resolveRmUploadUrl(en.invoiceUrl)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 text-emerald-700 hover:underline">
-                          Invoice <ExternalLink className="w-3 h-3" />
-                        </a>
+                        <div className="mt-1">
+                          <a href={resolveRmUploadUrl(en.invoiceUrl)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 text-[10px] text-blue-600 font-semibold hover:underline">
+                            Invoice {en.invoiceNo ? `(${en.invoiceNo})` : ''} <ExternalLink className="w-3 h-3" />
+                          </a>
+                        </div>
                       )}
-                    </div>
-                  </td>
-                  <td className="py-3 px-3 text-center">
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                      <CheckCircle2 className="w-3 h-3" /> ✓ Done
-                    </span>
-                  </td>
-                  <td className="py-3 px-3 text-center">
-                    <span className={`inline-flex px-2 py-0.5 rounded-full text-[10px] font-semibold border ${RM_STATUS_BADGE[en.storeStatus] || ''}`}>
-                      {en.storeStatus}
-                    </span>
-                    {en.storeDiscrepancyNote && <div className="text-[10px] text-rose-600 mt-0.5 max-w-[140px] truncate">{en.storeDiscrepancyNote}</div>}
-                  </td>
-                  <td className="py-3 px-3 text-center">
-                    <span className={`inline-flex px-2 py-0.5 rounded-full text-[10px] font-semibold border ${RM_STATUS_BADGE[en.iqcStatus] || ''}`}>
-                      {en.iqcStatus}
-                    </span>
-                  </td>
-                  <td className="py-3 px-3 text-right whitespace-nowrap space-x-2">
-                    {canRmVerifyStore(role) && (en.iqcStatus === 'NOT_READY' || en.iqcStatus === 'PENDING') && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setModalError('');
-                          setVerifyEntry(en);
-                          setVerifyForm({
-                            storeStatus: en.storeStatus === 'MISMATCH' ? 'MISMATCH' : 'OK',
-                            storeVerifiedQty: String(en.storeVerifiedQty ?? en.receivedQty),
-                            storeDiscrepancyNote: en.storeDiscrepancyNote || '',
-                          });
-                        }}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-blue-600 text-white text-[11px] font-semibold hover:bg-blue-700 cursor-pointer"
-                      >
-                        <ShieldCheck className="w-3 h-3" /> Verify
-                      </button>
-                    )}
-                    {isRmSuperAdmin(role) && en.iqcStatus !== 'APPROVED' && en.iqcStatus !== 'REJECTED' && en.iqcStatus !== 'HOLD' && (
-                      <button type="button" onClick={() => handleDelete(en.id, en.entryNo)} className="p-1 text-rose-600 hover:bg-rose-50 rounded cursor-pointer" title="Delete (Admin only)">
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    )}
+                    </td>
+
+                    <td className="py-3 px-3 min-w-[190px]">
+                      <div className="font-semibold text-slate-900">{en.companyName || en.supplier?.name}</div>
+                      {en.supplier?.name && en.companyName && en.companyName !== en.supplier.name && (
+                        <div className="text-[10px] text-slate-500">Vendor: {en.supplier.name}</div>
+                      )}
+                      <div className="mt-1 text-[11px] text-slate-600 flex items-center gap-1">
+                        <Truck className="w-3 h-3 text-slate-400 shrink-0" />
+                        <span>{en.transportMode || '—'}{en.vehicleNumber ? ` • ${en.vehicleNumber}` : ''}</span>
+                      </div>
+                      <div className="text-[10px] text-slate-500">Delivered by: {en.deliveredBy || en.broughtBy || '—'}</div>
+                    </td>
+
+                    <td className="py-3 px-3 min-w-[440px]">
+                      <div className="space-y-2">
+                        {lines.map((li) => {
+                          const needIqc = li.routingType === 'IQC';
+                          const canVerifyLine =
+                            canRmVerifyStore(role) &&
+                            !li.directStockPosted &&
+                            ['NOT_READY', 'PENDING'].includes(li.iqcStatus) &&
+                            !['HOLD', 'REJECTED', 'PASS_UNDER_DEVIATION'].includes(li.purchaseApprovalStatus);
+                          const canApproveLine =
+                            canRmPurchaseApprove(role) &&
+                            ['PENDING', 'HOLD'].includes(li.purchaseApprovalStatus) &&
+                            !li.directStockPosted;
+                          return (
+                            <div
+                              key={li.id}
+                              className="border border-slate-200 rounded-lg p-2 bg-white flex flex-wrap items-center justify-between gap-2"
+                            >
+                              <div className="min-w-0 flex-1">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="font-mono font-bold text-slate-900">{li.item?.itemCode}</span>
+                                  <span className="font-medium text-slate-800 truncate max-w-[260px]">{li.item?.itemName}</span>
+                                  <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold border ${RM_STATUS_BADGE[li.routingType] || ''}`}>
+                                    {needIqc ? '→ IQC' : '→ DIRECT STORE'}
+                                  </span>
+                                  <span className={`px-1.5 py-0.5 rounded-full text-[9px] font-bold border ${RM_STATUS_BADGE[li.overallStatus] || ''}`}>
+                                    {RM_OVERALL_STATUS_LABEL[li.overallStatus] || li.overallStatus}
+                                  </span>
+                                </div>
+                                <div className="text-[10px] text-slate-500 mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                                  <span className="font-mono">
+                                    Recv: <strong>{formatQty(li.receivedQty, li.item?.uom)}</strong>
+                                    {li.storeVerifiedQty != null && (
+                                      <> • Ver: <strong className={Math.abs(li.storeVerifiedQty - li.receivedQty) > 0.001 ? 'text-rose-600' : 'text-emerald-700'}>{formatQty(li.storeVerifiedQty)}</strong></>
+                                    )}
+                                  </span>
+                                  <span>{li.item?.category?.code}</span>
+                                  {li.hasDamage && <span className="text-rose-600 font-semibold">• Damage</span>}
+                                  {li.hasPoorPackaging && <span className="text-orange-600 font-semibold">• Poor Pkg</span>}
+                                  {li.poInvoiceMatch === false && <span className="text-rose-600 font-semibold">• PO Mismatch</span>}
+                                  {li.purchaseApprovalStatus === 'PENDING' && (
+                                    <span className="text-orange-700 font-bold">• Awaiting Purchase Approval</span>
+                                  )}
+                                  {li.iqcStatus === 'PENDING' && <span className="text-violet-700 font-semibold">• IQC Pending</span>}
+                                  {li.directStockPosted && <span className="text-sky-700 font-semibold">• In Live Stock</span>}
+                                  {(li.photoUrls || []).length > 0 && (
+                                    <a href={resolveRmUploadUrl(li.photoUrls[0])} target="_blank" rel="noreferrer" className="text-blue-600 hover:underline inline-flex items-center gap-0.5">
+                                      Photo <ExternalLink className="w-2.5 h-2.5" />
+                                    </a>
+                                  )}
+                                </div>
+                              </div>
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                {canVerifyLine && (
+                                  <button
+                                    type="button"
+                                    onClick={() => openVerifyModal(en, li)}
+                                    className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-900 text-white text-[10px] font-semibold hover:bg-slate-800 cursor-pointer"
+                                  >
+                                    <ShieldCheck className="w-3 h-3" />
+                                    {li.storeStatus === 'PENDING' ? 'Store Verify' : 'Re-Verify'}
+                                  </button>
+                                )}
+                                {canApproveLine && (
+                                  <button
+                                    type="button"
+                                    onClick={() => openApprovalModal(en, li)}
+                                    className="inline-flex items-center gap-1 px-2 py-1 rounded bg-amber-600 text-white text-[10px] font-semibold hover:bg-amber-700 cursor-pointer"
+                                  >
+                                    <Scale className="w-3 h-3" />
+                                    {li.purchaseApprovalStatus === 'HOLD' ? 'Update Hold' : 'Purchase Decision'}
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </td>
+
+                    <td className="py-3 px-3 text-center whitespace-nowrap">
+                      <span className={`inline-flex px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${RM_STATUS_BADGE[en.overallStatus] || ''}`}>
+                        {RM_OVERALL_STATUS_LABEL[en.overallStatus] || en.overallStatus}
+                      </span>
+                      {en.pendingPurchaseCount > 0 && (
+                        <div className="text-[10px] font-semibold text-orange-700 mt-1">
+                          {en.pendingPurchaseCount} Purchase Pending
+                        </div>
+                      )}
+                    </td>
+
+                    <td className="py-3 px-3 text-right whitespace-nowrap">
+                      <div className="inline-flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => openDetailModal(en.id)}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-200 text-slate-700 hover:bg-slate-100 text-[10px] font-semibold cursor-pointer"
+                          title="View full record & history"
+                        >
+                          <Eye className="w-3 h-3" /> Full Record
+                        </button>
+                        {canDelete && (
+                          <button
+                            type="button"
+                            onClick={() => handleDelete(en.id, en.entryNo)}
+                            className="p-1.5 rounded border border-rose-200 text-rose-600 hover:bg-rose-50 cursor-pointer"
+                            title="Delete Gate Entry (Admin only)"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+              {!isLoading && entries.length === 0 && (
+                <tr>
+                  <td colSpan={5} className="py-12 text-center text-slate-400">
+                    No Gate Entry records found matching current filters.
                   </td>
                 </tr>
-              ))}
-              {!isLoading && entries.length === 0 && (
-                <tr><td colSpan={9} className="py-10 text-center text-slate-400">No Gate Entries recorded yet.</td></tr>
               )}
             </tbody>
           </table>
         </div>
       </div>
 
-      {/* Create Gate Entry Modal (Security ID Only) */}
+      {/* ── MODAL 1: New Multi-Material Gate Entry (Security ID Only) ── */}
       {showCreate && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
-          <form onSubmit={handleCreate} className="bg-white rounded-2xl border border-slate-200 w-full max-w-2xl max-h-[90vh] overflow-y-auto p-5 space-y-4">
+          <form onSubmit={handleCreate} className="bg-white rounded-2xl border border-slate-200 w-full max-w-4xl max-h-[92vh] overflow-y-auto p-5 space-y-4 shadow-xl">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <h3 className="text-sm font-bold text-slate-900">Step 1: New Gate Entry (Security Team)</h3>
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">Step 1: New Store Receipt (Gate Entry)</h3>
+                <p className="text-[11px] text-slate-500">Material Photo, Invoice Copy &amp; Transport Mode are mandatory. Expiry dates become mandatory when configured in Item Master.</p>
+              </div>
               <button type="button" onClick={() => setShowCreate(false)} className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer"><X className="w-4 h-4" /></button>
             </div>
+
             {modalError && (
-              <div className="bg-rose-50 border border-rose-200 text-rose-800 px-3 py-2 rounded-lg text-xs font-semibold">
+              <div className="sticky top-0 z-10 bg-rose-50 border border-rose-200 text-rose-800 px-3 py-2 rounded-lg text-xs font-semibold flex items-center gap-2 shadow-xs">
+                <AlertTriangle className="w-4 h-4 shrink-0" />
                 {modalError}
               </div>
             )}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-              <div className="space-y-1">
-                <span className="font-semibold text-slate-700">Item *</span>
-                <RmItemSelect
-                  required
-                  items={items}
-                  value={form.itemId}
-                  onChange={(id) => setForm({ ...form, itemId: id })}
-                  emptyLabel="Select Item"
-                />
-              </div>
-              <label className="space-y-1">
-                <span className="font-semibold text-slate-700">Supplier *</span>
-                <select required value={form.supplierId} onChange={(e) => setForm({ ...form, supplierId: e.target.value })} className="w-full px-3 py-2 border border-slate-200 rounded-lg">
-                  <option value="">Select Supplier</option>
-                  {suppliers.map((s) => <option key={s.id} value={s.id}>{s.supplierCode} — {s.name}</option>)}
-                </select>
-              </label>
-              <label className="space-y-1">
-                <span className="font-semibold text-slate-700">Received Quantity *</span>
-                <input type="number" step="any" required value={form.receivedQty} onChange={(e) => setForm({ ...form, receivedQty: e.target.value })} className="w-full px-3 py-2 border border-slate-200 rounded-lg" />
-              </label>
-              <label className="space-y-1">
-                <span className="font-semibold text-slate-700">Invoice Rate / Unit Price (₹)</span>
-                <input type="number" step="any" value={form.unitPrice} onChange={(e) => setForm({ ...form, unitPrice: e.target.value })} className="w-full px-3 py-2 border border-slate-200 rounded-lg" />
-              </label>
-              <label className="space-y-1">
-                <span className="font-semibold text-slate-700">Invoice No</span>
-                <input value={form.invoiceNo} onChange={(e) => setForm({ ...form, invoiceNo: e.target.value })} className="w-full px-3 py-2 border border-slate-200 rounded-lg" />
-              </label>
-              <label className="space-y-1">
-                <span className="font-semibold text-slate-700">Ordered By</span>
-                <input value={form.orderedBy} onChange={(e) => setForm({ ...form, orderedBy: e.target.value })} className="w-full px-3 py-2 border border-slate-200 rounded-lg" />
-              </label>
-              <label className="space-y-1">
-                <span className="font-semibold text-slate-700">Material Brought By</span>
-                <input value={form.broughtBy} onChange={(e) => setForm({ ...form, broughtBy: e.target.value })} className="w-full px-3 py-2 border border-slate-200 rounded-lg" />
-              </label>
-              <label className="space-y-1">
-                <span className="font-semibold text-slate-700">Material Sent By</span>
-                <input value={form.sentBy} onChange={(e) => setForm({ ...form, sentBy: e.target.value })} className="w-full px-3 py-2 border border-slate-200 rounded-lg" />
-              </label>
-              <label className="space-y-1">
-                <span className="font-semibold text-slate-700">Batch / Lot Number</span>
-                <input value={form.batchNo} onChange={(e) => setForm({ ...form, batchNo: e.target.value })} className="w-full px-3 py-2 border border-slate-200 rounded-lg" />
-              </label>
-              <div className="grid grid-cols-2 gap-2">
+
+            {/* Transport & Invoice Details */}
+            <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-3 text-xs">
+              <div className="text-[11px] font-bold uppercase tracking-wide text-slate-600">Transport &amp; Invoice Details</div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <label className="space-y-1">
-                  <span className="font-semibold text-slate-700">Mfg Date</span>
-                  <input type="date" value={form.mfgDate} onChange={(e) => setForm({ ...form, mfgDate: e.target.value })} className="w-full px-2 py-2 border border-slate-200 rounded-lg" />
+                  <span className="font-semibold text-slate-700">Transport Mode *</span>
+                  <select
+                    required
+                    value={headerForm.transportMode}
+                    onChange={(e) => setHeaderForm({ ...headerForm, transportMode: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-lg bg-white"
+                  >
+                    <option value="">Select Transport Mode</option>
+                    {RM_TRANSPORT_MODES.map((m) => (
+                      <option key={m} value={m}>{m}</option>
+                    ))}
+                  </select>
+                </label>
+                {headerForm.transportMode && (
+                  <label className="space-y-1">
+                    <span className="font-semibold text-slate-700">Vehicle Number <span className="font-normal text-slate-400">(optional)</span></span>
+                    <input
+                      value={headerForm.vehicleNumber}
+                      onChange={(e) => setHeaderForm({ ...headerForm, vehicleNumber: e.target.value.toUpperCase() })}
+                      placeholder="e.g. GJ-01-AB-1234"
+                      className="w-full px-3 py-2 border border-slate-200 rounded-lg bg-white font-mono"
+                    />
+                  </label>
+                )}
+                <label className="space-y-1">
+                  <span className="font-semibold text-slate-700">Invoice Number</span>
+                  <input
+                    value={headerForm.invoiceNo}
+                    onChange={(e) => setHeaderForm({ ...headerForm, invoiceNo: e.target.value })}
+                    placeholder="INV-2026-..."
+                    className="w-full px-3 py-2 border border-slate-200 rounded-lg bg-white"
+                  />
                 </label>
                 <label className="space-y-1">
-                  <span className="font-semibold text-slate-700">Expiry Date</span>
-                  <input type="date" value={form.expiryDate} onChange={(e) => setForm({ ...form, expiryDate: e.target.value })} className="w-full px-2 py-2 border border-slate-200 rounded-lg" />
+                  <span className="font-semibold text-slate-700">Ordered By</span>
+                  <input
+                    value={headerForm.orderedBy}
+                    onChange={(e) => setHeaderForm({ ...headerForm, orderedBy: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-lg bg-white"
+                  />
+                </label>
+                <label className="space-y-1 sm:col-span-2">
+                  <span className="font-semibold text-slate-700">Invoice Copy Attachment * <span className="text-rose-600">(Mandatory)</span></span>
+                  <input
+                    type="file"
+                    accept="image/*,.pdf"
+                    onChange={async (e) => {
+                      const f = e.target.files?.[0];
+                      if (!f) return;
+                      try {
+                        setInvoiceFile({ data: await fileToBase64(f), fileName: f.name });
+                      } catch {
+                        setModalError('Failed to read invoice file.');
+                      }
+                    }}
+                    className="w-full text-[11px] bg-white border border-slate-200 rounded-lg p-1.5"
+                  />
+                  {invoiceFile && <div className="text-[10px] text-emerald-700 font-semibold">Attached: {invoiceFile.fileName}</div>}
                 </label>
               </div>
-              <label className="space-y-1">
-                <span className="font-semibold text-slate-700">Material Photos (1–2 Images)</span>
-                <input type="file" accept="image/*" multiple onChange={(e) => handlePhotoUpload(e.target.files)} className="w-full text-[11px]" />
-                {photos.length > 0 && <div className="text-[10px] text-emerald-700">{photos.length} photo(s) attached</div>}
-              </label>
-              <label className="space-y-1">
-                <span className="font-semibold text-slate-700">Invoice Copy Attachment</span>
-                <input type="file" accept="image/*,.pdf" onChange={(e) => handleInvoiceUpload(e.target.files)} className="w-full text-[11px]" />
-                {invoiceFile && <div className="text-[10px] text-emerald-700">{invoiceFile.fileName}</div>}
-              </label>
             </div>
-            <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+
+            {/* Materials (Multi-item supported) */}
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between">
+                <div className="text-xs font-bold uppercase tracking-wide text-slate-700">
+                  Materials ({lineDrafts.length})
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setLineDrafts((prev) => [...prev, makeLineDraft()])}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 border border-slate-200 text-slate-800 text-[11px] font-semibold hover:bg-slate-200 cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" /> Add Another Material
+                </button>
+              </div>
+
+              {lineDrafts.map((ln, idx) => {
+                const selectedItem = itemById.get(ln.itemId);
+                const expiryRequired = Boolean(selectedItem?.hasExpiryCondition);
+                const needIqc = selectedItem ? isRmIqcRequiredCategory(selectedItem.category?.code) : false;
+                const filteredItems = ln.categoryFilter ? items.filter((i) => i.categoryId === ln.categoryFilter) : items;
+
+                return (
+                  <div key={ln.key} className="border border-slate-200 rounded-xl p-3.5 bg-white space-y-3 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono font-bold text-slate-700">Material #{idx + 1}</span>
+                        {selectedItem && (
+                          <>
+                            <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold border ${needIqc ? 'bg-violet-50 text-violet-700 border-violet-200' : 'bg-sky-50 text-sky-700 border-sky-200'}`}>
+                              {needIqc ? 'Auto-Route: Mandatory IQC' : 'Auto-Route: Direct Store'}
+                            </span>
+                            {expiryRequired && (
+                              <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
+                                Mfg &amp; Expiry Mandatory
+                              </span>
+                            )}
+                          </>
+                        )}
+                      </div>
+                      {lineDrafts.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => setLineDrafts((prev) => prev.filter((x) => x.key !== ln.key))}
+                          className="text-rose-600 hover:underline text-[11px] font-semibold cursor-pointer"
+                        >
+                          Remove
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                      <label className="space-y-1">
+                        <span className="font-semibold text-slate-700">Filter by Category</span>
+                        <select
+                          value={ln.categoryFilter}
+                          onChange={(e) => updateLineDraft(ln.key, { categoryFilter: e.target.value, itemId: '' })}
+                          className="w-full px-2.5 py-2 border border-slate-200 rounded-lg bg-white"
+                        >
+                          <option value="">All Categories</option>
+                          {categories.map((c) => (
+                            <option key={c.id} value={c.id}>{c.code} • {c.name}</option>
+                          ))}
+                        </select>
+                      </label>
+                      <div className="space-y-1 sm:col-span-2">
+                        <span className="font-semibold text-slate-700 block">Select Material (Name / Code Search) *</span>
+                        <RmItemSelect
+                          items={filteredItems}
+                          value={ln.itemId}
+                          onChange={(val) => updateLineDraft(ln.key, { itemId: val })}
+                          emptyLabel="Search & select material"
+                          required
+                        />
+                      </div>
+
+                      <label className="space-y-1">
+                        <span className="font-semibold text-slate-700">Received Qty {selectedItem?.uom ? `(${selectedItem.uom})` : ''} *</span>
+                        <input
+                          required
+                          type="number"
+                          min="0.001"
+                          step="any"
+                          value={ln.receivedQty}
+                          onChange={(e) => updateLineDraft(ln.key, { receivedQty: e.target.value })}
+                          className="w-full px-3 py-2 border border-slate-200 rounded-lg"
+                        />
+                      </label>
+                      <label className="space-y-1">
+                        <span className="font-semibold text-slate-700">Batch / Lot No</span>
+                        <input
+                          value={ln.batchNo}
+                          onChange={(e) => updateLineDraft(ln.key, { batchNo: e.target.value })}
+                          placeholder="Auto if blank"
+                          className="w-full px-3 py-2 border border-slate-200 rounded-lg font-mono"
+                        />
+                      </label>
+                      <label className="space-y-1">
+                        <span className="font-semibold text-slate-700">Unit Price (₹) <span className="font-normal text-slate-400">(opt)</span></span>
+                        <input
+                          type="number"
+                          min="0"
+                          step="any"
+                          value={ln.unitPrice}
+                          onChange={(e) => updateLineDraft(ln.key, { unitPrice: e.target.value })}
+                          placeholder="Defaults to Item Master"
+                          className="w-full px-3 py-2 border border-slate-200 rounded-lg"
+                        />
+                      </label>
+
+                      <label className="space-y-1">
+                        <span className="font-semibold text-slate-700">
+                          Manufacturing Date {expiryRequired ? <span className="text-rose-600">*</span> : <span className="font-normal text-slate-400">(opt)</span>}
+                        </span>
+                        <input
+                          type="date"
+                          required={expiryRequired}
+                          value={ln.mfgDate}
+                          onChange={(e) => updateLineDraft(ln.key, { mfgDate: e.target.value })}
+                          className={`w-full px-3 py-2 border rounded-lg ${expiryRequired && !ln.mfgDate ? 'border-amber-400 bg-amber-50/40' : 'border-slate-200'}`}
+                        />
+                      </label>
+                      <label className="space-y-1">
+                        <span className="font-semibold text-slate-700">
+                          Expiry Date {expiryRequired ? <span className="text-rose-600">*</span> : <span className="font-normal text-slate-400">(opt)</span>}
+                        </span>
+                        <input
+                          type="date"
+                          required={expiryRequired}
+                          value={ln.expiryDate}
+                          onChange={(e) => updateLineDraft(ln.key, { expiryDate: e.target.value })}
+                          className={`w-full px-3 py-2 border rounded-lg ${expiryRequired && !ln.expiryDate ? 'border-amber-400 bg-amber-50/40' : 'border-slate-200'}`}
+                        />
+                      </label>
+                      <label className="space-y-1">
+                        <span className="font-semibold text-slate-700">Material Photo (1–2) * <span className="text-rose-600">(Req)</span></span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          multiple
+                          onChange={(e) => handleLinePhotoUpload(ln.key, e.target.files)}
+                          className="w-full text-[11px] border border-slate-200 rounded-lg p-1.5"
+                        />
+                        {ln.photos.length > 0 && (
+                          <div className="text-[10px] text-emerald-700 font-semibold">{ln.photos.length} photo(s) attached</div>
+                        )}
+                      </label>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Material Supplier Details (at end of form per Spec 1.B.6) */}
+            <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-3 text-xs">
+              <div className="text-[11px] font-bold uppercase tracking-wide text-slate-600">Material Supplier Details</div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <label className="space-y-1">
+                  <span className="font-semibold text-slate-700">Supplier Master Record *</span>
+                  <select
+                    required
+                    value={headerForm.supplierId}
+                    onChange={(e) => {
+                      const sup = suppliers.find((s) => s.id === e.target.value);
+                      setHeaderForm({
+                        ...headerForm,
+                        supplierId: e.target.value,
+                        companyName: sup?.name || headerForm.companyName,
+                        sentBy: sup?.name || headerForm.sentBy,
+                      });
+                    }}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-lg bg-white"
+                  >
+                    <option value="">{suppliers.length === 0 ? 'No active suppliers — add in Supplier Master' : 'Select Supplier'}</option>
+                    {suppliers.map((s) => (
+                      <option key={s.id} value={s.id}>{s.supplierCode} — {s.name}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="space-y-1">
+                  <span className="font-semibold text-slate-700">Material Delivered By *</span>
+                  <input
+                    required
+                    value={headerForm.deliveredBy}
+                    onChange={(e) => setHeaderForm({ ...headerForm, deliveredBy: e.target.value })}
+                    placeholder="Delivery person name"
+                    className="w-full px-3 py-2 border border-slate-200 rounded-lg bg-white"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="font-semibold text-slate-700">Company Name *</span>
+                  <input
+                    required
+                    value={headerForm.companyName}
+                    onChange={(e) => setHeaderForm({ ...headerForm, companyName: e.target.value })}
+                    placeholder="Supplier / courier company"
+                    className="w-full px-3 py-2 border border-slate-200 rounded-lg bg-white"
+                  />
+                </label>
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
               <button type="button" onClick={() => setShowCreate(false)} className="px-4 py-2 rounded-lg border border-slate-200 text-xs font-semibold cursor-pointer">Cancel</button>
-              <button type="submit" disabled={saving} className="px-4 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 disabled:opacity-50 cursor-pointer">
-                {saving ? 'Saving...' : 'Complete Gate Entry ✓'}
+              <button type="submit" disabled={saving} className="px-4 py-2 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 disabled:opacity-50 cursor-pointer">
+                {saving ? 'Submitting...' : 'Submit Gate Entry'}
               </button>
             </div>
           </form>
         </div>
       )}
 
-      {/* Store Verification Modal (Step 2) */}
-      {verifyEntry && (
+      {/* ── MODAL 2: Store Verification Form (Spec 1.C) ── */}
+      {verifyTarget && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
-          <form onSubmit={handleVerify} className="bg-white rounded-2xl border border-slate-200 w-full max-w-md p-5 space-y-4">
+          <form onSubmit={handleVerifySubmit} className="bg-white rounded-2xl border border-slate-200 w-full max-w-2xl max-h-[92vh] overflow-y-auto p-5 space-y-4 shadow-xl">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <h3 className="text-sm font-bold text-slate-900">Step 2: Store Verification — {verifyEntry.entryNo}</h3>
-              <button type="button" onClick={() => setVerifyEntry(null)} className="p-1 text-slate-400 cursor-pointer"><X className="w-4 h-4" /></button>
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">Step 2: Store Verification — {verifyTarget.entry.entryNo}</h3>
+                <p className="text-[11px] text-slate-500">
+                  {verifyTarget.line.item?.itemCode} — {verifyTarget.line.item?.itemName} ({verifyTarget.line.item?.category?.code})
+                </p>
+              </div>
+              <button type="button" onClick={() => setVerifyTarget(null)} className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer"><X className="w-4 h-4" /></button>
             </div>
+
             {modalError && (
-              <div className="bg-rose-50 border border-rose-200 text-rose-800 px-3 py-2 rounded-lg text-xs font-semibold">
+              <div className="sticky top-0 z-10 bg-rose-50 border border-rose-200 text-rose-800 px-3 py-2 rounded-lg text-xs font-semibold flex items-center gap-2 shadow-xs">
+                <AlertTriangle className="w-4 h-4 shrink-0" />
                 {modalError}
               </div>
             )}
-            <div className="text-xs text-slate-600 bg-slate-50 p-3 rounded-lg">
-              <strong>{verifyEntry.item?.itemName}</strong> • Gate Qty: {formatQty(verifyEntry.receivedQty, verifyEntry.item?.uom)}
+
+            <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 text-xs flex flex-wrap items-center justify-between gap-2">
+              <div>
+                Security Received Qty: <strong className="font-mono">{formatQty(verifyTarget.line.receivedQty, verifyTarget.line.item?.uom)}</strong>
+              </div>
+              <span className={`px-2 py-0.5 rounded text-[10px] font-bold border ${isRmIqcRequiredCategory(verifyTarget.line.item?.category?.code) ? 'bg-violet-50 text-violet-700 border-violet-200' : 'bg-sky-50 text-sky-700 border-sky-200'}`}>
+                {isRmIqcRequiredCategory(verifyTarget.line.item?.category?.code) ? 'Auto-Route: Mandatory IQC' : 'Auto-Route: Direct Store'}
+              </span>
             </div>
+
             <div className="space-y-3 text-xs">
-              <label className="block space-y-1">
-                <span className="font-semibold text-slate-700">Physical Verified Quantity *</span>
-                <input type="number" step="any" required value={verifyForm.storeVerifiedQty} onChange={(e) => setVerifyForm({ ...verifyForm, storeVerifiedQty: e.target.value })} className="w-full px-3 py-2 border border-slate-200 rounded-lg" />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <label className="space-y-1">
+                  <span className="font-semibold text-slate-700">Physically Verified Quantity *</span>
+                  <input
+                    required
+                    type="number"
+                    min="0.001"
+                    step="any"
+                    value={verifyForm.storeVerifiedQty}
+                    onChange={(e) => setVerifyForm({ ...verifyForm, storeVerifiedQty: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-lg font-mono"
+                  />
+                </label>
+                <label className="flex items-center gap-2 border border-slate-200 rounded-lg px-3 py-2 self-end cursor-pointer bg-slate-50">
+                  <input
+                    type="checkbox"
+                    checked={verifyForm.poInvoiceMatch}
+                    onChange={(e) => setVerifyForm({ ...verifyForm, poInvoiceMatch: e.target.checked })}
+                    className="w-4 h-4 accent-emerald-600"
+                  />
+                  <span className="font-semibold text-slate-800">Material as per PO &amp; Invoice</span>
+                </label>
+              </div>
+
+              <label className="flex items-center gap-2 border border-orange-200 bg-orange-50/50 rounded-lg px-3 py-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={verifyForm.manualIssueFlag}
+                  onChange={(e) => setVerifyForm({ ...verifyForm, manualIssueFlag: e.target.checked })}
+                  className="w-4 h-4 accent-orange-600"
+                />
+                <span className="font-semibold text-orange-900">Raise Other Issue / Request Rejection or Hold from Purchase Team</span>
               </label>
+
               <label className="block space-y-1">
-                <span className="font-semibold text-slate-700">Verification Status *</span>
-                <select value={verifyForm.storeStatus} onChange={(e) => setVerifyForm({ ...verifyForm, storeStatus: e.target.value })} className="w-full px-3 py-2 border border-slate-200 rounded-lg">
-                  <option value="OK">OK — Move to IQC Pending</option>
-                  <option value="MISMATCH">Mismatch / Discrepancy</option>
-                </select>
+                <span className="font-semibold text-slate-700">
+                  Quantity Mismatch / Verification Remark {(verifyQtyMismatch || verifyForm.manualIssueFlag) ? <span className="text-rose-600">* (Mandatory)</span> : <span className="font-normal text-slate-400">(opt)</span>}
+                </span>
+                <textarea
+                  rows={2}
+                  required={verifyQtyMismatch || verifyForm.manualIssueFlag}
+                  value={verifyForm.qtyMismatchRemark}
+                  onChange={(e) => setVerifyForm({ ...verifyForm, qtyMismatchRemark: e.target.value })}
+                  placeholder="Enter mismatch details, wrong grade/shade, or store notes..."
+                  className="w-full px-3 py-2 border border-slate-200 rounded-lg"
+                />
               </label>
-              <label className="block space-y-1">
-                <span className="font-semibold text-slate-700">Discrepancy / Remarks</span>
-                <textarea rows={2} value={verifyForm.storeDiscrepancyNote} onChange={(e) => setVerifyForm({ ...verifyForm, storeDiscrepancyNote: e.target.value })} className="w-full px-3 py-2 border border-slate-200 rounded-lg" />
-              </label>
+
+              {/* Any Damage */}
+              <div className="border border-slate-200 rounded-xl p-3 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-slate-800">Any Damage?</span>
+                  <div className="flex items-center gap-2">
+                    {[false, true].map((val) => (
+                      <button
+                        key={String(val)}
+                        type="button"
+                        onClick={() => setVerifyForm({ ...verifyForm, hasDamage: val })}
+                        className={`px-3 py-1 rounded-lg text-[11px] font-bold border cursor-pointer ${
+                          verifyForm.hasDamage === val
+                            ? val
+                              ? 'bg-rose-600 text-white border-rose-600'
+                              : 'bg-emerald-600 text-white border-emerald-600'
+                            : 'bg-white text-slate-600 border-slate-200'
+                        }`}
+                      >
+                        {val ? 'Yes' : 'No'}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                {verifyForm.hasDamage && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                    <label className="space-y-1">
+                      <span className="font-semibold text-rose-700">Damage Remark *</span>
+                      <input
+                        required
+                        value={verifyForm.damageRemark}
+                        onChange={(e) => setVerifyForm({ ...verifyForm, damageRemark: e.target.value })}
+                        placeholder="Describe damage..."
+                        className="w-full px-3 py-2 border border-rose-300 rounded-lg"
+                      />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="font-semibold text-rose-700">Damage Photograph *</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={async (e) => {
+                          const f = e.target.files?.[0];
+                          if (!f) return;
+                          try {
+                            setDamagePhoto({ data: await fileToBase64(f), fileName: f.name });
+                          } catch {
+                            setModalError('Failed to read damage photograph.');
+                          }
+                        }}
+                        className="w-full text-[11px] border border-rose-300 rounded-lg p-1.5"
+                      />
+                      {damagePhoto && <div className="text-[10px] text-emerald-700 font-semibold">{damagePhoto.fileName}</div>}
+                    </label>
+                  </div>
+                )}
+              </div>
+
+              {/* Poor Packaging */}
+              <div className="border border-slate-200 rounded-xl p-3 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-slate-800">Poor Packaging?</span>
+                  <div className="flex items-center gap-2">
+                    {[false, true].map((val) => (
+                      <button
+                        key={String(val)}
+                        type="button"
+                        onClick={() => setVerifyForm({ ...verifyForm, hasPoorPackaging: val })}
+                        className={`px-3 py-1 rounded-lg text-[11px] font-bold border cursor-pointer ${
+                          verifyForm.hasPoorPackaging === val
+                            ? val
+                              ? 'bg-orange-600 text-white border-orange-600'
+                              : 'bg-emerald-600 text-white border-emerald-600'
+                            : 'bg-white text-slate-600 border-slate-200'
+                        }`}
+                      >
+                        {val ? 'Yes' : 'No'}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                {verifyForm.hasPoorPackaging && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                    <label className="space-y-1">
+                      <span className="font-semibold text-orange-700">Packaging Remark *</span>
+                      <input
+                        required
+                        value={verifyForm.packagingRemark}
+                        onChange={(e) => setVerifyForm({ ...verifyForm, packagingRemark: e.target.value })}
+                        placeholder="Describe packaging issue..."
+                        className="w-full px-3 py-2 border border-orange-300 rounded-lg"
+                      />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="font-semibold text-orange-700">Packaging Photograph *</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={async (e) => {
+                          const f = e.target.files?.[0];
+                          if (!f) return;
+                          try {
+                            setPackagingPhoto({ data: await fileToBase64(f), fileName: f.name });
+                          } catch {
+                            setModalError('Failed to read packaging photograph.');
+                          }
+                        }}
+                        className="w-full text-[11px] border border-orange-300 rounded-lg p-1.5"
+                      />
+                      {packagingPhoto && <div className="text-[10px] text-emerald-700 font-semibold">{packagingPhoto.fileName}</div>}
+                    </label>
+                  </div>
+                )}
+              </div>
+
+              {/* Verifying Person Details */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                <label className="space-y-1">
+                  <span className="font-semibold text-slate-700">Verified By (Name) *</span>
+                  <input
+                    required
+                    value={verifyForm.storeVerifiedByName}
+                    onChange={(e) => setVerifyForm({ ...verifyForm, storeVerifiedByName: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-lg"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="font-semibold text-slate-700">Contact Number *</span>
+                  <input
+                    required
+                    value={verifyForm.storeVerifiedContact}
+                    onChange={(e) => setVerifyForm({ ...verifyForm, storeVerifiedContact: e.target.value })}
+                    placeholder="e.g. 9876543210"
+                    className="w-full px-3 py-2 border border-slate-200 rounded-lg font-mono"
+                  />
+                </label>
+              </div>
+
+              {/* Live Outcome Preview */}
+              <div className={`px-3 py-2.5 rounded-xl border text-[11px] font-semibold ${
+                verifyWillRaiseIssue
+                  ? 'bg-orange-50 border-orange-200 text-orange-800'
+                  : isRmIqcRequiredCategory(verifyTarget.line.item?.category?.code)
+                    ? 'bg-violet-50 border-violet-200 text-violet-800'
+                    : 'bg-sky-50 border-sky-200 text-sky-800'
+              }`}>
+                {verifyWillRaiseIssue
+                  ? '⚠ Issue detected — status will change to ON HOLD and Approval Request will automatically go to Purchase Team.'
+                  : isRmIqcRequiredCategory(verifyTarget.line.item?.category?.code)
+                    ? '✓ Clean pass — RFMS1 / RFMS3 item will automatically move to IQC Pending.'
+                    : '✓ Clean pass — Non-RM/Non-Chemical item will skip IQC and post directly to Live Store Inventory.'}
+              </div>
             </div>
-            <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setVerifyEntry(null)} className="px-4 py-2 rounded-lg border border-slate-200 text-xs font-semibold cursor-pointer">Cancel</button>
-              <button type="submit" disabled={saving} className="px-4 py-2 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 cursor-pointer">
-                {saving ? 'Saving...' : 'Save Verification'}
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+              <button type="button" onClick={() => setVerifyTarget(null)} className="px-4 py-2 rounded-lg border border-slate-200 text-xs font-semibold cursor-pointer">Cancel</button>
+              <button
+                type="submit"
+                disabled={saving}
+                className={`px-4 py-2 rounded-lg text-white text-xs font-semibold disabled:opacity-50 cursor-pointer ${verifyWillRaiseIssue ? 'bg-orange-600 hover:bg-orange-700' : 'bg-emerald-600 hover:bg-emerald-700'}`}
+              >
+                {saving ? 'Saving...' : verifyWillRaiseIssue ? 'Flag Issue → Send to Purchase' : 'Complete Verification'}
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* ── MODAL 3: Purchase Team Approval (Hold / Reject / Deviation) ── */}
+      {approvalTarget && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+          <form onSubmit={handleApprovalSubmit} className="bg-white rounded-2xl border border-slate-200 w-full max-w-xl max-h-[92vh] overflow-y-auto p-5 space-y-4 shadow-xl">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">Purchase Approval — {approvalTarget.entry.entryNo}</h3>
+                <p className="text-[11px] text-slate-500">{approvalTarget.line.item?.itemCode} — {approvalTarget.line.item?.itemName}</p>
+              </div>
+              <button type="button" onClick={() => setApprovalTarget(null)} className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer"><X className="w-4 h-4" /></button>
+            </div>
+
+            {modalError && (
+              <div className="bg-rose-50 border border-rose-200 text-rose-800 px-3 py-2 rounded-lg text-xs font-semibold">{modalError}</div>
+            )}
+
+            {/* Issue Summary */}
+            <div className="bg-orange-50 border border-orange-200 rounded-xl p-3 text-xs space-y-1.5">
+              <div className="font-bold text-orange-900">Issues Flagged by Store Team:</div>
+              <div>Recv: <strong>{approvalTarget.line.receivedQty}</strong> • Verified: <strong>{approvalTarget.line.storeVerifiedQty}</strong> • PO Match: <strong>{approvalTarget.line.poInvoiceMatch === false ? 'NO' : 'YES'}</strong></div>
+              {approvalTarget.line.qtyMismatchRemark && <div>Mismatch Remark: {approvalTarget.line.qtyMismatchRemark}</div>}
+              {approvalTarget.line.hasDamage && (
+                <div className="flex flex-wrap items-center gap-2 text-rose-700 font-semibold">
+                  <span>Damage: {approvalTarget.line.damageRemark}</span>
+                  {approvalTarget.line.damagePhotoUrl && (
+                    <a href={resolveRmUploadUrl(approvalTarget.line.damagePhotoUrl)} target="_blank" rel="noreferrer" className="underline inline-flex items-center gap-0.5">
+                      View Photo <ExternalLink className="w-3 h-3" />
+                    </a>
+                  )}
+                </div>
+              )}
+              {approvalTarget.line.hasPoorPackaging && (
+                <div className="flex flex-wrap items-center gap-2 text-orange-800 font-semibold">
+                  <span>Poor Packaging: {approvalTarget.line.packagingRemark}</span>
+                  {approvalTarget.line.packagingPhotoUrl && (
+                    <a href={resolveRmUploadUrl(approvalTarget.line.packagingPhotoUrl)} target="_blank" rel="noreferrer" className="underline inline-flex items-center gap-0.5">
+                      View Photo <ExternalLink className="w-3 h-3" />
+                    </a>
+                  )}
+                </div>
+              )}
+              <div className="text-[11px] text-slate-600">
+                Verified by: {approvalTarget.line.storeVerifiedByName || '—'} ({approvalTarget.line.storeVerifiedContact || '—'})
+              </div>
+            </div>
+
+            <div className="space-y-3 text-xs">
+              <div className="font-semibold text-slate-700">Select Purchase Decision *</div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                {([
+                  { key: 'HOLD', label: 'Hold', desc: 'Moves to Hold Stock', cls: 'border-amber-400 bg-amber-50 text-amber-900' },
+                  { key: 'REJECTED', label: 'Rejection Approved', desc: 'Moves to Rejected Stock', cls: 'border-rose-400 bg-rose-50 text-rose-900' },
+                  { key: 'PASS_UNDER_DEVIATION', label: 'Pass Under Deviation', desc: isRmIqcRequiredCategory(approvalTarget.line.item?.category?.code) ? 'Routes to IQC w/ tag' : 'Posts Direct Store w/ tag', cls: 'border-indigo-400 bg-indigo-50 text-indigo-900' },
+                ] as const).map((opt) => (
+                  <button
+                    key={opt.key}
+                    type="button"
+                    onClick={() => setApprovalDecision(opt.key)}
+                    className={`p-2.5 rounded-xl border text-left transition cursor-pointer ${
+                      approvalDecision === opt.key ? `${opt.cls} ring-2 ring-slate-900/20` : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    <div className="font-bold">{opt.label}</div>
+                    <div className="text-[10px] opacity-80 mt-0.5">{opt.desc}</div>
+                  </button>
+                ))}
+              </div>
+
+              <label className="block space-y-1">
+                <span className="font-semibold text-slate-700">Decision Remark * <span className="text-rose-600">(Mandatory)</span></span>
+                <textarea
+                  required
+                  rows={3}
+                  value={approvalRemarks}
+                  onChange={(e) => setApprovalRemarks(e.target.value)}
+                  placeholder="Enter reason for Hold / Rejection / Deviation approval..."
+                  className="w-full px-3 py-2 border border-slate-200 rounded-lg"
+                />
+              </label>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+              <button type="button" onClick={() => setApprovalTarget(null)} className="px-4 py-2 rounded-lg border border-slate-200 text-xs font-semibold cursor-pointer">Cancel</button>
+              <button type="submit" disabled={saving} className="px-4 py-2 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 disabled:opacity-50 cursor-pointer">
+                {saving ? 'Saving...' : 'Submit Decision'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* ── MODAL 4: Unified Gate Entry Detail & Complete Audit Trail ── */}
+      {(detailEntry || detailLoading) && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl border border-slate-200 w-full max-w-4xl max-h-[92vh] overflow-y-auto p-5 space-y-4 shadow-xl">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">
+                  {detailLoading ? 'Loading Gate Entry...' : `Gate Entry Full Record — ${detailEntry?.entryNo}`}
+                </h3>
+                {detailEntry && (
+                  <p className="text-[11px] text-slate-500">
+                    {detailEntry.companyName || detailEntry.supplier?.name} • Created {formatDateTime(detailEntry.createdAt)} by {detailEntry.securityBy?.name || 'Security'}
+                  </p>
+                )}
+              </div>
+              <button type="button" onClick={() => setDetailEntry(null)} className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer"><X className="w-4 h-4" /></button>
+            </div>
+
+            {detailEntry && (
+              <>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs bg-slate-50 border border-slate-200 rounded-xl p-3">
+                  <div><div className="text-[10px] text-slate-500 uppercase">Overall Status</div><span className={`inline-flex mt-0.5 px-2 py-0.5 rounded-full text-[10px] font-bold border ${RM_STATUS_BADGE[detailEntry.overallStatus] || ''}`}>{RM_OVERALL_STATUS_LABEL[detailEntry.overallStatus] || detailEntry.overallStatus}</span></div>
+                  <div><div className="text-[10px] text-slate-500 uppercase">Transport / Vehicle</div><div className="font-semibold">{detailEntry.transportMode || '—'} {detailEntry.vehicleNumber ? `• ${detailEntry.vehicleNumber}` : ''}</div></div>
+                  <div><div className="text-[10px] text-slate-500 uppercase">Delivered By</div><div className="font-semibold">{detailEntry.deliveredBy || detailEntry.broughtBy || '—'}</div></div>
+                  <div>
+                    <div className="text-[10px] text-slate-500 uppercase">Invoice</div>
+                    {detailEntry.invoiceUrl ? (
+                      <a href={resolveRmUploadUrl(detailEntry.invoiceUrl)} target="_blank" rel="noreferrer" className="text-blue-600 font-semibold hover:underline inline-flex items-center gap-0.5">
+                        {detailEntry.invoiceNo || 'View Copy'} <ExternalLink className="w-3 h-3" />
+                      </a>
+                    ) : (
+                      <span>{detailEntry.invoiceNo || '—'}</span>
+                    )}
+                  </div>
+                </div>
+
+                {/* Per-Material Cards */}
+                <div className="space-y-3">
+                  <div className="text-xs font-bold uppercase tracking-wide text-slate-700">Material Verification, Approval &amp; Routing</div>
+                  {(detailEntry.items || []).map((li: any) => (
+                    <div key={li.id} className="border border-slate-200 rounded-xl p-3.5 space-y-2.5 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono font-bold text-slate-900">{li.item?.itemCode}</span>
+                          <span className="font-semibold text-slate-800">{li.item?.itemName}</span>
+                          <span className="text-[10px] text-slate-500">({li.item?.category?.code} • {li.item?.category?.name})</span>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <span className={`px-2 py-0.5 rounded text-[10px] font-bold border ${RM_STATUS_BADGE[li.routingType] || ''}`}>
+                            {li.routingType === 'IQC' ? 'Mandatory IQC' : 'Direct Store'}
+                          </span>
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${RM_STATUS_BADGE[li.overallStatus] || ''}`}>
+                            {RM_OVERALL_STATUS_LABEL[li.overallStatus] || li.overallStatus}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
+                        <div><span className="text-slate-500">Batch:</span> <strong className="font-mono">{li.batchNo || '—'}</strong></div>
+                        <div><span className="text-slate-500">Received:</span> <strong className="font-mono">{formatQty(li.receivedQty, li.item?.uom)}</strong></div>
+                        <div><span className="text-slate-500">Mfg Date:</span> <strong>{formatDate(li.mfgDate)}</strong></div>
+                        <div><span className="text-slate-500">Expiry Date:</span> <strong>{formatDate(li.expiryDate)}</strong></div>
+                      </div>
+
+                      {(li.photoUrls || []).length > 0 && (
+                        <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                          <span className="text-slate-500">Material Photos:</span>
+                          {li.photoUrls.map((u: string, i: number) => (
+                            <a key={i} href={resolveRmUploadUrl(u)} target="_blank" rel="noreferrer" className="text-blue-600 font-semibold hover:underline inline-flex items-center gap-0.5">
+                              Photo {i + 1} <ExternalLink className="w-3 h-3" />
+                            </a>
+                          ))}
+                        </div>
+                      )}
+
+                      {/* Store Verification Box */}
+                      <div className="bg-slate-50 rounded-lg p-2.5 text-[11px] space-y-1">
+                        <div className="font-bold text-slate-800 flex items-center gap-1.5">
+                          <ClipboardCheck className="w-3.5 h-3.5 text-slate-500" />
+                          Store Verification: {li.storeStatus}
+                        </div>
+                        {li.storeVerifiedAt ? (
+                          <>
+                            <div>
+                              Verified Qty: <strong className="font-mono">{formatQty(li.storeVerifiedQty, li.item?.uom)}</strong> •
+                              PO &amp; Invoice Match: <strong>{li.poInvoiceMatch === false ? 'NO' : 'YES'}</strong> •
+                              Damage: <strong className={li.hasDamage ? 'text-rose-600' : ''}>{li.hasDamage ? 'YES' : 'NO'}</strong> •
+                              Poor Pkg: <strong className={li.hasPoorPackaging ? 'text-orange-600' : ''}>{li.hasPoorPackaging ? 'YES' : 'NO'}</strong>
+                            </div>
+                            {li.qtyMismatchRemark && <div>Remark: {li.qtyMismatchRemark}</div>}
+                            {li.damageRemark && (
+                              <div className="text-rose-700">
+                                Damage: {li.damageRemark}{' '}
+                                {li.damagePhotoUrl && <a href={resolveRmUploadUrl(li.damagePhotoUrl)} target="_blank" rel="noreferrer" className="underline ml-1">Photo</a>}
+                              </div>
+                            )}
+                            {li.packagingRemark && (
+                              <div className="text-orange-700">
+                                Packaging: {li.packagingRemark}{' '}
+                                {li.packagingPhotoUrl && <a href={resolveRmUploadUrl(li.packagingPhotoUrl)} target="_blank" rel="noreferrer" className="underline ml-1">Photo</a>}
+                              </div>
+                            )}
+                            <div className="text-slate-500">By: {li.storeVerifiedByName || li.storeVerifiedBy?.name} ({li.storeVerifiedContact || '—'}) • {formatDateTime(li.storeVerifiedAt)}</div>
+                          </>
+                        ) : (
+                          <div className="text-slate-500">Pending Store Verification</div>
+                        )}
+                      </div>
+
+                      {/* Purchase Approval Box */}
+                      {li.purchaseApprovalStatus !== 'NOT_REQUIRED' && (
+                        <div className="bg-amber-50/70 border border-amber-200 rounded-lg p-2.5 text-[11px] space-y-1">
+                          <div className="font-bold text-amber-900">Purchase Approval: {li.purchaseApprovalStatus.replace(/_/g, ' ')}</div>
+                          {li.purchaseRemark && <div>Remark: {li.purchaseRemark}</div>}
+                          {li.purchaseApprovedAt && (
+                            <div className="text-amber-800/80">By: {li.purchaseApprovedBy?.name || 'Purchase Team'} • {formatDateTime(li.purchaseApprovedAt)}</div>
+                          )}
+                        </div>
+                      )}
+
+                      {/* IQC / Direct Store Result */}
+                      <div className="text-[11px] flex flex-wrap items-center gap-3 text-slate-600">
+                        <span><strong>IQC:</strong> {li.iqcStatus === 'SKIPPED_DIRECT_STORE' ? 'Skipped (Direct Store)' : li.iqcStatus}</span>
+                        {li.iqcStatus !== 'NOT_READY' && li.iqcStatus !== 'SKIPPED_DIRECT_STORE' && li.iqcStatus !== 'PENDING' && (
+                          <span className="font-mono">OK: {li.iqcApprovedQty} / Rej: {li.iqcRejectedQty} / Hold: {li.iqcHoldQty}</span>
+                        )}
+                        {li.iqcReportUrl && (
+                          <a href={resolveRmUploadUrl(li.iqcReportUrl)} target="_blank" rel="noreferrer" className="text-blue-600 hover:underline inline-flex items-center gap-0.5">
+                            IQC Report <ExternalLink className="w-3 h-3" />
+                          </a>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Complete Audit Trail */}
+                <div className="space-y-2">
+                  <div className="text-xs font-bold uppercase tracking-wide text-slate-700">Audit Trail &amp; Approval History</div>
+                  <div className="border border-slate-200 rounded-xl divide-y divide-slate-100 max-h-60 overflow-y-auto">
+                    {(detailEntry.auditLogs || []).map((log: any) => (
+                      <div key={log.id} className="p-2.5 text-[11px] flex items-start justify-between gap-3">
+                        <div>
+                          <div className="font-bold text-slate-800">{AUDIT_ACTION_LABEL[log.action] || log.action}</div>
+                          {log.remarks && <div className="text-slate-600 mt-0.5">{log.remarks}</div>}
+                          <div className="text-[10px] text-slate-400 mt-0.5">
+                            {log.actorName || 'User'} ({log.actorRole || '—'})
+                            {log.toStatus ? ` • ${RM_OVERALL_STATUS_LABEL[log.fromStatus] || log.fromStatus || '—'} → ${RM_OVERALL_STATUS_LABEL[log.toStatus] || log.toStatus}` : ''}
+                          </div>
+                        </div>
+                        <div className="text-[10px] font-mono text-slate-500 whitespace-nowrap">{formatDateTime(log.createdAt)}</div>
+                      </div>
+                    ))}
+                    {(!detailEntry.auditLogs || detailEntry.auditLogs.length === 0) && (
+                      <div className="p-4 text-center text-xs text-slate-400">No audit trail entries logged yet.</div>
+                    )}
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
         </div>
       )}
     </div>

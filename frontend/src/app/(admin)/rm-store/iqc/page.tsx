@@ -4,7 +4,7 @@ import React, { useEffect, useState, useCallback } from 'react';
 import { ClipboardCheck, ExternalLink, X } from 'lucide-react';
 import { rmFetchJson as fetchApi } from '@/components/rm-store/rm-utils';
 import { RmStoreHeader } from '@/components/rm-store/RmStoreHeader';
-import { canRmEditIqc, fileToBase64, formatDateTime, formatQty, resolveRmUploadUrl, RM_STATUS_BADGE } from '@/components/rm-store/rm-utils';
+import { canRmEditIqc, fileToBase64, formatDateTime, formatQty, resolveRmUploadUrl, RM_OVERALL_STATUS_LABEL, RM_STATUS_BADGE } from '@/components/rm-store/rm-utils';
 
 export default function RmIqcPage() {
   const [rows, setRows] = useState<any[]>([]);
@@ -90,7 +90,7 @@ export default function RmIqcPage() {
     <div className="p-4 lg:p-6 space-y-4 max-w-[1680px] mx-auto">
       <RmStoreHeader
         title="IQC (Incoming Quality Control)"
-        subtitle="Approved → Live Inventory • Rejected → Rejected Stock • Hold → Hold Stock (issue blocked)"
+        subtitle="Mandatory for RFMS1 (Raw Material) & RFMS3 (Chemical) • Approved → Live • Rejected → Rejected • Hold → Hold"
         onRefresh={loadData}
         isLoading={isLoading}
       />
@@ -136,7 +136,14 @@ export default function RmIqcPage() {
                   </td>
                   <td className="py-3 px-3">
                     <div className="font-semibold text-slate-900">{r.item?.itemName}</div>
-                    <div className="text-[10px] font-mono text-slate-500">{r.item?.itemCode} • Batch: {r.batchNo || '—'}</div>
+                    <div className="text-[10px] font-mono text-slate-500">
+                      {r.item?.itemCode} • {r.item?.category?.code || ''} • Batch: {r.batchNo || '—'}
+                    </div>
+                    {r.purchaseApprovalStatus === 'PASS_UNDER_DEVIATION' && (
+                      <span className={`inline-flex mt-1 px-1.5 py-0.5 rounded-full text-[9px] font-bold border ${RM_STATUS_BADGE.PASS_UNDER_DEVIATION}`}>
+                        {RM_OVERALL_STATUS_LABEL.PASS_UNDER_DEVIATION}
+                      </span>
+                    )}
                   </td>
                   <td className="py-3 px-3">{r.supplier?.name}</td>
                   <td className="py-3 px-3 text-right font-mono font-semibold">{formatQty(r.storeVerifiedQty || r.receivedQty, r.item?.uom)}</td>
@@ -228,7 +235,12 @@ export default function RmIqcPage() {
                   accept="image/*,.pdf"
                   onChange={async (e) => {
                     const f = e.target.files?.[0];
-                    if (f) setReportFile({ data: await fileToBase64(f), fileName: f.name });
+                    if (!f) return;
+                    try {
+                      setReportFile({ data: await fileToBase64(f), fileName: f.name });
+                    } catch {
+                      setModalError('Failed to read inspection report file.');
+                    }
                   }}
                   className="w-full text-[11px]"
                 />
