@@ -4,10 +4,6 @@ import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import Link from 'next/link';
 import {
   Boxes,
-  IndianRupee,
-  PackageX,
-  AlertTriangle,
-  TrendingDown,
   TrendingUp,
   ClipboardCheck,
   ShoppingCart,
@@ -50,8 +46,8 @@ import {
 } from 'recharts';
 import { rmFetchJson as fetchApi, formatCurrency, formatQty } from '@/components/rm-store/rm-utils';
 
-const DONUT_COLORS = ['#2563eb', '#06b6d4', '#8b5cf6', '#f59e0b', '#ec4899'];
-const BAR_COLORS = ['#2563eb', '#10b981', '#7c3aed', '#f59e0b', '#14b8a6'];
+const DONUT_COLORS = ['#1e40af', '#0d9488', '#0284c7', '#d97706', '#64748b'];
+const BAR_COLORS = ['#1e40af', '#059669', '#0284c7', '#d97706', '#475569'];
 
 function formatCompactInr(val: number): string {
   const n = Number(val || 0);
@@ -76,6 +72,197 @@ function formatWholeInr(val: number): string {
   return `₹${n.toLocaleString('en-IN')}`;
 }
 
+type CardMotifVariant =
+  | 'grid'
+  | 'bars'
+  | 'hatch'
+  | 'horizon'
+  | 'dots'
+  | 'crosshair'
+  | 'ledger'
+  | 'clock'
+  | 'band'
+  | 'facets';
+
+function CardMotifBg({ variant, c1, c2 }: { variant: CardMotifVariant; c1: string; c2: string }) {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 320 110"
+      preserveAspectRatio="none"
+      className="pointer-events-none absolute inset-0 w-full h-full"
+    >
+      {/* Subtle top specular highlight */}
+      <path d="M0 0 H320 V2 H0 Z" fill="#ffffff" opacity="0.7" />
+
+      {variant === 'grid' && (
+        <g opacity="0.45">
+          <path d="M180 0 V110 M215 0 V110 M250 0 V110 M285 0 V110" stroke={c1} strokeWidth="1" />
+          <path d="M160 28 H320 M160 56 H320 M160 84 H320" stroke={c1} strokeWidth="1" />
+          <circle cx="305" cy="100" r="56" fill="none" stroke={c2} strokeWidth="12" opacity="0.28" />
+        </g>
+      )}
+
+      {variant === 'bars' && (
+        <g>
+          <circle cx="300" cy="96" r="64" fill="none" stroke={c1} strokeWidth="1.5" opacity="0.5" />
+          <circle cx="300" cy="96" r="42" fill="none" stroke={c2} strokeWidth="1.5" opacity="0.45" />
+          <rect x="218" y="76" width="14" height="34" rx="3" fill={c1} opacity="0.4" />
+          <rect x="238" y="60" width="14" height="50" rx="3" fill={c1} opacity="0.5" />
+          <rect x="258" y="44" width="14" height="66" rx="3" fill={c2} opacity="0.42" />
+          <rect x="278" y="28" width="14" height="82" rx="3" fill={c2} opacity="0.5" />
+        </g>
+      )}
+
+      {variant === 'hatch' && (
+        <g>
+          <path
+            d="M210 110 L265 0 M232 110 L287 0 M254 110 L309 0 M276 110 L331 0 M298 110 L353 0"
+            stroke={c1}
+            strokeWidth="7"
+            opacity="0.3"
+          />
+          <polygon points="245,110 320,30 320,110" fill={c2} opacity="0.22" />
+        </g>
+      )}
+
+      {variant === 'horizon' && (
+        <g>
+          <path d="M110 110 C180 65, 250 85, 320 38 L320 110 Z" fill={c1} opacity="0.45" />
+          <path d="M0 78 Q160 52 320 72" fill="none" stroke={c2} strokeWidth="1.5" strokeDasharray="5 5" opacity="0.7" />
+          <circle cx="282" cy="68" r="3.5" fill={c2} opacity="0.8" />
+        </g>
+      )}
+
+      {variant === 'dots' && (
+        <g fill={c2} opacity="0.35">
+          {[205, 227, 249, 271, 293, 310].map((x) =>
+            [18, 38, 58, 78, 98].map((y) => <circle key={`${x}-${y}`} cx={x} cy={y} r="2" />),
+          )}
+          <path d="M225 110 A65 65 0 0 1 320 42" fill="none" stroke={c2} strokeWidth="10" opacity="0.28" />
+        </g>
+      )}
+
+      {variant === 'crosshair' && (
+        <g stroke={c2} opacity="0.38" fill="none">
+          <circle cx="286" cy="56" r="28" strokeWidth="1.4" />
+          <circle cx="286" cy="56" r="14" strokeWidth="1.4" strokeDasharray="3 3" />
+          <path d="M286 18 V94 M248 56 H320" strokeWidth="1.2" />
+        </g>
+      )}
+
+      {variant === 'ledger' && (
+        <g opacity="0.35">
+          <rect x="232" y="18" width="76" height="8" rx="3" fill={c1} />
+          <rect x="248" y="34" width="60" height="8" rx="3" fill={c2} />
+          <rect x="224" y="50" width="84" height="8" rx="3" fill={c1} />
+          <rect x="260" y="66" width="48" height="8" rx="3" fill={c2} />
+          <rect x="240" y="82" width="68" height="8" rx="3" fill={c1} />
+        </g>
+      )}
+
+      {variant === 'clock' && (
+        <g fill="none" stroke={c2} opacity="0.42">
+          <circle cx="294" cy="94" r="46" strokeWidth="1.5" />
+          <circle cx="294" cy="94" r="32" strokeWidth="1.5" strokeDasharray="4 4" />
+          <path d="M294 94 V64 M294 94 L314 82" strokeWidth="2.2" strokeLinecap="round" />
+        </g>
+      )}
+
+      {variant === 'band' && (
+        <g>
+          <path d="M235 110 L320 20 V110 Z" fill={c1} opacity="0.36" />
+          <path d="M262 110 L320 48 V110 Z" fill={c2} opacity="0.3" />
+        </g>
+      )}
+
+      {variant === 'facets' && (
+        <g>
+          <polygon points="240,110 288,18 320,62 320,110" fill={c1} opacity="0.32" />
+          <polygon points="268,110 320,38 320,110" fill={c2} opacity="0.28" />
+        </g>
+      )}
+    </svg>
+  );
+}
+
+function CubeStackIcon() {
+  return (
+    <svg viewBox="0 0 40 40" className="w-8 h-8" fill="none">
+      {/* Top cube */}
+      <path d="M20 5L28 9.5L20 14L12 9.5L20 5Z" fill="#60a5fa" stroke="#1d4ed8" strokeWidth="1.6" strokeLinejoin="round" />
+      <path d="M12 9.5V17.5L20 22V14L12 9.5Z" fill="#3b82f6" stroke="#1d4ed8" strokeWidth="1.6" strokeLinejoin="round" />
+      <path d="M28 9.5V17.5L20 22V14L28 9.5Z" fill="#2563eb" stroke="#1d4ed8" strokeWidth="1.6" strokeLinejoin="round" />
+      {/* Bottom-left cube */}
+      <path d="M12 18L19.5 22.2L12 26.5L4.5 22.2L12 18Z" fill="#93c5fd" stroke="#1d4ed8" strokeWidth="1.6" strokeLinejoin="round" />
+      <path d="M4.5 22.2V30L12 34.2V26.5L4.5 22.2Z" fill="#60a5fa" stroke="#1d4ed8" strokeWidth="1.6" strokeLinejoin="round" />
+      <path d="M19.5 22.2V30L12 34.2V26.5L19.5 22.2Z" fill="#2563eb" stroke="#1d4ed8" strokeWidth="1.6" strokeLinejoin="round" />
+      {/* Bottom-right cube */}
+      <path d="M28 18L35.5 22.2L28 26.5L20.5 22.2L28 18Z" fill="#93c5fd" stroke="#1d4ed8" strokeWidth="1.6" strokeLinejoin="round" />
+      <path d="M20.5 22.2V30L28 34.2V26.5L20.5 22.2Z" fill="#3b82f6" stroke="#1d4ed8" strokeWidth="1.6" strokeLinejoin="round" />
+      <path d="M35.5 22.2V30L28 34.2V26.5L35.5 22.2Z" fill="#1e40af" stroke="#1d4ed8" strokeWidth="1.6" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function CoinStackIcon() {
+  return (
+    <svg viewBox="0 0 40 40" className="w-8 h-8" fill="none">
+      <path d="M9 26C9 29 14 31.5 20 31.5C26 31.5 31 29 31 26V31C31 34 26 36.5 20 36.5C14 36.5 9 34 9 31V26Z" fill="#059669" stroke="#065f46" strokeWidth="1.5" />
+      <path d="M9 20C9 23 14 25.5 20 25.5C26 25.5 31 23 31 20V25.5C31 28.5 26 31 20 31C14 31 9 28.5 9 25.5V20Z" fill="#10b981" stroke="#065f46" strokeWidth="1.5" />
+      <path d="M9 14C9 17 14 19.5 20 19.5C26 19.5 31 17 31 14V19.5C31 22.5 26 25 20 25C14 25 9 22.5 9 19.5V14Z" fill="#34d399" stroke="#065f46" strokeWidth="1.5" />
+      <ellipse cx="20" cy="13" rx="11" ry="5" fill="#6ee7b7" stroke="#065f46" strokeWidth="1.5" />
+      <ellipse cx="20" cy="13" rx="7" ry="2.8" fill="#a7f3d0" opacity="0.7" />
+    </svg>
+  );
+}
+
+function OutOfStockBoxIcon() {
+  return (
+    <svg viewBox="0 0 40 40" className="w-8 h-8" fill="none">
+      <path d="M20 5L33 12L20 19L7 12L20 5Z" fill="#fda4af" stroke="#be123c" strokeWidth="1.6" strokeLinejoin="round" />
+      <path d="M7 12V27L20 34V19L7 12Z" fill="#fb7185" stroke="#be123c" strokeWidth="1.6" strokeLinejoin="round" />
+      <path d="M33 12V27L20 34V19L33 12Z" fill="#e11d48" stroke="#be123c" strokeWidth="1.6" strokeLinejoin="round" />
+      <path d="M13.5 8.5L26.5 15.5" stroke="#be123c" strokeWidth="1.6" strokeLinecap="round" />
+      <circle cx="29" cy="27" r="7" fill="#ffffff" stroke="#be123c" strokeWidth="1.8" />
+      <path d="M26.5 24.5L31.5 29.5M31.5 24.5L26.5 29.5" stroke="#e11d48" strokeWidth="2.1" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function WarnTriangleIcon() {
+  return (
+    <svg viewBox="0 0 40 40" className="w-8 h-8" fill="none">
+      <path
+        d="M17.4 7.4C18.55 5.4 21.45 5.4 22.6 7.4L35.2 29.4C36.35 31.4 34.9 33.9 32.6 33.9H7.4C5.1 33.9 3.65 31.4 4.8 29.4L17.4 7.4Z"
+        fill="url(#rmWarnGrad)"
+        stroke="#b45309"
+        strokeWidth="1.8"
+        strokeLinejoin="round"
+      />
+      <defs>
+        <linearGradient id="rmWarnGrad" x1="20" y1="6" x2="20" y2="34" gradientUnits="userSpaceOnUse">
+          <stop stopColor="#fde047" />
+          <stop offset="1" stopColor="#f59e0b" />
+        </linearGradient>
+      </defs>
+      <path d="M20 14.5V23.5" stroke="#78350f" strokeWidth="3" strokeLinecap="round" />
+      <circle cx="20" cy="28.5" r="1.8" fill="#78350f" />
+    </svg>
+  );
+}
+
+function TrendDownBadgeIcon() {
+  return (
+    <svg viewBox="0 0 40 40" className="w-8 h-8" fill="none">
+      <path d="M6 12V30H34" stroke="#0f766e" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M7 15L15 21L21 16L31 25L31 30H7V15Z" fill="#2dd4bf" opacity="0.38" />
+      <path d="M7 14L15 20.5L21.5 15.5L31 24.5" stroke="#0f766e" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M25.5 24.8H31.5V18.8" stroke="#0f766e" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
 function getCategoryMeta(code: string) {
   switch (code) {
     case 'RFMS1':
@@ -83,7 +270,7 @@ function getCategoryMeta(code: string) {
     case 'RFMS2':
       return { icon: Cog, color: 'text-slate-600 bg-slate-100 ring-slate-200/80' };
     case 'RFMS3':
-      return { icon: FlaskConical, color: 'text-violet-600 bg-violet-50 ring-violet-200/70' };
+      return { icon: FlaskConical, color: 'text-teal-700 bg-teal-50 ring-teal-200/80' };
     case 'RFMS4':
       return { icon: Wrench, color: 'text-teal-600 bg-teal-50 ring-teal-200/70' };
     case 'RFMS5':
@@ -214,73 +401,115 @@ export default function RmStoreDashboardPage() {
   const hasHistoricalValue = trendData.some((pt: any, i: number) => i < trendData.length - 1 && pt.value > 0);
   const trendMax = Math.max(...trendData.map((pt: any) => pt.value), 100);
 
-  const row1Cards = [
+  const row1Cards: Array<{
+    label: string;
+    value: string;
+    sub: string;
+    href: string;
+    customIcon: React.ReactNode;
+    variant: CardMotifVariant;
+    c1: string;
+    c2: string;
+    cardCls: string;
+    iconHalo: string;
+    valCls: string;
+  }> = [
     {
       label: 'All Items (Live Qty & Value)',
       value: `${m.allItemsCount || 0} Items`,
       sub: `${formatQty(m.totalQty)} Qty • ${formatCurrency(m.totalStockValue)}`,
       href: '/rm-store/reports?type=current-inventory',
-      icon: Boxes,
+      customIcon: <CubeStackIcon />,
+      variant: 'grid',
+      c1: '#93c5fd',
+      c2: '#3b82f6',
       cardCls:
-        'bg-gradient-to-br from-sky-100/95 via-sky-50 to-blue-100/75 border-sky-200/90 hover:border-sky-300',
-      iconCls: 'bg-sky-200/70 text-sky-700',
-      valCls: 'text-slate-900',
+        'bg-gradient-to-br from-[#eff6ff] via-[#f7fbff] to-[#dbeafe] border-[#93c5fd] shadow-[0_3px_12px_rgba(30,64,175,0.08)] hover:shadow-[0_10px_24px_rgba(30,64,175,0.16)]',
+      iconHalo: 'bg-blue-100/90 ring-1 ring-white',
+      valCls: 'text-[#0f294a]',
     },
     {
       label: 'Total Available Stock Value',
       value: formatCurrency(m.totalStockValue),
       sub: 'Weighted avg live inventory valuation',
       href: '/rm-store/reports?type=stock-valuation',
-      icon: IndianRupee,
+      customIcon: <CoinStackIcon />,
+      variant: 'bars',
+      c1: '#6ee7b7',
+      c2: '#10b981',
       cardCls:
-        'bg-gradient-to-br from-emerald-100/95 via-emerald-50 to-green-100/75 border-emerald-200/90 hover:border-emerald-300',
-      iconCls: 'bg-emerald-200/70 text-emerald-700',
-      valCls: 'text-emerald-800',
+        'bg-gradient-to-br from-[#ecfdf5] via-[#f4fef8] to-[#d1fae5] border-[#6ee7b7] shadow-[0_3px_12px_rgba(5,150,105,0.08)] hover:shadow-[0_10px_24px_rgba(5,150,105,0.16)]',
+      iconHalo: 'bg-emerald-100/90 ring-1 ring-white',
+      valCls: 'text-[#064e3b]',
     },
     {
       label: 'Out of Stock Items',
       value: `${m.outOfStockCount || 0}`,
       sub: 'Zero available live quantity',
       href: '/rm-store/items?stockStatus=OUT',
-      icon: PackageX,
+      customIcon: <OutOfStockBoxIcon />,
+      variant: 'hatch',
+      c1: '#fda4af',
+      c2: '#e11d48',
       cardCls:
-        'bg-gradient-to-br from-rose-100/95 via-rose-50 to-red-100/75 border-rose-200/90 hover:border-rose-300',
-      iconCls: 'bg-rose-200/70 text-rose-700',
-      valCls: 'text-rose-800',
+        'bg-gradient-to-br from-[#fff1f2] via-[#fff7f8] to-[#ffe4e6] border-[#fda4af] shadow-[0_3px_12px_rgba(190,18,60,0.08)] hover:shadow-[0_10px_24px_rgba(190,18,60,0.16)]',
+      iconHalo: 'bg-rose-100/90 ring-1 ring-white',
+      valCls: 'text-[#881337]',
     },
     {
       label: 'Below Minimum Stock',
       value: `${m.belowMinCount || 0}`,
       sub: 'Triggers purchase request alert',
       href: '/rm-store/items?stockStatus=BELOW_MIN',
-      icon: AlertTriangle,
+      customIcon: <WarnTriangleIcon />,
+      variant: 'horizon',
+      c1: '#fde68a',
+      c2: '#d97706',
       cardCls:
-        'bg-gradient-to-br from-amber-100/95 via-yellow-50 to-amber-100/70 border-amber-200/90 hover:border-amber-300',
-      iconCls: 'bg-amber-200/75 text-amber-700',
-      valCls: 'text-amber-900',
+        'bg-gradient-to-br from-[#fffbeb] via-[#fffdf2] to-[#fef3c7] border-[#fcd34d] shadow-[0_3px_12px_rgba(180,83,9,0.08)] hover:shadow-[0_10px_24px_rgba(180,83,9,0.16)]',
+      iconHalo: 'bg-amber-100/90 ring-1 ring-white',
+      valCls: 'text-[#78350f]',
     },
     {
       label: 'Below Average Stock',
       value: `${m.belowAvgCount || 0}`,
       sub: 'Monitor reorder planning',
       href: '/rm-store/items?stockStatus=BELOW_AVG',
-      icon: TrendingDown,
+      customIcon: <TrendDownBadgeIcon />,
+      variant: 'dots',
+      c1: '#99f6e4',
+      c2: '#0d9488',
       cardCls:
-        'bg-gradient-to-br from-violet-100/95 via-purple-50 to-indigo-100/75 border-violet-200/90 hover:border-violet-300',
-      iconCls: 'bg-violet-200/70 text-violet-700',
-      valCls: 'text-violet-950',
+        'bg-gradient-to-br from-[#f0fdfa] via-[#f6fefc] to-[#ccfbf1] border-[#5eead4] shadow-[0_3px_12px_rgba(13,148,136,0.08)] hover:shadow-[0_10px_24px_rgba(13,148,136,0.16)]',
+      iconHalo: 'bg-teal-100/90 ring-1 ring-white',
+      valCls: 'text-[#115e59]',
     },
   ];
 
-  const row2Cards = [
+  const row2Cards: Array<{
+    label: string;
+    value: string;
+    sub: string;
+    href: string;
+    icon: any;
+    variant: CardMotifVariant;
+    c1: string;
+    c2: string;
+    cardCls: string;
+    iconCls: string;
+    valCls: string;
+  }> = [
     {
       label: 'Pending for IQC',
       value: `${m.pendingIqcCount || 0}`,
       sub: 'Verified at store, awaiting inspection',
       href: '/rm-store/iqc?status=PENDING',
       icon: ClipboardCheck,
-      cardCls: 'bg-gradient-to-br from-blue-50/85 via-white to-sky-50/60 border-blue-200/70 hover:border-blue-300',
-      iconCls: 'bg-blue-100/90 text-blue-600',
+      variant: 'crosshair',
+      c1: '#bfdbfe',
+      c2: '#2563eb',
+      cardCls: 'bg-gradient-to-br from-[#f4f8ff] via-white to-[#e6f0ff] border-[#bfdbfe] hover:border-blue-300',
+      iconCls: 'bg-blue-50 text-blue-700 ring-1 ring-blue-200/90',
       valCls: 'text-slate-900',
     },
     {
@@ -289,9 +518,11 @@ export default function RmStoreDashboardPage() {
       sub: 'Open PRs & POs in progress',
       href: '/rm-store/reports?type=purchase-pending',
       icon: ShoppingCart,
-      cardCls:
-        'bg-gradient-to-br from-indigo-50/85 via-white to-violet-50/55 border-indigo-200/70 hover:border-indigo-300',
-      iconCls: 'bg-indigo-100/90 text-indigo-600',
+      variant: 'ledger',
+      c1: '#cbd5e1',
+      c2: '#475569',
+      cardCls: 'bg-gradient-to-br from-[#f8fafc] via-white to-[#edf2f7] border-[#cbd5e1] hover:border-slate-400',
+      iconCls: 'bg-slate-100 text-slate-700 ring-1 ring-slate-300/80',
       valCls: 'text-slate-900',
     },
     {
@@ -300,9 +531,11 @@ export default function RmStoreDashboardPage() {
       sub: `${formatQty(m.nearExpiryQty)} qty approaching expiry`,
       href: '/rm-store/shelf-life?tab=near',
       icon: CalendarClock,
-      cardCls:
-        'bg-gradient-to-br from-amber-50/90 via-white to-yellow-50/60 border-amber-200/80 hover:border-amber-300',
-      iconCls: 'bg-amber-100/90 text-amber-600',
+      variant: 'clock',
+      c1: '#fde68a',
+      c2: '#d97706',
+      cardCls: 'bg-gradient-to-br from-[#fffdf4] via-white to-[#fef3c7] border-[#fde68a] hover:border-amber-300',
+      iconCls: 'bg-amber-50 text-amber-700 ring-1 ring-amber-200/90',
       valCls: 'text-slate-900',
     },
     {
@@ -311,8 +544,11 @@ export default function RmStoreDashboardPage() {
       sub: `${formatQty(m.expiredCurrentMonthQty)} this mo • ${formatQty(m.expiredAllQty)} all`,
       href: '/rm-store/reports?type=expiry',
       icon: CalendarX2,
-      cardCls: 'bg-gradient-to-br from-rose-50/85 via-white to-red-50/50 border-rose-200/80 hover:border-rose-300',
-      iconCls: 'bg-rose-100/90 text-rose-600',
+      variant: 'band',
+      c1: '#fecdd3',
+      c2: '#e11d48',
+      cardCls: 'bg-gradient-to-br from-[#fff7f8] via-white to-[#ffe4e8] border-[#fecdd3] hover:border-rose-300',
+      iconCls: 'bg-rose-50 text-rose-700 ring-1 ring-rose-200/90',
       valCls: 'text-slate-900',
     },
     {
@@ -321,8 +557,11 @@ export default function RmStoreDashboardPage() {
       sub: `${m.rejectedCurrentMonthCount || 0} this mo • ${m.rejectedAllCount || 0} all logs`,
       href: '/rm-store/reports?type=iqc-status&status=REJECTED',
       icon: PackageMinus,
-      cardCls: 'bg-gradient-to-br from-red-50/85 via-white to-rose-50/55 border-rose-200/80 hover:border-rose-300',
-      iconCls: 'bg-rose-100/90 text-rose-600',
+      variant: 'facets',
+      c1: '#fecaca',
+      c2: '#b91c1c',
+      cardCls: 'bg-gradient-to-br from-[#fff8f8] via-white to-[#fee2e2] border-[#fecaca] hover:border-red-300',
+      iconCls: 'bg-red-50 text-red-700 ring-1 ring-red-200/90',
       valCls: 'text-slate-900',
     },
   ];
@@ -372,7 +611,7 @@ export default function RmStoreDashboardPage() {
       count: m.aboveMaxCount || 0,
       href: '/rm-store/items?stockStatus=ABOVE_MAX',
       icon: TrendingUp,
-      cls: 'text-indigo-700 bg-indigo-50/80 border-indigo-200/80 hover:bg-indigo-100/70',
+      cls: 'text-slate-800 bg-white border-slate-300/90 hover:bg-slate-50',
     },
     {
       label: 'Pending Store Verify',
@@ -404,7 +643,8 @@ export default function RmStoreDashboardPage() {
                 <h1 className="text-[22px] font-extrabold text-slate-900 tracking-tight leading-tight">
                   RM Store Dashboard
                 </h1>
-                <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-sm whitespace-nowrap">
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[#0f172a] text-slate-100 border border-slate-700/80 shadow-sm whitespace-nowrap">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
                   Real-time Inventory &amp; Material Control
                 </span>
               </div>
@@ -444,35 +684,35 @@ export default function RmStoreDashboardPage() {
           </div>
         )}
 
-        {/* Row 1: 5 Pastel Gradient Primary KPI Cards */}
+        {/* Row 1: 5 Distinct Architectural Motif Primary KPI Cards */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3.5">
-          {row1Cards.map((card) => {
-            const Icon = card.icon;
-            return (
-              <Link
-                key={card.label}
-                href={card.href}
-                className={`group rounded-2xl border p-3.5 shadow-[0_2px_10px_rgba(15,23,42,0.04)] transition-all duration-200 hover:shadow-[0_8px_20px_rgba(15,23,42,0.08)] hover:-translate-y-0.5 flex items-center gap-3.5 min-w-0 ${card.cardCls}`}
-              >
-                <div className={`w-12 h-12 rounded-xl flex items-center justify-center shrink-0 shadow-inner ${card.iconCls}`}>
-                  <Icon className="w-6 h-6" strokeWidth={2} />
+          {row1Cards.map((card) => (
+            <Link
+              key={card.label}
+              href={card.href}
+              className={`group relative overflow-hidden rounded-2xl border px-3.5 py-3.5 transition-all duration-200 hover:-translate-y-0.5 flex items-center gap-3 min-w-0 ${card.cardCls}`}
+            >
+              <CardMotifBg variant={card.variant} c1={card.c1} c2={card.c2} />
+              <div className={`relative z-10 w-12 h-12 rounded-xl flex items-center justify-center shrink-0 shadow-sm ${card.iconHalo}`}>
+                {card.customIcon}
+              </div>
+              <div className="relative z-10 min-w-0 flex-1 pr-1">
+                <div className="flex items-start justify-between gap-1">
+                  <span className="text-[11px] font-bold text-slate-800/90 leading-tight">{card.label}</span>
+                  <ArrowRight className="w-3 h-3 shrink-0 text-slate-600 opacity-0 group-hover:opacity-100 transition-opacity mt-0.5" />
                 </div>
-                <div className="min-w-0 flex-1">
-                  <div className="text-[11px] font-semibold text-slate-700 leading-tight truncate">{card.label}</div>
-                  <div className={`text-[21px] font-extrabold tracking-tight leading-tight mt-0.5 truncate ${card.valCls}`}>
-                    {isLoading ? '—' : card.value}
-                  </div>
-                  <div className="text-[10.5px] font-medium text-slate-600/90 mt-0.5 flex items-center justify-between gap-1">
-                    <span className="truncate">{card.sub}</span>
-                    <ArrowRight className="w-3 h-3 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity" />
-                  </div>
+                <div className={`text-[21px] font-black tracking-tight leading-tight mt-0.5 ${card.valCls}`}>
+                  {isLoading ? '—' : card.value}
                 </div>
-              </Link>
-            );
-          })}
+                <div className="text-[10px] font-semibold text-slate-700/90 mt-0.5 leading-snug">
+                  {card.sub}
+                </div>
+              </div>
+            </Link>
+          ))}
         </div>
 
-        {/* Row 2: 5 Clean White/Tinted Secondary KPI Cards */}
+        {/* Row 2: 5 Distinct Clean Motif Secondary KPI Cards */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3.5">
           {row2Cards.map((card) => {
             const Icon = card.icon;
@@ -480,19 +720,22 @@ export default function RmStoreDashboardPage() {
               <Link
                 key={card.label}
                 href={card.href}
-                className={`group rounded-2xl border p-3.5 shadow-[0_2px_8px_rgba(15,23,42,0.03)] transition-all duration-200 hover:shadow-[0_8px_18px_rgba(15,23,42,0.07)] hover:-translate-y-0.5 flex items-center gap-3.5 min-w-0 ${card.cardCls}`}
+                className={`group relative overflow-hidden rounded-2xl border px-3.5 py-3.5 shadow-[0_2px_10px_rgba(15,23,42,0.04)] transition-all duration-200 hover:shadow-[0_8px_20px_rgba(15,23,42,0.09)] hover:-translate-y-0.5 flex items-center gap-3 min-w-0 ${card.cardCls}`}
               >
-                <div className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 ${card.iconCls}`}>
-                  <Icon className="w-5 h-5" strokeWidth={2} />
+                <CardMotifBg variant={card.variant} c1={card.c1} c2={card.c2} />
+                <div className={`relative z-10 w-11 h-11 rounded-xl flex items-center justify-center shrink-0 shadow-xs ${card.iconCls}`}>
+                  <Icon className="w-5 h-5" strokeWidth={2.2} />
                 </div>
-                <div className="min-w-0 flex-1">
-                  <div className="text-[11px] font-semibold text-slate-600 leading-tight truncate">{card.label}</div>
-                  <div className={`text-[20px] font-extrabold tracking-tight leading-tight mt-0.5 truncate ${card.valCls}`}>
+                <div className="relative z-10 min-w-0 flex-1 pr-1">
+                  <div className="flex items-start justify-between gap-1">
+                    <span className="text-[11px] font-bold text-slate-700 leading-tight">{card.label}</span>
+                    <ArrowRight className="w-3 h-3 shrink-0 text-slate-500 opacity-0 group-hover:opacity-100 transition-opacity mt-0.5" />
+                  </div>
+                  <div className={`text-[20px] font-black tracking-tight leading-tight mt-0.5 ${card.valCls}`}>
                     {isLoading ? '—' : card.value}
                   </div>
-                  <div className="text-[10.5px] font-medium text-slate-500 mt-0.5 flex items-center justify-between gap-1">
-                    <span className="truncate">{card.sub}</span>
-                    <ArrowRight className="w-3 h-3 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity" />
+                  <div className="text-[10px] font-semibold text-slate-500 mt-0.5 leading-snug">
+                    {card.sub}
                   </div>
                 </div>
               </Link>
@@ -508,15 +751,16 @@ export default function RmStoreDashboardPage() {
               <Link
                 key={b.label}
                 href={b.href}
-                className={`rounded-2xl border px-4 py-2.5 shadow-[0_2px_8px_rgba(15,23,42,0.03)] flex items-center justify-between gap-3 transition-all duration-200 hover:shadow-md hover:-translate-y-0.5 ${b.cls}`}
+                className={`relative overflow-hidden rounded-2xl border px-4 py-2.5 shadow-[0_2px_10px_rgba(15,23,42,0.04)] flex items-center justify-between gap-3 transition-all duration-200 hover:shadow-md hover:-translate-y-0.5 ${b.cls}`}
               >
-                <span className="flex items-center gap-2.5 min-w-0">
-                  <span className={`w-7 h-7 rounded-lg bg-white/75 flex items-center justify-center shrink-0 shadow-xs ${b.iconCls}`}>
-                    <Icon className="w-4 h-4" strokeWidth={2.2} />
+                <span className="pointer-events-none absolute inset-y-0 right-0 w-24 bg-white/30 skew-x-[-20deg] translate-x-10" />
+                <span className="relative z-10 flex items-center gap-2.5 min-w-0">
+                  <span className={`w-8 h-8 rounded-full bg-white/85 ring-1 ring-white flex items-center justify-center shrink-0 shadow-xs ${b.iconCls}`}>
+                    <Icon className="w-4 h-4" strokeWidth={2.3} />
                   </span>
-                  <span className="text-[13px] font-bold truncate">{b.label}</span>
+                  <span className="text-[13px] font-extrabold truncate">{b.label}</span>
                 </span>
-                <span className={`text-[18px] font-extrabold font-mono shrink-0 ${b.numCls}`}>
+                <span className={`relative z-10 text-[19px] font-black font-mono shrink-0 ${b.numCls}`}>
                   {isLoading ? '—' : formatQty(b.qty)}
                 </span>
               </Link>
@@ -628,7 +872,7 @@ export default function RmStoreDashboardPage() {
           <div className="bg-white rounded-2xl border border-slate-200/80 shadow-[0_2px_12px_rgba(15,23,42,0.04)] p-4 flex flex-col">
             <div className="flex items-center justify-between mb-2">
               <div className="flex items-center gap-2">
-                <BarChart3 className="w-4 h-4 text-indigo-600" />
+                <BarChart3 className="w-4 h-4 text-slate-700" />
                 <h2 className="text-[13.5px] font-extrabold text-slate-800">Top 5 Categories by Stock Value</h2>
               </div>
             </div>
@@ -689,7 +933,7 @@ export default function RmStoreDashboardPage() {
           <div className="bg-white rounded-2xl border border-slate-200/80 shadow-[0_2px_12px_rgba(15,23,42,0.04)] p-4 flex flex-col">
             <div className="flex items-center justify-between gap-2 mb-2">
               <div className="flex items-center gap-2 min-w-0">
-                <TrendingUp className="w-4 h-4 text-violet-600 shrink-0" />
+                <TrendingUp className="w-4 h-4 text-blue-700 shrink-0" />
                 <h2 className="text-[13.5px] font-extrabold text-slate-800 truncate">Stock Value Trend (Last 6 Months)</h2>
               </div>
               {!hasHistoricalValue && !isLoading && (
@@ -704,8 +948,8 @@ export default function RmStoreDashboardPage() {
                 <AreaChart data={trendData} margin={{ top: 32, right: 34, left: -2, bottom: 8 }}>
                   <defs>
                     <linearGradient id="rmTrendFill" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#6366f1" stopOpacity={0.34} />
-                      <stop offset="95%" stopColor="#6366f1" stopOpacity={0.03} />
+                      <stop offset="5%" stopColor="#1e40af" stopOpacity={0.28} />
+                      <stop offset="95%" stopColor="#0284c7" stopOpacity={0.02} />
                     </linearGradient>
                   </defs>
                   <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
@@ -734,7 +978,7 @@ export default function RmStoreDashboardPage() {
                   <Area
                     type="monotone"
                     dataKey="value"
-                    stroke="#5b21b6"
+                    stroke="#1e3a8a"
                     strokeWidth={2.5}
                     fillOpacity={1}
                     fill="url(#rmTrendFill)"
@@ -749,8 +993,8 @@ export default function RmStoreDashboardPage() {
                             cx={cx}
                             cy={cy}
                             r={isLast ? 5 : 3.5}
-                            fill={isLast ? '#2563eb' : '#ffffff'}
-                            stroke={isLast ? '#1e3a8a' : '#5b21b6'}
+                            fill={isLast ? '#0f172a' : '#ffffff'}
+                            stroke={isLast ? '#1e40af' : '#1e3a8a'}
                             strokeWidth={2}
                           />
                           {isLast ? (
@@ -761,7 +1005,7 @@ export default function RmStoreDashboardPage() {
                                 width={56}
                                 height={19}
                                 rx={6}
-                                fill="#1d4ed8"
+                                fill="#0f172a"
                               />
                               <text
                                 x={0}
@@ -789,7 +1033,7 @@ export default function RmStoreDashboardPage() {
                         </g>
                       );
                     }}
-                    activeDot={{ r: 6, fill: '#4f46e5', stroke: '#ffffff', strokeWidth: 2 }}
+                    activeDot={{ r: 6, fill: '#1e40af', stroke: '#ffffff', strokeWidth: 2 }}
                   />
                 </AreaChart>
               </ResponsiveContainer>
@@ -810,7 +1054,7 @@ export default function RmStoreDashboardPage() {
             </div>
             <Link
               href="/rm-store/items"
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white text-xs font-bold shadow-sm transition-all w-fit"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0f172a] hover:bg-blue-700 text-white text-xs font-bold shadow-sm transition-colors w-fit"
             >
               Manage Item Master
               <ArrowRight className="w-3.5 h-3.5" />
