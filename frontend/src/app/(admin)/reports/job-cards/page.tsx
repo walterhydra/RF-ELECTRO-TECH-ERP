@@ -48,13 +48,16 @@ export default function JobCardsReportPage() {
   const exportCsv = () => {
     if (!Array.isArray(data) || data.length === 0) return;
     const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-    const headers = ['Job Card No', 'Product Code', 'Total Qty', 'Sub-Job Batches', 'Status', 'Created Date'];
+    const headers = ['Job Card No', 'Product Code', 'Total Qty (PCS)', 'Total Area (SQM)', 'Rejected (PCS)', 'Rejected (SQM)', 'Sub-Job Batches', 'Status', 'Created Date'];
     const csvContent = [
       headers.join(','),
       ...data.map((r) => [
         esc(r.jobCardNo || ''),
         esc(getProductCode(r)),
         Number(r.totalPcbQty ?? r.totalQty ?? 0),
+        Number(r.areaSqm ?? r.custPnlAreaSqm ?? r.prodPnlAreaSqm ?? 0).toFixed(2),
+        Number(r.rejectedPcbQty ?? 0),
+        Number(r.rejectedSqm ?? 0).toFixed(3),
         getSubLotsCount(r),
         esc(r.status || ''),
         esc(r.createdAt ? new Date(r.createdAt).toLocaleDateString('en-GB') : ''),
@@ -111,6 +114,50 @@ export default function JobCardsReportPage() {
         </div>
       )}
 
+      {(() => {
+        const doneStatuses = new Set(['COMPLETED', 'READY_FOR_DISPATCH', 'DISPATCHED', 'DELIVERED']);
+        const pendingStatuses = new Set(['CREATED', 'NOT_LAUNCHED', 'UNLAUNCHED', 'PENDING_LAUNCH']);
+        const sumQty = (arr: any[]) => arr.reduce((s, r) => s + Number(r.totalPcbQty ?? r.totalQty ?? 0), 0);
+        const sumSqm = (arr: any[]) => arr.reduce((s, r) => s + Number(r.areaSqm ?? r.custPnlAreaSqm ?? r.prodPnlAreaSqm ?? 0), 0);
+        const pendingRows = safeData.filter((r) => pendingStatuses.has(String(r.status || '').toUpperCase()));
+        const completedRows = safeData.filter((r) => doneStatuses.has(String(r.status || '').toUpperCase()));
+        const wipRows = safeData.filter((r) => {
+          const st = String(r.status || '').toUpperCase();
+          return !doneStatuses.has(st) && !pendingStatuses.has(st) && st !== 'CANCELLED';
+        });
+        const totalRejPcb = safeData.reduce((s, r) => s + Number(r.rejectedPcbQty || 0), 0);
+        const totalRejSqm = safeData.reduce((s, r) => s + Number(r.rejectedSqm || 0), 0);
+        return (
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+            <div className="bg-white border border-blue-200 rounded-xl p-3 shadow-xs">
+              <div className="text-[10px] font-bold text-blue-700 uppercase font-mono">Production</div>
+              <div className="text-sm font-black text-blue-950 font-mono mt-0.5">{sumQty(safeData).toLocaleString()} PCBs</div>
+              <div className="text-xs font-bold text-blue-700 font-mono">{sumSqm(safeData).toFixed(2)} Sqm</div>
+            </div>
+            <div className="bg-white border border-rose-200 rounded-xl p-3 shadow-xs">
+              <div className="text-[10px] font-bold text-rose-700 uppercase font-mono">Rejection</div>
+              <div className="text-sm font-black text-rose-950 font-mono mt-0.5">{totalRejPcb.toLocaleString()} PCBs</div>
+              <div className="text-xs font-bold text-rose-700 font-mono">{totalRejSqm.toFixed(2)} Sqm</div>
+            </div>
+            <div className="bg-white border border-amber-200 rounded-xl p-3 shadow-xs">
+              <div className="text-[10px] font-bold text-amber-700 uppercase font-mono">Pending</div>
+              <div className="text-sm font-black text-amber-950 font-mono mt-0.5">{sumQty(pendingRows).toLocaleString()} PCBs</div>
+              <div className="text-xs font-bold text-amber-700 font-mono">{sumSqm(pendingRows).toFixed(2)} Sqm</div>
+            </div>
+            <div className="bg-white border border-purple-200 rounded-xl p-3 shadow-xs">
+              <div className="text-[10px] font-bold text-purple-700 uppercase font-mono">WIP</div>
+              <div className="text-sm font-black text-purple-950 font-mono mt-0.5">{sumQty(wipRows).toLocaleString()} PCBs</div>
+              <div className="text-xs font-bold text-purple-700 font-mono">{sumSqm(wipRows).toFixed(2)} Sqm</div>
+            </div>
+            <div className="bg-white border border-emerald-200 rounded-xl p-3 shadow-xs col-span-2 sm:col-span-1">
+              <div className="text-[10px] font-bold text-emerald-700 uppercase font-mono">Completed</div>
+              <div className="text-sm font-black text-emerald-950 font-mono mt-0.5">{sumQty(completedRows).toLocaleString()} PCBs</div>
+              <div className="text-xs font-bold text-emerald-700 font-mono">{sumSqm(completedRows).toFixed(2)} Sqm</div>
+            </div>
+          </div>
+        );
+      })()}
+
       <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-sm">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
@@ -118,7 +165,8 @@ export default function JobCardsReportPage() {
               <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-mono uppercase tracking-wider text-slate-500">
                 <th className="py-3.5 px-4 whitespace-nowrap">Job Card #</th>
                 <th className="py-3.5 px-4">Product Code</th>
-                <th className="py-3.5 px-4 text-right">Total Qty</th>
+                <th className="py-3.5 px-4 text-right">Qty / SQM</th>
+                <th className="py-3.5 px-4 text-right">Rejection</th>
                 <th className="py-3.5 px-4 text-right">Sub-Job Batches</th>
                 <th className="py-3.5 px-4 whitespace-nowrap">Status</th>
               </tr>
@@ -126,14 +174,14 @@ export default function JobCardsReportPage() {
             <tbody className="divide-y divide-slate-100 text-xs">
               {loading ? (
                 <tr>
-                  <td colSpan={5} className="py-12 text-center text-slate-400">
+                  <td colSpan={6} className="py-12 text-center text-slate-400">
                     <RefreshCw className="w-6 h-6 animate-spin text-purple-500 mx-auto mb-2" />
                     <p className="font-medium text-xs">Loading job card report data...</p>
                   </td>
                 </tr>
               ) : safeData.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="py-12 text-center text-slate-400">
+                  <td colSpan={6} className="py-12 text-center text-slate-400">
                     <Cpu className="w-8 h-8 text-slate-300 mx-auto mb-2" />
                     <p className="font-medium text-sm">No job cards found.</p>
                   </td>
@@ -143,7 +191,14 @@ export default function JobCardsReportPage() {
                   <tr key={row.id || i} className="hover:bg-slate-50/80 transition-colors">
                     <td className="py-3.5 px-4 font-mono font-bold text-slate-900 whitespace-nowrap">{row.jobCardNo}</td>
                     <td className="py-3.5 px-4 font-semibold text-slate-900">{getProductCode(row)}</td>
-                    <td className="py-3.5 px-4 text-right font-mono font-bold text-purple-700">{Number(row.totalPcbQty ?? row.totalQty ?? 0).toLocaleString()} pcs</td>
+                    <td className="py-3.5 px-4 text-right font-mono">
+                      <div className="font-bold text-purple-700">{Number(row.totalPcbQty ?? row.totalQty ?? 0).toLocaleString()} pcs</div>
+                      <div className="text-[10.5px] text-emerald-700 font-semibold">{Number(row.areaSqm ?? row.custPnlAreaSqm ?? row.prodPnlAreaSqm ?? 0).toFixed(2)} Sqm</div>
+                    </td>
+                    <td className="py-3.5 px-4 text-right font-mono">
+                      <div className="font-bold text-rose-700">{Number(row.rejectedPcbQty ?? 0).toLocaleString()} pcs</div>
+                      <div className="text-[10.5px] text-rose-600/80">{Number(row.rejectedSqm ?? 0).toFixed(2)} Sqm</div>
+                    </td>
                     <td className="py-3.5 px-4 text-right font-mono font-bold text-slate-900">{getSubLotsCount(row)} Batches</td>
                     <td className="py-3.5 px-4 whitespace-nowrap">
                       <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-purple-50 text-purple-700 border border-purple-200">

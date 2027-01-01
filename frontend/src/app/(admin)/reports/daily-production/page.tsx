@@ -42,11 +42,22 @@ export default function DailyProductionPage() {
   const exportCsv = () => {
     if (!Array.isArray(data) || data.length === 0) return;
     const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-    const headers = ['Date', 'Process Stage', 'Qty Received', 'Qty Processed', 'Qty Forwarded', 'Qty Rejected'];
+    const headers = ['Date', 'Process Stage', 'Received (PCS)', 'Received (SQM)', 'Processed (PCS)', 'Processed (SQM)', 'Forwarded (PCS)', 'Forwarded (SQM)', 'Rejected (PCS)', 'Rejected (SQM)'];
     const csvContent = [
       headers.map(esc).join(','),
       ...data.map((r) =>
-        [r.date || '', r.stageName || '', r.qtyReceived || 0, r.qtyProcessed || 0, r.qtyForwarded || 0, r.qtyRejected || 0]
+        [
+          r.date || '',
+          r.stageName || '',
+          r.qtyReceived || 0,
+          Number(r.sqmReceived || 0).toFixed(3),
+          r.qtyProcessed || 0,
+          Number(r.sqmProcessed || 0).toFixed(3),
+          r.qtyForwarded || 0,
+          Number(r.sqmForwarded || 0).toFixed(3),
+          r.qtyRejected || 0,
+          Number(r.sqmRejected || 0).toFixed(3),
+        ]
           .map(esc)
           .join(','),
       ),
@@ -109,6 +120,29 @@ export default function DailyProductionPage() {
         </div>
       )}
 
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="bg-white border border-slate-200 rounded-xl p-3.5 shadow-xs">
+          <div className="text-[10px] font-bold text-slate-500 uppercase font-mono">Total Received</div>
+          <div className="text-base font-black text-slate-900 font-mono mt-0.5">{safeData.reduce((s, r) => s + Number(r.qtyReceived || 0), 0).toLocaleString()} PCBs</div>
+          <div className="text-xs font-bold text-slate-600 font-mono">{safeData.reduce((s, r) => s + Number(r.sqmReceived || 0), 0).toFixed(2)} Sqm</div>
+        </div>
+        <div className="bg-white border border-blue-200 rounded-xl p-3.5 shadow-xs">
+          <div className="text-[10px] font-bold text-blue-700 uppercase font-mono">Total Processed</div>
+          <div className="text-base font-black text-blue-950 font-mono mt-0.5">{safeData.reduce((s, r) => s + Number(r.qtyProcessed || 0), 0).toLocaleString()} PCBs</div>
+          <div className="text-xs font-bold text-blue-700 font-mono">{safeData.reduce((s, r) => s + Number(r.sqmProcessed || 0), 0).toFixed(2)} Sqm</div>
+        </div>
+        <div className="bg-white border border-emerald-200 rounded-xl p-3.5 shadow-xs">
+          <div className="text-[10px] font-bold text-emerald-700 uppercase font-mono">Total Forwarded</div>
+          <div className="text-base font-black text-emerald-950 font-mono mt-0.5">{safeData.reduce((s, r) => s + Number(r.qtyForwarded || 0), 0).toLocaleString()} PCBs</div>
+          <div className="text-xs font-bold text-emerald-700 font-mono">{safeData.reduce((s, r) => s + Number(r.sqmForwarded || 0), 0).toFixed(2)} Sqm</div>
+        </div>
+        <div className="bg-white border border-rose-200 rounded-xl p-3.5 shadow-xs">
+          <div className="text-[10px] font-bold text-rose-700 uppercase font-mono">Total Rejected</div>
+          <div className="text-base font-black text-rose-950 font-mono mt-0.5">{safeData.reduce((s, r) => s + Number(r.qtyRejected || 0), 0).toLocaleString()} PCBs</div>
+          <div className="text-xs font-bold text-rose-700 font-mono">{safeData.reduce((s, r) => s + Number(r.sqmRejected || 0), 0).toFixed(2)} Sqm</div>
+        </div>
+      </div>
+
       <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-sm">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
@@ -116,10 +150,10 @@ export default function DailyProductionPage() {
               <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-mono uppercase tracking-wider text-slate-500">
                 <th className="py-3.5 px-4 whitespace-nowrap">Date</th>
                 <th className="py-3.5 px-4">Process Stage</th>
-                <th className="py-3.5 px-4 text-right">Received</th>
-                <th className="py-3.5 px-4 text-right">Processed</th>
-                <th className="py-3.5 px-4 text-right">Forwarded</th>
-                <th className="py-3.5 px-4 text-right">Rejected</th>
+                <th className="py-3.5 px-4 text-right">Received (PCB / SQM)</th>
+                <th className="py-3.5 px-4 text-right">Processed (PCB / SQM)</th>
+                <th className="py-3.5 px-4 text-right">Forwarded (PCB / SQM)</th>
+                <th className="py-3.5 px-4 text-right">Rejected (PCB / SQM)</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-xs">
@@ -142,10 +176,22 @@ export default function DailyProductionPage() {
                   <tr key={i} className="hover:bg-slate-50/80 transition-colors">
                     <td className="py-3.5 px-4 font-mono font-bold text-slate-900 whitespace-nowrap">{row.date}</td>
                     <td className="py-3.5 px-4 font-semibold text-slate-900">{row.stageName}</td>
-                    <td className="py-3.5 px-4 text-right font-mono text-slate-700">{row.qtyReceived?.toLocaleString()}</td>
-                    <td className="py-3.5 px-4 text-right font-mono font-bold text-blue-700">{row.qtyProcessed?.toLocaleString()}</td>
-                    <td className="py-3.5 px-4 text-right font-mono font-bold text-emerald-700">{row.qtyForwarded?.toLocaleString()}</td>
-                    <td className="py-3.5 px-4 text-right font-mono font-bold text-rose-700">{row.qtyRejected?.toLocaleString()}</td>
+                    <td className="py-3.5 px-4 text-right font-mono text-slate-700">
+                      <div className="font-bold">{Number(row.qtyReceived || 0).toLocaleString()} pcs</div>
+                      <div className="text-[10.5px] text-slate-500">{Number(row.sqmReceived || 0).toFixed(2)} Sqm</div>
+                    </td>
+                    <td className="py-3.5 px-4 text-right font-mono text-blue-700">
+                      <div className="font-bold">{Number(row.qtyProcessed || 0).toLocaleString()} pcs</div>
+                      <div className="text-[10.5px] text-blue-600/80">{Number(row.sqmProcessed || 0).toFixed(2)} Sqm</div>
+                    </td>
+                    <td className="py-3.5 px-4 text-right font-mono text-emerald-700">
+                      <div className="font-bold">{Number(row.qtyForwarded || 0).toLocaleString()} pcs</div>
+                      <div className="text-[10.5px] text-emerald-600/80">{Number(row.sqmForwarded || 0).toFixed(2)} Sqm</div>
+                    </td>
+                    <td className="py-3.5 px-4 text-right font-mono text-rose-700">
+                      <div className="font-bold">{Number(row.qtyRejected || 0).toLocaleString()} pcs</div>
+                      <div className="text-[10.5px] text-rose-600/80">{Number(row.sqmRejected || 0).toFixed(2)} Sqm</div>
+                    </td>
                   </tr>
                 ))
               )}

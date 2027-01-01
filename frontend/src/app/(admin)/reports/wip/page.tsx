@@ -137,6 +137,27 @@ export default function WipReportPage() {
         </div>
       )}
 
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div className="bg-white border border-cyan-200 rounded-xl p-3.5 shadow-xs">
+          <div className="text-[10px] font-bold text-cyan-700 uppercase font-mono">Total WIP PCBs</div>
+          <div className="text-lg font-black text-cyan-950 font-mono mt-0.5">
+            {safeData.reduce((s, r) => s + Number(r.wipQty ?? r.totalQty ?? 0), 0).toLocaleString()} PCBs
+          </div>
+        </div>
+        <div className="bg-white border border-emerald-200 rounded-xl p-3.5 shadow-xs">
+          <div className="text-[10px] font-bold text-emerald-700 uppercase font-mono">Total WIP Area (SQM)</div>
+          <div className="text-lg font-black text-emerald-950 font-mono mt-0.5">
+            {safeData.reduce((s, r) => s + Number(r.areaSqm ?? 0), 0).toFixed(2)} Sqm
+          </div>
+        </div>
+        <div className="bg-white border border-slate-200 rounded-xl p-3.5 shadow-xs">
+          <div className="text-[10px] font-bold text-slate-500 uppercase font-mono">Total Active Lots</div>
+          <div className="text-lg font-black text-slate-900 font-mono mt-0.5">
+            {safeData.reduce((s, r) => s + Number(r.subJobCardsCount ?? r.totalLots ?? 0), 0).toLocaleString()} Lots
+          </div>
+        </div>
+      </div>
+
       <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-sm">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">

@@ -25,6 +25,7 @@ interface StageStatusRow {
   stageId: string;
   stageName: string;
   totalJobs: number;
+  totalPcbQty?: number;
   totalPnlQty: number;
   totalSqm: number;
   currentWipSqm: number;
@@ -40,6 +41,7 @@ interface OverdueJobItem {
   targetDate: string;
   daysOverdue: number;
   priority: string;
+  totalPcbQty?: number;
   prodPnlQty: number;
   prodPnlAreaSqm: number;
 }
@@ -47,6 +49,13 @@ interface OverdueJobItem {
 interface ReportData {
   selectedDate: string;
   overdelayDaysConfigured: number;
+  summary?: {
+    production: { pcb: number; sqm: number };
+    rejection: { pcb: number; sqm: number };
+    pending: { pcb: number; sqm: number };
+    wip: { pcb: number; sqm: number };
+    completed: { pcb: number; sqm: number };
+  };
   section1_stageStatusTable: StageStatusRow[];
   section2_delayMonitoring: {
     overdueJobsCount: number;
@@ -56,8 +65,10 @@ interface ReportData {
   section3_qualityLossMonitoring: {
     totalReworkCount: number;
     totalReworkQty: number;
+    totalReworkSqm?: number;
     totalRejectionCount: number;
     totalRejectionQty: number;
+    totalRejectionSqm?: number;
     totalProcessIssueCount: number;
     totalOtherCount: number;
     totalMovementsOnDate: number;
@@ -207,7 +218,60 @@ export default function DailyJobMovementWipReportPage() {
         </div>
       )}
 
-      {/* Summary Stat Cards */}
+      {/* Summary Stat Cards — PCB & SQM Analysis */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+        <div className="bg-slate-900 border border-blue-800/60 p-4 rounded-3xl space-y-1 shadow-xl">
+          <span className="text-[10px] text-blue-300 uppercase font-mono font-bold">PRODUCTION ({selectedDate})</span>
+          <h3 className="text-lg font-black text-blue-300 font-mono">
+            {(report?.summary?.production?.pcb ?? 0).toLocaleString()} PCBs
+          </h3>
+          <p className="text-xs text-blue-400 font-mono font-bold">
+            {(report?.summary?.production?.sqm ?? 0).toFixed(2)} Sqm
+          </p>
+        </div>
+
+        <div className="bg-slate-900 border border-rose-800/60 p-4 rounded-3xl space-y-1 shadow-xl">
+          <span className="text-[10px] text-rose-300 uppercase font-mono font-bold">REJECTION ({selectedDate})</span>
+          <h3 className="text-lg font-black text-rose-400 font-mono">
+            {(report?.summary?.rejection?.pcb ?? report?.section3_qualityLossMonitoring?.totalRejectionQty ?? 0).toLocaleString()} PCBs
+          </h3>
+          <p className="text-xs text-rose-300 font-mono font-bold">
+            {(report?.summary?.rejection?.sqm ?? report?.section3_qualityLossMonitoring?.totalRejectionSqm ?? 0).toFixed(2)} Sqm
+          </p>
+        </div>
+
+        <div className="bg-slate-900 border border-amber-800/60 p-4 rounded-3xl space-y-1 shadow-xl">
+          <span className="text-[10px] text-amber-300 uppercase font-mono font-bold">PENDING LAUNCH</span>
+          <h3 className="text-lg font-black text-amber-400 font-mono">
+            {(report?.summary?.pending?.pcb ?? 0).toLocaleString()} PCBs
+          </h3>
+          <p className="text-xs text-amber-300 font-mono font-bold">
+            {(report?.summary?.pending?.sqm ?? 0).toFixed(2)} Sqm
+          </p>
+        </div>
+
+        <div className="bg-slate-900 border border-purple-800/60 p-4 rounded-3xl space-y-1 shadow-xl">
+          <span className="text-[10px] text-purple-300 uppercase font-mono font-bold">WIP (ACTIVE FLOOR)</span>
+          <h3 className="text-lg font-black text-purple-300 font-mono">
+            {(report?.summary?.wip?.pcb ?? 0).toLocaleString()} PCBs
+          </h3>
+          <p className="text-xs text-purple-400 font-mono font-bold">
+            {(report?.summary?.wip?.sqm ?? 0).toFixed(2)} Sqm
+          </p>
+        </div>
+
+        <div className="bg-slate-900 border border-emerald-800/60 p-4 rounded-3xl space-y-1 shadow-xl col-span-2 sm:col-span-1">
+          <span className="text-[10px] text-emerald-300 uppercase font-mono font-bold">COMPLETED</span>
+          <h3 className="text-lg font-black text-emerald-400 font-mono">
+            {(report?.summary?.completed?.pcb ?? 0).toLocaleString()} PCBs
+          </h3>
+          <p className="text-xs text-emerald-300 font-mono font-bold">
+            {(report?.summary?.completed?.sqm ?? 0).toFixed(2)} Sqm
+          </p>
+        </div>
+      </div>
+
+      {/* Delay & Loss Quick Row */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-slate-900 border border-slate-800 p-4 rounded-3xl space-y-1 shadow-xl">
           <span className="text-[10px] text-slate-400 uppercase font-mono font-bold">
@@ -220,7 +284,9 @@ export default function DailyJobMovementWipReportPage() {
             Sqm
           </h3>
           <p className="text-[11px] text-slate-500 font-mono">
-            Across {(report?.section1_stageStatusTable ?? []).length} Stages
+            {(report?.section1_stageStatusTable ?? [])
+              .reduce((acc, r) => acc + (r.totalPcbQty || 0), 0)
+              .toLocaleString()} PCBs across {(report?.section1_stageStatusTable ?? []).length} Stages
           </p>
         </div>
 
@@ -246,7 +312,7 @@ export default function DailyJobMovementWipReportPage() {
             {report?.section3_qualityLossMonitoring?.totalReworkCount || 0} Logs
           </h3>
           <p className="text-[11px] text-amber-300/80 font-mono">
-            Total Qty Tagged: {report?.section3_qualityLossMonitoring?.totalReworkQty || 0} PNL
+            {report?.section3_qualityLossMonitoring?.totalReworkQty || 0} PCBs • {(report?.section3_qualityLossMonitoring?.totalReworkSqm ?? 0).toFixed(2)} Sqm
           </p>
         </div>
 
@@ -258,7 +324,7 @@ export default function DailyJobMovementWipReportPage() {
             {report?.section3_qualityLossMonitoring?.totalRejectionCount || 0} Logs
           </h3>
           <p className="text-[11px] text-rose-400/80 font-mono">
-            Total Rejected: {report?.section3_qualityLossMonitoring?.totalRejectionQty || 0} PNL
+            {report?.section3_qualityLossMonitoring?.totalRejectionQty || 0} PCBs • {(report?.section3_qualityLossMonitoring?.totalRejectionSqm ?? 0).toFixed(2)} Sqm
           </p>
         </div>
       </div>
@@ -281,6 +347,7 @@ export default function DailyJobMovementWipReportPage() {
               <tr className="border-b border-slate-800 text-slate-400 font-mono uppercase text-[10px] tracking-wider bg-slate-950/60">
                 <th className="p-3">STAGE</th>
                 <th className="p-3 text-center">TOTAL JOBS AT STAGE</th>
+                <th className="p-3 text-center">TOTAL PCB QTY</th>
                 <th className="p-3 text-center">TOTAL PNL QTY</th>
                 <th className="p-3 text-center">TOTAL SQM</th>
                 <th className="p-3 text-center">CURRENT WIP SQM</th>
@@ -291,6 +358,7 @@ export default function DailyJobMovementWipReportPage() {
                 <tr key={row.stageId} className="hover:bg-slate-800/40 transition-colors">
                   <td className="p-3 text-amber-300">{row.stageName}</td>
                   <td className="p-3 text-center text-slate-200">{row.totalJobs}</td>
+                  <td className="p-3 text-center text-blue-300">{(row.totalPcbQty ?? 0).toLocaleString()} PCBs</td>
                   <td className="p-3 text-center text-amber-400">{row.totalPnlQty} PNL</td>
                   <td className="p-3 text-center text-emerald-400">{row.totalSqm} Sqm</td>
                   <td className="p-3 text-center text-emerald-300 font-black">

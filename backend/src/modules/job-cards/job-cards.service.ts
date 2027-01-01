@@ -1294,6 +1294,15 @@ export class JobCardsService {
     }
     const finalUserId = validUser ? validUser.id : deps.defaultUser.id;
 
+    // Normalize user-entered text fields to UPPERCASE (never strip job card suffixes!)
+    const normUpper = (val: any) =>
+      val !== undefined && val !== null ? String(val).trim().toUpperCase() : '';
+    if (data.jobCardNo) data.jobCardNo = normUpper(data.jobCardNo);
+    if (data.customerPartNo) data.customerPartNo = normUpper(data.customerPartNo);
+    if (data.rfePartCode) data.rfePartCode = normUpper(data.rfePartCode);
+    if (data.customerCode) data.customerCode = normUpper(data.customerCode);
+    if (data.pcbSize) data.pcbSize = normUpper(data.pcbSize);
+
     // Generate sequential jobCardNo if not provided
     let jobCardNo = data.jobCardNo;
     if (!jobCardNo) {
@@ -1488,6 +1497,7 @@ export class JobCardsService {
             ...(data.surfaceFinish ? { surfaceFinish: String(data.surfaceFinish) } : {}),
             ...(data.solderMask ? { solderMask: String(data.solderMask) } : {}),
             ...(data.materialType ? { materialType: String(data.materialType) } : {}),
+            ...(data.pcbSize ? { pcbSize: String(data.pcbSize) } : {}),
           },
         });
       } catch (updErr: any) {
@@ -1811,14 +1821,21 @@ export class JobCardsService {
     const nextProdPnlAreaSqm = hasNumField(data.prodPnlAreaSqm) ? Number(data.prodPnlAreaSqm) : existing.prodPnlAreaSqm;
     const nextCustPnlAreaSqm = hasNumField(data.custPnlAreaSqm) ? Number(data.custPnlAreaSqm) : existing.custPnlAreaSqm;
 
+    const normUpper = (val: any) =>
+      val !== undefined && val !== null ? String(val).trim().toUpperCase() : '';
+    const nextCustomerPartNo = data.customerPartNo !== undefined ? normUpper(data.customerPartNo) : existing.customerPartNo;
+    const nextCustomerCode = data.customerCode !== undefined ? normUpper(data.customerCode) : existing.customerCode;
+    const nextRfePartCodeUpper = nextRfePartCode !== undefined && nextRfePartCode !== null ? normUpper(nextRfePartCode) : nextRfePartCode;
+    const nextPcbSize = data.pcbSize || data.product?.pcbSize;
+
     await this.prisma.jobCard.update({
       where: { id: existing.id },
       data: {
         category: nextCategory,
         processFlowMasterId: nextProcessFlowId,
-        customerPartNo: data.customerPartNo ?? existing.customerPartNo,
-        rfePartCode: nextRfePartCode,
-        customerCode: data.customerCode ?? existing.customerCode,
+        customerPartNo: nextCustomerPartNo,
+        rfePartCode: nextRfePartCodeUpper,
+        customerCode: nextCustomerCode,
         priority: data.priority ?? existing.priority,
         totalPcbQty: nextTotalPcbQty,
         prodPnlQty: nextProdPnlQty,
@@ -1829,6 +1846,31 @@ export class JobCardsService {
         status: data.status ? (data.status === 'UNLAUNCHED' ? JobCardStatus.CREATED : data.status) : existing.status,
       },
     });
+
+    // Keep linked product specs (including thicknessMm & pcbSize) in sync when edited
+    const specLayers = data.layers ?? data.product?.layers;
+    const specThickness = data.thicknessMm ?? data.product?.thicknessMm;
+    const specCopper = data.copperWeight ?? data.product?.copperWeight;
+    const specFinish = data.surfaceFinish ?? data.product?.surfaceFinish;
+    const specMask = data.solderMask ?? data.product?.solderMask;
+    const specMaterial = data.materialType ?? data.product?.materialType;
+    if (
+      existing.productId &&
+      (specLayers || specThickness || specCopper || specFinish || specMask || specMaterial || nextPcbSize)
+    ) {
+      await this.prisma.product.update({
+        where: { id: existing.productId },
+        data: {
+          ...(hasNumField(specLayers) ? { layers: Number(specLayers) } : {}),
+          ...(hasNumField(specThickness) ? { thicknessMm: Number(specThickness) } : {}),
+          ...(specCopper ? { copperWeight: String(specCopper) } : {}),
+          ...(specFinish ? { surfaceFinish: String(specFinish) } : {}),
+          ...(specMask ? { solderMask: String(specMask) } : {}),
+          ...(specMaterial ? { materialType: String(specMaterial) } : {}),
+          ...(nextPcbSize ? { pcbSize: normUpper(nextPcbSize) } : {}),
+        },
+      }).catch(() => {});
+    }
 
     // Keep single unsplit sub-lot in sync when parent qty/area is edited
     const existingSubs = await this.prisma.subJobCard.findMany({ where: { jobCardId: existing.id } });

@@ -59,7 +59,7 @@ export default function OrdersReportPage() {
   const exportCsv = () => {
     if (!Array.isArray(data) || data.length === 0) return;
     const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-    const headers = ['PO No', 'Customer', 'Product', 'Order Qty', 'PO Date', 'Expected Delivery', 'Status'];
+    const headers = ['PO No', 'Customer', 'Product', 'Order Qty (PCS)', 'Area (SQM)', 'WIP (PCS / SQM)', 'Pending (PCS / SQM)', 'Completed (PCS / SQM)', 'PO Date', 'Expected Delivery', 'Status'];
     const csvContent = [
       headers.map(esc).join(','),
       ...data.map((r) =>
@@ -68,6 +68,10 @@ export default function OrdersReportPage() {
           r.customer?.companyName || '',
           r.product?.name || '',
           r.orderQty || 0,
+          Number(r.orderAreaSqm || 0).toFixed(2),
+          `${r.wipPcbQty || 0} / ${Number(r.wipSqm || 0).toFixed(2)}`,
+          `${r.pendingPcbQty || 0} / ${Number(r.pendingSqm || 0).toFixed(2)}`,
+          `${r.completedPcbQty || 0} / ${Number(r.completedSqm || 0).toFixed(2)}`,
           r.poDate ? new Date(r.poDate).toLocaleDateString() : '',
           r.expectedDeliveryDate ? new Date(r.expectedDeliveryDate).toLocaleDateString() : '',
           r.status || '',
@@ -146,7 +150,7 @@ export default function OrdersReportPage() {
                 <th className="py-3.5 px-4 whitespace-nowrap">PO Number</th>
                 <th className="py-3.5 px-4">Customer Company</th>
                 <th className="py-3.5 px-4">Product Name</th>
-                <th className="py-3.5 px-4 text-right whitespace-nowrap">Order Qty</th>
+                <th className="py-3.5 px-4 text-right whitespace-nowrap">Order (PCB / SQM)</th>
                 <th className="py-3.5 px-4 whitespace-nowrap">PO Date</th>
                 <th className="py-3.5 px-4 whitespace-nowrap">Expected Delivery</th>
                 <th className="py-3.5 px-4 whitespace-nowrap">Status</th>
@@ -194,9 +198,14 @@ export default function OrdersReportPage() {
                       </div>
                     </td>
 
-                    {/* Order Qty */}
-                    <td className="py-3.5 px-4 text-right font-mono font-bold text-slate-900 whitespace-nowrap">
-                      {row.orderQty ? Number(row.orderQty).toLocaleString() : 0} <span className="text-[10px] font-normal text-slate-500">pcs</span>
+                    {/* Order Qty & SQM */}
+                    <td className="py-3.5 px-4 text-right font-mono whitespace-nowrap">
+                      <div className="font-bold text-slate-900">
+                        {row.orderQty ? Number(row.orderQty).toLocaleString() : 0} <span className="text-[10px] font-normal text-slate-500">pcs</span>
+                      </div>
+                      <div className="text-[10.5px] font-semibold text-emerald-700">
+                        {Number(row.orderAreaSqm || 0).toFixed(2)} Sqm
+                      </div>
                     </td>
 
                     {/* PO Date */}

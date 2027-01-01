@@ -43,11 +43,25 @@ export class RejectionsService {
     });
 
     const filterCategory = normalizeCategory(category);
-    if (!filterCategory) return records;
+    const scoped = filterCategory
+      ? records.filter((r) =>
+          resolveEffectiveJobCategory(r.subJobCard?.jobCard || {}) === filterCategory,
+        )
+      : records;
 
-    return records.filter((r) =>
-      resolveEffectiveJobCategory(r.subJobCard?.jobCard || {}) === filterCategory,
-    );
+    return scoped.map((r: any) => {
+      const jc = r.subJobCard?.jobCard;
+      const cardArea = Number(jc?.custPnlAreaSqm || jc?.prodPnlAreaSqm || 0);
+      const cardPcb = Number(jc?.totalPcbQty || jc?.custPnlQty || (jc?.prodPnlQty ? jc.prodPnlQty * 4 : 0) || jc?.totalQty || 0);
+      const rejectedAreaSqm =
+        cardArea > 0 && cardPcb > 0 && r.qtyRejected > 0
+          ? Number(((r.qtyRejected / cardPcb) * cardArea).toFixed(3))
+          : 0;
+      return {
+        ...r,
+        rejectedAreaSqm,
+      };
+    });
   }
 
   async setDisposition(movementId: string, dto: DispositionDto, user: any, expectedCategory?: string) {

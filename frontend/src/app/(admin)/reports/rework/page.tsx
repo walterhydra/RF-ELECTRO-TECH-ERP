@@ -53,13 +53,14 @@ export default function ReworkReportPage() {
   const exportCsv = () => {
     if (!Array.isArray(data) || data.length === 0) return;
     const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-    const headers = ['Sub Job Card', 'Parent Lot', 'Rework Qty (PCS)', 'Current Stage', 'Status'];
+    const headers = ['Sub Job Card', 'Parent Lot', 'Rework Qty (PCS)', 'Rework Area (SQM)', 'Current Stage', 'Status'];
     const csvContent = [
       headers.join(','),
       ...data.map((r) => [
         esc(r.subJobCardNo || ''),
         esc(getParentLot(r)),
         Number(r.totalPcbQty ?? r.qty ?? 0),
+        Number(r.areaSqm ?? r.custPnlAreaSqm ?? r.prodPnlAreaSqm ?? 0).toFixed(3),
         esc(getStageLabel(r)),
         esc(r.status || ''),
       ].join(','))
@@ -115,6 +116,21 @@ export default function ReworkReportPage() {
         </div>
       )}
 
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div className="bg-white border border-indigo-200 rounded-xl p-3.5 shadow-xs">
+          <div className="text-[10px] font-bold text-indigo-700 uppercase font-mono">Total Rework PCBs</div>
+          <div className="text-lg font-black text-indigo-950 font-mono mt-0.5">
+            {safeData.reduce((s, r) => s + Number(r.totalPcbQty ?? r.qty ?? 0), 0).toLocaleString()} PCBs
+          </div>
+        </div>
+        <div className="bg-white border border-emerald-200 rounded-xl p-3.5 shadow-xs">
+          <div className="text-[10px] font-bold text-emerald-700 uppercase font-mono">Total Rework Area (SQM)</div>
+          <div className="text-lg font-black text-emerald-950 font-mono mt-0.5">
+            {safeData.reduce((s, r) => s + Number(r.areaSqm ?? r.custPnlAreaSqm ?? r.prodPnlAreaSqm ?? 0), 0).toFixed(2)} Sqm
+          </div>
+        </div>
+      </div>
+
       <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-sm">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
@@ -122,7 +138,7 @@ export default function ReworkReportPage() {
               <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-mono uppercase tracking-wider text-slate-500">
                 <th className="py-3.5 px-4 whitespace-nowrap">Sub-Job Card</th>
                 <th className="py-3.5 px-4">Parent Lot</th>
-                <th className="py-3.5 px-4 text-right">Rework Qty</th>
+                <th className="py-3.5 px-4 text-right">Rework (PCB / SQM)</th>
                 <th className="py-3.5 px-4">Current Stage</th>
                 <th className="py-3.5 px-4 whitespace-nowrap">Status</th>
               </tr>
@@ -147,7 +163,10 @@ export default function ReworkReportPage() {
                   <tr key={row.id || i} className="hover:bg-slate-50/80 transition-colors">
                     <td className="py-3.5 px-4 font-mono font-bold text-slate-900 whitespace-nowrap">{row.subJobCardNo}</td>
                     <td className="py-3.5 px-4 font-mono text-slate-600">{getParentLot(row)}</td>
-                    <td className="py-3.5 px-4 text-right font-mono font-bold text-indigo-700">{Number(row.totalPcbQty ?? row.qty ?? 0).toLocaleString()} pcs</td>
+                    <td className="py-3.5 px-4 text-right font-mono">
+                      <div className="font-bold text-indigo-700">{Number(row.totalPcbQty ?? row.qty ?? 0).toLocaleString()} pcs</div>
+                      <div className="text-[10.5px] text-emerald-700 font-semibold">{Number(row.areaSqm ?? row.custPnlAreaSqm ?? row.prodPnlAreaSqm ?? 0).toFixed(2)} Sqm</div>
+                    </td>
                     <td className="py-3.5 px-4 font-semibold text-slate-900">{getStageLabel(row)}</td>
                     <td className="py-3.5 px-4 whitespace-nowrap">
                       <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200">

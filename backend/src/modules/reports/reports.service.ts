@@ -13,6 +13,31 @@ import {
 export class ReportsService {
   constructor(private prisma: PrismaService) { }
 
+  private getCanonicalAreaSqm(jc: any): number {
+    if (!jc) return 0;
+    if (jc.custPnlAreaSqm && Number(jc.custPnlAreaSqm) > 0) return Number(jc.custPnlAreaSqm);
+    if (jc.prodPnlAreaSqm && Number(jc.prodPnlAreaSqm) > 0) return Number(jc.prodPnlAreaSqm);
+    return 0;
+  }
+
+  private getCanonicalPcbQty(jc: any): number {
+    if (!jc) return 0;
+    if (jc.totalPcbQty && Number(jc.totalPcbQty) > 0) return Number(jc.totalPcbQty);
+    if (jc.custPnlQty && Number(jc.custPnlQty) > 0) return Number(jc.custPnlQty);
+    if (jc.prodPnlQty && Number(jc.prodPnlQty) > 0) return Number(jc.prodPnlQty) * 4;
+    if (jc.totalQty && Number(jc.totalQty) > 0) return Number(jc.totalQty);
+    return 0;
+  }
+
+  private scaleQtyToSqm(jc: any, qty: number): number {
+    const q = Number(qty || 0);
+    if (q <= 0 || !jc) return 0;
+    const area = this.getCanonicalAreaSqm(jc);
+    const totalPcb = this.getCanonicalPcbQty(jc);
+    if (area <= 0 || totalPcb <= 0) return 0;
+    return Number(((q / totalPcb) * area).toFixed(3));
+  }
+
   private normalizeStageSlug(name?: string | null): string {
     return String(name || '')
       .toLowerCase()
@@ -65,6 +90,12 @@ export class ReportsService {
               select: {
                 category: true,
                 rfePartCode: true,
+                totalQty: true,
+                totalPcbQty: true,
+                custPnlQty: true,
+                prodPnlQty: true,
+                custPnlAreaSqm: true,
+                prodPnlAreaSqm: true,
                 processFlowMaster: { select: { name: true, category: true } },
                 product: { select: { code: true, name: true, specCardNo: true } }
               }
@@ -96,20 +127,35 @@ export class ReportsService {
           stageName,
           totalRejected: 0,
           qtyRejected: 0,
+          totalRejectedSqm: 0,
+          qtyRejectedSqm: 0,
           totalScrapped: 0,
+          totalScrappedSqm: 0,
           totalReworked: 0,
+          totalReworkedSqm: 0,
           pendingReview: 0,
+          pendingReviewSqm: 0,
           reasons: {}
         };
       }
 
       const summary = summaryByStage[stageName];
+      const rejSqm = this.scaleQtyToSqm(r.subJobCard?.jobCard, r.qtyRejected);
       summary.totalRejected += r.qtyRejected;
       summary.qtyRejected += r.qtyRejected;
+      summary.totalRejectedSqm = Number((summary.totalRejectedSqm + rejSqm).toFixed(3));
+      summary.qtyRejectedSqm = summary.totalRejectedSqm;
 
-      if (r.qcReviewStatus === 'APPROVED_SCRAP') summary.totalScrapped += r.qtyRejected;
-      else if (r.qcReviewStatus === 'APPROVED_REWORK') summary.totalReworked += r.qtyRejected;
-      else summary.pendingReview += r.qtyRejected;
+      if (r.qcReviewStatus === 'APPROVED_SCRAP') {
+        summary.totalScrapped += r.qtyRejected;
+        summary.totalScrappedSqm = Number((summary.totalScrappedSqm + rejSqm).toFixed(3));
+      } else if (r.qcReviewStatus === 'APPROVED_REWORK') {
+        summary.totalReworked += r.qtyRejected;
+        summary.totalReworkedSqm = Number((summary.totalReworkedSqm + rejSqm).toFixed(3));
+      } else {
+        summary.pendingReview += r.qtyRejected;
+        summary.pendingReviewSqm = Number((summary.pendingReviewSqm + rejSqm).toFixed(3));
+      }
 
       if (r.rejectionReason) {
         summary.reasons[r.rejectionReason] = (summary.reasons[r.rejectionReason] || 0) + r.qtyRejected;
@@ -150,10 +196,21 @@ export class ReportsService {
       },
       orderBy: { createdAt: 'desc' }
     });
-    if (!filterCategory) return records;
-    return records.filter(
-      (r) => resolveEffectiveJobCategory(r.jobCard || {}) === filterCategory,
-    );
+    const filtered = !filterCategory
+      ? records
+      : records.filter(
+          (r) => resolveEffectiveJobCategory(r.jobCard || {}) === filterCategory,
+        );
+    return filtered.map((r: any) => {
+      const subPcb = Number(r.totalPcbQty ?? r.qty ?? 0);
+      const areaSqm = Number(
+        (r.custPnlAreaSqm || r.prodPnlAreaSqm || this.scaleQtyToSqm(r.jobCard, subPcb)).toFixed(3),
+      );
+      return {
+        ...r,
+        areaSqm,
+      };
+    });
   }
   async getDailyProduction(category?: string) {
     const filterCategory =
@@ -167,6 +224,12 @@ export class ReportsService {
               select: {
                 category: true,
                 rfePartCode: true,
+                totalQty: true,
+                totalPcbQty: true,
+                custPnlQty: true,
+                prodPnlQty: true,
+                custPnlAreaSqm: true,
+                prodPnlAreaSqm: true,
                 processFlowMaster: { select: { name: true, category: true } },
                 product: { select: { specCardNo: true } },
               },
@@ -197,14 +260,23 @@ export class ReportsService {
           qtyReceived: 0,
           qtyProcessed: 0,
           qtyForwarded: 0,
-          qtyRejected: 0
+          qtyRejected: 0,
+          sqmReceived: 0,
+          sqmProcessed: 0,
+          sqmForwarded: 0,
+          sqmRejected: 0,
         };
       }
 
+      const jc = m.subJobCard?.jobCard;
       dailyByStage[key].qtyReceived += m.qtyReceived;
       dailyByStage[key].qtyProcessed += m.qtyProcessed;
       dailyByStage[key].qtyForwarded += m.qtyForwarded;
       dailyByStage[key].qtyRejected += m.qtyRejected;
+      dailyByStage[key].sqmReceived = Number((dailyByStage[key].sqmReceived + this.scaleQtyToSqm(jc, m.qtyReceived)).toFixed(3));
+      dailyByStage[key].sqmProcessed = Number((dailyByStage[key].sqmProcessed + this.scaleQtyToSqm(jc, m.qtyProcessed)).toFixed(3));
+      dailyByStage[key].sqmForwarded = Number((dailyByStage[key].sqmForwarded + this.scaleQtyToSqm(jc, m.qtyForwarded)).toFixed(3));
+      dailyByStage[key].sqmRejected = Number((dailyByStage[key].sqmRejected + this.scaleQtyToSqm(jc, m.qtyRejected)).toFixed(3));
     }
 
     return Object.values(dailyByStage).sort((a: any, b: any) => b.date.localeCompare(a.date));
@@ -290,14 +362,32 @@ export class ReportsService {
         product: { select: { code: true, name: true, specCardNo: true } },
         processFlowMaster: { select: { name: true, category: true } },
         customerPO: { select: { poNo: true, customer: { select: { companyName: true } } } },
-        subJobCards: { select: { id: true } },
+        subJobCards: { select: { id: true, qtyRejected: true } },
       },
       orderBy: { createdAt: 'desc' }
     });
-    const enriched = cards.map((jc) => ({
-      ...jc,
-      category: resolveEffectiveJobCategory(jc),
-    }));
+    const rejLogs = await this.prisma.stageMovementLog.findMany({
+      where: { qtyRejected: { gt: 0 } },
+      select: { qtyRejected: true, subJobCard: { select: { jobCardId: true } } },
+    }).catch(() => []);
+    const rejByJcId = new Map<string, number>();
+    for (const rl of rejLogs) {
+      const jId = rl.subJobCard?.jobCardId;
+      if (!jId) continue;
+      rejByJcId.set(jId, (rejByJcId.get(jId) || 0) + (rl.qtyRejected || 0));
+    }
+    const enriched = cards.map((jc) => {
+      const rejectedPcbQty = rejByJcId.get(jc.id) || 0;
+      const areaSqm = Number(this.getCanonicalAreaSqm(jc).toFixed(2));
+      const rejectedSqm = Number(this.scaleQtyToSqm(jc, rejectedPcbQty).toFixed(3));
+      return {
+        ...jc,
+        areaSqm,
+        rejectedPcbQty,
+        rejectedSqm,
+        category: resolveEffectiveJobCategory(jc),
+      };
+    });
     if (!filterCategory) return enriched;
     return enriched.filter((jc) => jc.category === filterCategory);
   }
@@ -312,6 +402,12 @@ export class ReportsService {
             jobCardNo: true,
             category: true,
             rfePartCode: true,
+            totalQty: true,
+            totalPcbQty: true,
+            custPnlQty: true,
+            prodPnlQty: true,
+            custPnlAreaSqm: true,
+            prodPnlAreaSqm: true,
             processFlowMaster: { select: { name: true, category: true } },
             product: { select: { name: true, specCardNo: true } },
             customerPO: { select: { customer: { select: { companyName: true } } } },
@@ -322,6 +418,7 @@ export class ReportsService {
     });
     const enriched = dispatches.map((d) => ({
       ...d,
+      dispatchedSqm: Number(this.scaleQtyToSqm(d.jobCard, d.dispatchedQty).toFixed(2)),
       category: d.jobCard ? resolveEffectiveJobCategory(d.jobCard) : (normalizeCategory(d.category) || 'D'),
     }));
     if (!filterCategory) return enriched;
@@ -342,12 +439,61 @@ export class ReportsService {
             processFlow: { select: { name: true, category: true } },
           },
         },
-        jobCards: { select: { totalQty: true, status: true, category: true, rfePartCode: true } }
+        jobCards: {
+          select: {
+            totalQty: true,
+            totalPcbQty: true,
+            custPnlQty: true,
+            prodPnlQty: true,
+            custPnlAreaSqm: true,
+            prodPnlAreaSqm: true,
+            status: true,
+            category: true,
+            rfePartCode: true,
+          },
+        },
       },
       orderBy: { poDate: 'desc' }
     });
-    if (!filterCategory) return orders;
-    return orders.filter((po) => {
+    const enrichedOrders = orders.map((po) => {
+      const doneStatuses = new Set(['COMPLETED', 'READY_FOR_DISPATCH', 'DISPATCHED', 'DELIVERED']);
+      const wipStatuses = new Set(['LAUNCHED', 'IN_PROGRESS', 'ON_HOLD']);
+      let orderAreaSqm = 0;
+      let completedPcbQty = 0;
+      let completedSqm = 0;
+      let wipPcbQty = 0;
+      let wipSqm = 0;
+      let pendingPcbQty = 0;
+      let pendingSqm = 0;
+      for (const jc of po.jobCards || []) {
+        const pcb = this.getCanonicalPcbQty(jc);
+        const sqm = this.getCanonicalAreaSqm(jc);
+        const st = String(jc.status || '').toUpperCase();
+        orderAreaSqm += sqm;
+        if (doneStatuses.has(st)) {
+          completedPcbQty += pcb;
+          completedSqm += sqm;
+        } else if (wipStatuses.has(st)) {
+          wipPcbQty += pcb;
+          wipSqm += sqm;
+        } else {
+          pendingPcbQty += pcb;
+          pendingSqm += sqm;
+        }
+      }
+      return {
+        ...po,
+        orderAreaSqm: Number(orderAreaSqm.toFixed(2)),
+        completedPcbQty,
+        completedSqm: Number(completedSqm.toFixed(2)),
+        wipPcbQty,
+        wipSqm: Number(wipSqm.toFixed(2)),
+        pendingPcbQty,
+        pendingSqm: Number(pendingSqm.toFixed(2)),
+      };
+    });
+    if (!filterCategory) return enrichedOrders;
+    return enrichedOrders.filter((po) => {
       if (po.jobCards && po.jobCards.length > 0) {
         return po.jobCards.some(
           (jc) =>
@@ -596,6 +742,12 @@ export class ReportsService {
           select: {
             category: true,
             rfePartCode: true,
+            totalQty: true,
+            totalPcbQty: true,
+            custPnlQty: true,
+            prodPnlQty: true,
+            custPnlAreaSqm: true,
+            prodPnlAreaSqm: true,
             processFlowMaster: { select: { name: true, category: true } },
             product: { select: { specCardNo: true } },
           },
@@ -606,7 +758,12 @@ export class ReportsService {
       ? rawActiveSubCards.filter((c) => resolveEffectiveJobCategory(c.jobCard || {}) === filterCategory)
       : rawActiveSubCards;
 
-    const totalWipQty = activeSubCards.reduce((acc, card) => acc + card.qty, 0);
+    const totalWipQty = activeSubCards.reduce((acc, card) => acc + Number(card.totalPcbQty || card.qty || 0), 0);
+    const totalWipSqm = Number(
+      activeSubCards
+        .reduce((acc, card) => acc + Number(card.custPnlAreaSqm || card.prodPnlAreaSqm || this.scaleQtyToSqm(card.jobCard, card.totalPcbQty || card.qty || 0)), 0)
+        .toFixed(2),
+    );
 
     // 2. Active Job Cards Count & Today's launched count
     const rawActiveJobCards = await this.prisma.jobCard.findMany({
@@ -657,6 +814,12 @@ export class ReportsService {
                 jobCardNo: true,
                 category: true,
                 rfePartCode: true,
+                totalQty: true,
+                totalPcbQty: true,
+                custPnlQty: true,
+                prodPnlQty: true,
+                custPnlAreaSqm: true,
+                prodPnlAreaSqm: true,
                 processFlowMaster: { select: { name: true, category: true } },
                 product: { select: { name: true, specCardNo: true } },
               },
@@ -672,23 +835,30 @@ export class ReportsService {
       : rawMovementLogs;
 
     let totalProcessed = 0;
+    let totalProcessedSqm = 0;
     let totalRejected = 0;
+    let totalRejectedSqm = 0;
     const stageRejections: Record<string, number> = {};
-    const rejectionByJobCard: Record<string, { jobCardNo: string; productName: string; rejectedQty: number }> = {};
+    const rejectionByJobCard: Record<string, { jobCardNo: string; productName: string; rejectedQty: number; rejectedSqm: number }> = {};
 
     movementLogs.forEach(log => {
+      const jc = log.subJobCard?.jobCard;
       totalProcessed += log.qtyProcessed;
+      totalProcessedSqm += this.scaleQtyToSqm(jc, log.qtyProcessed);
       totalRejected += log.qtyRejected;
+      const rejSqm = this.scaleQtyToSqm(jc, log.qtyRejected);
+      totalRejectedSqm += rejSqm;
       if (log.qtyRejected > 0 && log.stage?.name) {
         stageRejections[log.stage.name] = (stageRejections[log.stage.name] || 0) + log.qtyRejected;
       }
-      if (log.qtyRejected > 0 && log.subJobCard?.jobCard) {
-        const jcNo = log.subJobCard.jobCard.jobCardNo;
-        const pName = log.subJobCard.jobCard.product?.name || '';
+      if (log.qtyRejected > 0 && jc) {
+        const jcNo = jc.jobCardNo;
+        const pName = jc.product?.name || '';
         if (!rejectionByJobCard[jcNo]) {
-          rejectionByJobCard[jcNo] = { jobCardNo: jcNo, productName: pName, rejectedQty: 0 };
+          rejectionByJobCard[jcNo] = { jobCardNo: jcNo, productName: pName, rejectedQty: 0, rejectedSqm: 0 };
         }
         rejectionByJobCard[jcNo].rejectedQty += log.qtyRejected;
+        rejectionByJobCard[jcNo].rejectedSqm = Number((rejectionByJobCard[jcNo].rejectedSqm + rejSqm).toFixed(3));
       }
     });
 
@@ -717,7 +887,12 @@ export class ReportsService {
 
     const stageLoadSummary = stages.map(stage => {
       const stageCards = activeSubCards.filter(c => c.currentStageId === stage.id);
-      const volume = stageCards.reduce((acc, c) => acc + c.qty, 0);
+      const volume = stageCards.reduce((acc, c) => acc + Number(c.totalPcbQty || c.qty || 0), 0);
+      const volumeSqm = Number(
+        stageCards
+          .reduce((acc, c) => acc + Number(c.custPnlAreaSqm || c.prodPnlAreaSqm || this.scaleQtyToSqm(c.jobCard, c.totalPcbQty || c.qty || 0)), 0)
+          .toFixed(2),
+      );
       const capacityPercent = Math.min(100, Math.round((volume / 5000) * 100));
       let status = 'Optimal';
       if (capacityPercent > 85) status = 'High Load';
@@ -727,6 +902,7 @@ export class ReportsService {
         stageName: stage.name,
         activeJobs: stageCards.length,
         volume,
+        volumeSqm,
         capacity: `${capacityPercent}%`,
         status
       };
@@ -791,6 +967,11 @@ export class ReportsService {
 
     return {
       totalWipQty,
+      totalWipSqm,
+      totalProductionQty: totalProcessed,
+      totalProductionSqm: Number(totalProcessedSqm.toFixed(2)),
+      totalRejectedQty: totalRejected,
+      totalRejectedSqm: Number(totalRejectedSqm.toFixed(2)),
       activeJobCardsCount: activeJobCards.length,
       launchedTodayCount: launchedToday,
       rejectionRatePercent: rejectionRate,
@@ -852,14 +1033,16 @@ export class ReportsService {
     const stageStatusTable = stages.map((stage) => {
       const lotsAtStage = activeLots.filter((l) => l.currentStageId === stage.id);
       const totalJobs = new Set(lotsAtStage.map((l) => l.jobCardId)).size;
+      const totalPcbQty = lotsAtStage.reduce((acc, l) => acc + Number(l.totalPcbQty || l.qty || 0), 0);
       const totalPnlQty = lotsAtStage.reduce((acc, l) => acc + (l.prodPnlQty || l.qty || 0), 0);
-      const totalSqm = Number(lotsAtStage.reduce((acc, l) => acc + (l.prodPnlAreaSqm || 0), 0).toFixed(2));
+      const totalSqm = Number(lotsAtStage.reduce((acc, l) => acc + (l.custPnlAreaSqm || l.prodPnlAreaSqm || 0), 0).toFixed(2));
       const currentWipSqm = totalSqm;
 
       return {
         stageId: stage.id,
         stageName: stage.name,
         totalJobs,
+        totalPcbQty,
         totalPnlQty,
         totalSqm,
         currentWipSqm,
@@ -904,8 +1087,9 @@ export class ReportsService {
         targetDate: jc.targetDate ? new Date(jc.targetDate).toISOString().split('T')[0] : 'N/A',
         daysOverdue,
         priority: jc.priority || 'NORMAL',
+        totalPcbQty: this.getCanonicalPcbQty(jc),
         prodPnlQty: jc.prodPnlQty || jc.totalQty || 0,
-        prodPnlAreaSqm: jc.prodPnlAreaSqm || 0,
+        prodPnlAreaSqm: this.getCanonicalAreaSqm(jc),
       };
     });
 
@@ -925,6 +1109,12 @@ export class ReportsService {
               select: {
                 category: true,
                 rfePartCode: true,
+                totalQty: true,
+                totalPcbQty: true,
+                custPnlQty: true,
+                prodPnlQty: true,
+                custPnlAreaSqm: true,
+                prodPnlAreaSqm: true,
                 processFlowMaster: { select: { name: true, category: true } },
                 product: { select: { specCardNo: true } },
               },
@@ -941,23 +1131,39 @@ export class ReportsService {
 
     let totalReworkCount = 0;
     let totalReworkQty = 0;
+    let totalReworkSqm = 0;
     let totalRejectionCount = 0;
     let totalRejectionQty = 0;
+    let totalRejectionSqm = 0;
     let totalProcessIssueCount = 0;
     let totalOtherCount = 0;
+    let totalProductionQty = 0;
+    let totalProductionSqm = 0;
 
     for (const m of dateMovements) {
+      const jc = m.subJobCard?.jobCard;
       const text = (m.remarks || '').toLowerCase();
       const isRejection = text.includes('rejection') || (m.qtyRejected || 0) > 0;
       const isRework = text.includes('rework') || m.isRework;
       const isProcessIssue = text.includes('process issue');
+      const isLaunch = m.remarkType === 'INITIAL_LAUNCH' || m.remarkType === 'JOB_CREATED';
+
+      if (!isLaunch && (m.qtyForwarded || m.qtyProcessed || 0) > 0) {
+        const fwd = m.qtyForwarded || m.qtyProcessed || 0;
+        totalProductionQty += fwd;
+        totalProductionSqm += this.scaleQtyToSqm(jc, fwd);
+      }
 
       if (isRejection) {
+        const rejQty = m.qtyRejected || 0;
         totalRejectionCount += 1;
-        totalRejectionQty += m.qtyRejected || 0;
+        totalRejectionQty += rejQty;
+        totalRejectionSqm += this.scaleQtyToSqm(jc, rejQty);
       } else if (isRework) {
+        const rwQty = m.qtyForwarded || m.qtyProcessed || 1;
         totalReworkCount += 1;
-        totalReworkQty += m.qtyForwarded || m.qtyProcessed || 1;
+        totalReworkQty += rwQty;
+        totalReworkSqm += this.scaleQtyToSqm(jc, rwQty);
       } else if (isProcessIssue) {
         totalProcessIssueCount += 1;
       } else {
@@ -965,9 +1171,56 @@ export class ReportsService {
       }
     }
 
+    const rawAllSummaryCards = await this.prisma.jobCard.findMany({
+      select: {
+        status: true,
+        category: true,
+        rfePartCode: true,
+        totalQty: true,
+        totalPcbQty: true,
+        custPnlQty: true,
+        prodPnlQty: true,
+        custPnlAreaSqm: true,
+        prodPnlAreaSqm: true,
+        processFlowMaster: { select: { name: true, category: true } },
+        product: { select: { specCardNo: true } },
+      },
+    }).catch(() => []);
+    const allSummaryCards = filterCategory
+      ? rawAllSummaryCards.filter((jc) => resolveEffectiveJobCategory(jc) === filterCategory)
+      : rawAllSummaryCards;
+    let pendingPcb = 0;
+    let pendingSqm = 0;
+    let wipPcb = 0;
+    let wipSqm = 0;
+    let completedPcb = 0;
+    let completedSqm = 0;
+    for (const jc of allSummaryCards) {
+      const st = String(jc.status || '').toUpperCase();
+      const pcb = this.getCanonicalPcbQty(jc);
+      const sqm = this.getCanonicalAreaSqm(jc);
+      if (['COMPLETED', 'READY_FOR_DISPATCH', 'DISPATCHED', 'DELIVERED'].includes(st)) {
+        completedPcb += pcb;
+        completedSqm += sqm;
+      } else if (['CREATED', 'NOT_LAUNCHED', 'UNLAUNCHED', 'PENDING_LAUNCH'].includes(st)) {
+        pendingPcb += pcb;
+        pendingSqm += sqm;
+      } else if (st !== 'CANCELLED') {
+        wipPcb += pcb;
+        wipSqm += sqm;
+      }
+    }
+
     return {
       selectedDate: startOfDay.toISOString().split('T')[0],
       overdelayDaysConfigured: overdelayDays,
+      summary: {
+        production: { pcb: totalProductionQty, sqm: Number(totalProductionSqm.toFixed(2)) },
+        rejection: { pcb: totalRejectionQty, sqm: Number(totalRejectionSqm.toFixed(2)) },
+        pending: { pcb: pendingPcb, sqm: Number(pendingSqm.toFixed(2)) },
+        wip: { pcb: wipPcb, sqm: Number(wipSqm.toFixed(2)) },
+        completed: { pcb: completedPcb, sqm: Number(completedSqm.toFixed(2)) },
+      },
       section1_stageStatusTable: stageStatusTable,
       section2_delayMonitoring: {
         overdueJobsCount: overdueJobs.length,
@@ -977,8 +1230,10 @@ export class ReportsService {
       section3_qualityLossMonitoring: {
         totalReworkCount,
         totalReworkQty,
+        totalReworkSqm: Number(totalReworkSqm.toFixed(2)),
         totalRejectionCount,
         totalRejectionQty,
+        totalRejectionSqm: Number(totalRejectionSqm.toFixed(2)),
         totalProcessIssueCount,
         totalOtherCount,
         totalMovementsOnDate: dateMovements.length,
@@ -1405,6 +1660,7 @@ export class ReportsService {
 
     let monthProcessedQty = 0;
     let monthRejectedQty = 0;
+    let monthRejectedSqm = 0;
     monthMovements.forEach((m: any) => {
       if (
         m.remarkType === 'INITIAL_LAUNCH' ||
@@ -1416,11 +1672,18 @@ export class ReportsService {
       const rejected = m.qtyRejected || 0;
       monthProcessedQty += processed;
       monthRejectedQty += rejected;
+      if (rejected > 0) {
+        monthRejectedSqm += this.scaleQtyToSqm(m.subJobCard?.jobCard, rejected);
+      }
     });
 
     // Plant-wide daily production = peak stage output throughput today
     const maxStageThroughput = Math.max(0, ...Object.values(stageWiseSqmMap));
     const totalTodayProductionSqm = Number(maxStageThroughput.toFixed(1));
+    const todayPeakStageEntry = Object.entries(stageWiseSqmMap).sort((a, b) => b[1] - a[1])[0];
+    const totalTodayProductionPcb = todayPeakStageEntry
+      ? (stageOutJobsMap[todayPeakStageEntry[0]] || []).reduce((sum, j) => sum + Number(j.qtyPcb || 0), 0)
+      : 0;
 
     // Plant-wide monthly production = physical volume of active/completed JobCards created this month in PostgreSQL DB
     const monthLaunchedCards = allJobCards.filter((jc: any) =>
@@ -1429,6 +1692,30 @@ export class ReportsService {
     );
     const monthLaunchedSqm = monthLaunchedCards.reduce((acc, jc) => acc + getJobCardAreaSqm(jc), 0);
     const totalMonthProductionSqm = Number(monthLaunchedSqm.toFixed(1));
+    const totalMonthProductionPcb = monthLaunchedCards.reduce((acc, jc) => acc + getMasterPcbQty(jc), 0);
+
+    // JobCard-level PCB & SQM breakdown for Pending Launch, Active WIP, and Completed
+    let totalPendingLaunchPcb = 0;
+    let totalPendingLaunchSqm = 0;
+    let totalPendingWipPcb = 0;
+    let totalCompletedPcb = 0;
+    let totalCompletedSqm = 0;
+    for (const jc of allJobCards as any[]) {
+      const st = String(jc.status || '').toUpperCase();
+      if (st === 'CANCELLED') continue;
+      const cardPcb = getMasterPcbQty(jc);
+      const cardArea = getJobCardAreaSqm(jc);
+      if (['COMPLETED', 'READY_FOR_DISPATCH', 'DISPATCHED', 'DELIVERED'].includes(st)) {
+        totalCompletedPcb += cardPcb;
+        totalCompletedSqm += cardArea;
+      } else if (['CREATED', 'NOT_LAUNCHED', 'UNLAUNCHED', 'PENDING_LAUNCH'].includes(st)) {
+        totalPendingLaunchPcb += cardPcb;
+        totalPendingLaunchSqm += cardArea;
+      } else {
+        totalPendingWipPcb += cardPcb;
+      }
+    }
+    const monthDispatchedPcb = (monthDispatches as any[]).reduce((acc, d) => acc + Number(d.dispatchedQty || 0), 0);
 
     // 7. Calculate Dispatches with exact PCB count divisor
     let monthDispatchedSqmCalc = 0;
@@ -1785,6 +2072,7 @@ export class ReportsService {
       const todaySqm = Number((stageStats.todaySqm || 0).toFixed(1));
       const achievementPercent = targetSqm > 0 ? Math.round((todaySqm / targetSqm) * 100) : 0;
       const outJobs = stageOutJobsMap[stage.id] || stageOutJobsMap[stageNameUpper] || stageOutJobsMap[stageCodeUpper] || [];
+      const todayPcb = outJobs.reduce((sum, j) => sum + Number(j.qtyPcb || 0), 0);
 
       return {
         rank: idx + 1,
@@ -1793,6 +2081,7 @@ export class ReportsService {
         shortCode: stage.code || cleanName.substring(0, 8).toUpperCase(),
         color: deptColors[idx % deptColors.length],
         todayProductionSqm: todaySqm,
+        todayProductionPcb: todayPcb,
         targetSqm: targetSqm,
         achievementPercent: achievementPercent,
         runningJobs: stageStats.running,
@@ -1884,6 +2173,12 @@ export class ReportsService {
               select: {
                 category: true,
                 rfePartCode: true,
+                totalQty: true,
+                totalPcbQty: true,
+                custPnlQty: true,
+                prodPnlQty: true,
+                custPnlAreaSqm: true,
+                prodPnlAreaSqm: true,
                 processFlowMaster: { select: { name: true, category: true } },
                 product: { select: { specCardNo: true } },
               },
@@ -1960,17 +2255,28 @@ export class ReportsService {
       kpis: {
         monthRejectionPercent: monthRejectionRate,
         monthRejectionTarget: 2.0,
+        monthRejectionPcb: monthRejectedQty,
+        monthRejectionSqm: Number(monthRejectedSqm.toFixed(2)),
         monthProductionSqm: totalMonthProductionSqm,
+        monthProductionPcb: totalMonthProductionPcb,
         monthProductionTarget: 4000,
         monthDispatchedSqm: monthDispatchedSqm,
+        monthDispatchedPcb: monthDispatchedPcb,
         monthPendingDispatchSqm: Math.max(0, Number((totalMonthProductionSqm - monthDispatchedSqm).toFixed(1))),
+        monthPendingDispatchPcb: Math.max(0, totalMonthProductionPcb - monthDispatchedPcb),
         avgJobDispatchDays,
         avgJobDispatchJobsCount,
         todayProductionSqm: totalTodayProductionSqm,
+        todayProductionPcb: totalTodayProductionPcb,
         todayTargetMin: todayTargetMin,
         todayTargetMax: todayTargetMax,
         totalPendingWipSqm: Number(totalPendingWipSqm.toFixed(1)),
+        totalPendingWipPcb: totalPendingWipPcb,
         totalPendingWipJobs: activeJobsList.length,
+        totalPendingLaunchPcb,
+        totalPendingLaunchSqm: Number(totalPendingLaunchSqm.toFixed(1)),
+        totalCompletedPcb,
+        totalCompletedSqm: Number(totalCompletedSqm.toFixed(1)),
         jobsOnHoldCount: heldJobsList.length,
         machinesBreakdownCount: machineBreakdowns.length,
       },

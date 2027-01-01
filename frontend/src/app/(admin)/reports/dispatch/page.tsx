@@ -56,7 +56,7 @@ export default function DispatchReportPage() {
   const exportCsv = () => {
     if (!Array.isArray(data) || data.length === 0) return;
     const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-    const headers = ['Dispatch No', 'Job Card No', 'Customer', 'Vehicle / LR No', 'Qty Dispatched', 'Status', 'Date'];
+    const headers = ['Dispatch No', 'Job Card No', 'Customer', 'Vehicle / LR No', 'Qty Dispatched (PCS)', 'Dispatched Area (SQM)', 'Status', 'Date'];
     const csvContent = [
       headers.join(','),
       ...data.map((r) => [
@@ -65,6 +65,7 @@ export default function DispatchReportPage() {
         esc(getCustomerName(r)),
         esc(r.vehicleNo || r.trackingLrNo || ''),
         getQtyDispatched(r),
+        Number(r.dispatchedSqm ?? 0).toFixed(2),
         esc(getDispatchStatus(r)),
         esc(getDispatchDate(r) ? new Date(getDispatchDate(r)).toLocaleDateString('en-GB') : ''),
       ].join(','))
@@ -120,6 +121,21 @@ export default function DispatchReportPage() {
         </div>
       )}
 
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div className="bg-white border border-amber-200 rounded-xl p-3.5 shadow-xs">
+          <div className="text-[10px] font-bold text-amber-700 uppercase font-mono">Total Dispatched PCBs</div>
+          <div className="text-lg font-black text-amber-950 font-mono mt-0.5">
+            {safeData.reduce((s, r) => s + getQtyDispatched(r), 0).toLocaleString()} PCBs
+          </div>
+        </div>
+        <div className="bg-white border border-emerald-200 rounded-xl p-3.5 shadow-xs">
+          <div className="text-[10px] font-bold text-emerald-700 uppercase font-mono">Total Dispatched Area (SQM)</div>
+          <div className="text-lg font-black text-emerald-950 font-mono mt-0.5">
+            {safeData.reduce((s, r) => s + Number(r.dispatchedSqm ?? 0), 0).toFixed(2)} Sqm
+          </div>
+        </div>
+      </div>
+
       <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-sm">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
@@ -128,7 +144,7 @@ export default function DispatchReportPage() {
                 <th className="py-3.5 px-4 whitespace-nowrap">Challan / Gate Pass #</th>
                 <th className="py-3.5 px-4">Customer Company</th>
                 <th className="py-3.5 px-4">Vehicle / LR #</th>
-                <th className="py-3.5 px-4 text-right">Dispatched Qty</th>
+                <th className="py-3.5 px-4 text-right">Dispatched (PCB / SQM)</th>
                 <th className="py-3.5 px-4 whitespace-nowrap">Status</th>
               </tr>
             </thead>
@@ -153,7 +169,10 @@ export default function DispatchReportPage() {
                     <td className="py-3.5 px-4 font-mono font-bold text-slate-900 whitespace-nowrap">{row.dispatchNo}</td>
                     <td className="py-3.5 px-4 font-semibold text-slate-900">{getCustomerName(row)}</td>
                     <td className="py-3.5 px-4 font-mono text-slate-600">{row.vehicleNo || row.trackingLrNo || '—'}</td>
-                    <td className="py-3.5 px-4 text-right font-mono font-bold text-amber-800">{getQtyDispatched(row).toLocaleString()} pcs</td>
+                    <td className="py-3.5 px-4 text-right font-mono">
+                      <div className="font-bold text-amber-800">{getQtyDispatched(row).toLocaleString()} pcs</div>
+                      <div className="text-[10.5px] text-emerald-700 font-semibold">{Number(row.dispatchedSqm ?? 0).toFixed(2)} Sqm</div>
+                    </td>
                     <td className="py-3.5 px-4 whitespace-nowrap">
                       <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         {getDispatchStatus(row)}

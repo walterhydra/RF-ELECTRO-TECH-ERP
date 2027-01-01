@@ -51,6 +51,7 @@ interface PendingRejection {
     code: string;
   };
   qtyRejected: number;
+  rejectedAreaSqm?: number;
   rejectionReason: string;
   remarks: string;
   createdBy: {
@@ -188,6 +189,7 @@ export default function RejectionsPage() {
   );
 
   const totalPendingQty = rejections.reduce((acc, curr) => acc + curr.qtyRejected, 0);
+  const totalPendingSqm = rejections.reduce((acc, curr) => acc + Number(curr.rejectedAreaSqm || 0), 0);
 
   return (
     <div className="space-y-6 p-6 max-w-[1400px] mx-auto pb-16 bg-slate-100 min-h-screen text-slate-900 font-sans">
@@ -247,7 +249,7 @@ export default function RejectionsPage() {
           </div>
           <div>
             <p className="text-xs font-medium text-slate-500">Total Defect Qty</p>
-            <p className="text-lg font-bold text-rose-700 mt-0.5">{totalPendingQty} PCS</p>
+            <p className="text-lg font-bold text-rose-700 mt-0.5">{totalPendingQty.toLocaleString()} PCBs • {totalPendingSqm.toFixed(2)} Sqm</p>
           </div>
         </div>
 
@@ -350,6 +352,9 @@ export default function RejectionsPage() {
                     <span className="px-2 py-0.5 rounded bg-rose-50 border border-rose-200 inline-block">
                       {r.qtyRejected} pcs
                     </span>
+                    <div className="text-[10.5px] font-semibold text-rose-600/80 mt-0.5">
+                      {Number(r.rejectedAreaSqm || 0).toFixed(2)} Sqm
+                    </div>
                   </td>
 
                   {/* Defect Reason & Remarks */}

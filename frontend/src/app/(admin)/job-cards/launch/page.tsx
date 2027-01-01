@@ -55,6 +55,8 @@ export default function JobCardLaunchPage() {
     priority: 'NORMAL' as 'MOST URGENT' | 'HIGH' | 'NORMAL',
     totalPcbQty: 0,
     prodPnlAreaSqm: 0,
+    lengthMm: 0,
+    widthMm: 0,
     jobFlowSelection: 'PF-01',
   });
 
@@ -101,7 +103,6 @@ export default function JobCardLaunchPage() {
   }, []);
 
   const [photoPreview, setPhotoPreview] = useState<string | null>(null);
-  const [unitPcbAreaSqm, setUnitPcbAreaSqm] = useState<number>(0.28125);
 
   const showToastMsg = (message: string, type: 'success' | 'error' = 'success') => {
     setToast({ type, message });
@@ -129,7 +130,11 @@ export default function JobCardLaunchPage() {
     }
 
     const totalPcbQty = Number(launchForm.totalPcbQty);
-    const prodPnlAreaSqm = Number(launchForm.prodPnlAreaSqm);
+    const lenMm = Number(launchForm.lengthMm) || 0;
+    const widMm = Number(launchForm.widthMm) || 0;
+    const areaPerPcb = lenMm > 0 && widMm > 0 ? (lenMm * widMm) / 1_000_000 : 0;
+    const prodPnlAreaSqm = areaPerPcb > 0 ? Number((areaPerPcb * totalPcbQty).toFixed(2)) : Number(launchForm.prodPnlAreaSqm);
+    const pcbSizeStr = lenMm > 0 && widMm > 0 ? `${lenMm} X ${widMm} MM` : '';
     const parsedTargetDate = launchForm.targetDate ? new Date(launchForm.targetDate) : null;
     if (!Number.isFinite(totalPcbQty) || totalPcbQty <= 0) {
       showToastMsg('Please enter a valid Total PCB Qty greater than 0.', 'error');
@@ -150,10 +155,11 @@ export default function JobCardLaunchPage() {
       const payload = {
         category: selectedCat,
         expectedCategory: selectedCat,
-        jobCardNo: launchForm.jobCardNo,
-        customerPartNo: launchForm.customerPartNo,
-        rfePartCode: launchForm.rfePartCode,
-        customerCode: launchForm.customerCode,
+        jobCardNo: (launchForm.jobCardNo || '').trim().toUpperCase(),
+        customerPartNo: (launchForm.customerPartNo || '').trim().toUpperCase(),
+        rfePartCode: (launchForm.rfePartCode || '').trim().toUpperCase(),
+        customerCode: (launchForm.customerCode || '').trim().toUpperCase(),
+        pcbSize: pcbSizeStr,
         launchedAt: launchForm.launchedAt && !isNaN(new Date(launchForm.launchedAt).getTime())
           ? new Date(launchForm.launchedAt).toISOString()
           : new Date().toISOString(),
@@ -423,8 +429,8 @@ export default function JobCardLaunchPage() {
                     type="text"
                     required
                     value={launchForm.jobCardNo}
-                    onChange={(e) => setLaunchForm({ ...launchForm, jobCardNo: e.target.value })}
-                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 font-mono font-bold text-amber-400 text-sm focus:outline-none focus:border-amber-400"
+                    onChange={(e) => setLaunchForm({ ...launchForm, jobCardNo: e.target.value.toUpperCase() })}
+                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 font-mono font-bold uppercase text-amber-400 text-sm focus:outline-none focus:border-amber-400"
                     placeholder="26-27-1729"
                   />
                 </div>
@@ -460,9 +466,9 @@ export default function JobCardLaunchPage() {
                     type="text"
                     required
                     value={launchForm.customerPartNo}
-                    onChange={(e) => setLaunchForm({ ...launchForm, customerPartNo: e.target.value })}
-                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 font-bold text-white focus:outline-none focus:border-amber-400"
-                    placeholder="Customer Part Number"
+                    onChange={(e) => setLaunchForm({ ...launchForm, customerPartNo: e.target.value.toUpperCase() })}
+                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 font-bold uppercase text-white focus:outline-none focus:border-amber-400"
+                    placeholder="CUSTOMER PART NUMBER"
                   />
                 </div>
 
@@ -472,13 +478,13 @@ export default function JobCardLaunchPage() {
                     type="text"
                     required
                     value={launchForm.rfePartCode}
-                    onChange={(e) => setLaunchForm({ ...launchForm, rfePartCode: e.target.value })}
-                    className={`w-full bg-slate-950 border rounded-xl px-3.5 py-2.5 font-mono font-bold focus:outline-none ${
+                    onChange={(e) => setLaunchForm({ ...launchForm, rfePartCode: e.target.value.toUpperCase() })}
+                    className={`w-full bg-slate-950 border rounded-xl px-3.5 py-2.5 font-mono font-bold uppercase focus:outline-none ${
                       launchForm.rfePartCode.trim() && detectCategoryFromPartCode(launchForm.rfePartCode) !== launchForm.category
                         ? 'border-rose-500 text-rose-300 focus:border-rose-400'
                         : 'border-slate-700 text-amber-300 focus:border-amber-400'
                     }`}
-                    placeholder={`Must start with ${launchForm.category} (e.g. ${launchForm.category}3625)`}
+                    placeholder={`MUST START WITH ${launchForm.category} (E.G. ${launchForm.category}3625)`}
                   />
                   {launchForm.rfePartCode.trim() && detectCategoryFromPartCode(launchForm.rfePartCode) !== launchForm.category && (
                     <p className="text-[11px] font-bold text-rose-400 mt-1">{CATEGORY_MISMATCH_ERROR}</p>
@@ -491,15 +497,108 @@ export default function JobCardLaunchPage() {
                     type="text"
                     required
                     value={launchForm.customerCode}
-                    onChange={(e) => setLaunchForm({ ...launchForm, customerCode: e.target.value })}
-                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 font-bold text-white focus:outline-none focus:border-amber-400"
-                    placeholder="e.g. CUST-001"
+                    onChange={(e) => setLaunchForm({ ...launchForm, customerCode: e.target.value.toUpperCase() })}
+                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 font-bold uppercase text-white focus:outline-none focus:border-amber-400"
+                    placeholder="E.G. CUST-001"
                   />
                 </div>
               </div>
 
-              {/* Grid 3: Priority, Total PCB Qty, Total PCB Area (Sqm), Flow Selection */}
-              <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+              {/* Grid 3: PCB Size & Automatic SQM Calculation */}
+              {(() => {
+                const lenMm = Number(launchForm.lengthMm) || 0;
+                const widMm = Number(launchForm.widthMm) || 0;
+                const qty = Number(launchForm.totalPcbQty) || 0;
+                const areaPerPcb = lenMm > 0 && widMm > 0 ? (lenMm * widMm) / 1_000_000 : 0;
+                const totalSqm = areaPerPcb > 0 ? Number((areaPerPcb * qty).toFixed(2)) : Number(launchForm.prodPnlAreaSqm || 0);
+                return (
+                  <div className="space-y-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-5 gap-3">
+                      <div>
+                        <label className="block font-bold text-slate-300 mb-1">Length (mm) *</label>
+                        <input
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          required
+                          value={launchForm.lengthMm || ''}
+                          onChange={(e) => {
+                            const nextLen = parseFloat(e.target.value) || 0;
+                            const nextAreaPer = nextLen > 0 && widMm > 0 ? (nextLen * widMm) / 1_000_000 : 0;
+                            setLaunchForm({
+                              ...launchForm,
+                              lengthMm: nextLen,
+                              prodPnlAreaSqm: Number((nextAreaPer * qty).toFixed(2)),
+                            });
+                          }}
+                          className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 font-mono font-bold text-white focus:outline-none focus:border-amber-400"
+                          placeholder="250.00"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block font-bold text-slate-300 mb-1">Width (mm) *</label>
+                        <input
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          required
+                          value={launchForm.widthMm || ''}
+                          onChange={(e) => {
+                            const nextWid = parseFloat(e.target.value) || 0;
+                            const nextAreaPer = lenMm > 0 && nextWid > 0 ? (lenMm * nextWid) / 1_000_000 : 0;
+                            setLaunchForm({
+                              ...launchForm,
+                              widthMm: nextWid,
+                              prodPnlAreaSqm: Number((nextAreaPer * qty).toFixed(2)),
+                            });
+                          }}
+                          className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 font-mono font-bold text-white focus:outline-none focus:border-amber-400"
+                          placeholder="180.00"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block font-bold text-blue-300 mb-1">Area per PCB</label>
+                        <div className="w-full h-[42px] bg-blue-950/60 border border-blue-500/40 rounded-xl px-3.5 flex items-center justify-center font-mono font-bold text-blue-200">
+                          {areaPerPcb.toFixed(4)} m²
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="block font-black text-amber-400 mb-1">Total Quantity (PCBs) *</label>
+                        <input
+                          type="number"
+                          required
+                          min="1"
+                          value={launchForm.totalPcbQty || ''}
+                          onChange={(e) => {
+                            const q = Number(e.target.value) || 0;
+                            setLaunchForm({
+                              ...launchForm,
+                              totalPcbQty: q,
+                              prodPnlAreaSqm: Number((areaPerPcb * q).toFixed(2)),
+                            });
+                          }}
+                          className="w-full bg-amber-500/10 border-2 border-amber-400 rounded-xl px-3.5 py-2.5 font-black text-amber-300 text-sm focus:outline-none font-mono"
+                          placeholder="160"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block font-black text-emerald-400 mb-1">Total Area (SQM)</label>
+                        <div className="w-full h-[42px] bg-emerald-950/60 border border-emerald-500/50 rounded-xl px-3.5 flex items-center justify-center font-mono font-black text-emerald-300 text-sm">
+                          {totalSqm.toFixed(2)} m²
+                        </div>
+                      </div>
+                    </div>
+
+                  </div>
+                );
+              })()}
+
+              {/* Grid 4: Priority & Flow Selection */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block font-bold text-slate-300 mb-1">Priority *</label>
                   <select
@@ -511,51 +610,6 @@ export default function JobCardLaunchPage() {
                     <option value="HIGH">HIGH</option>
                     <option value="NORMAL">NORMAL</option>
                   </select>
-                </div>
-
-                <div>
-                  <label className="block font-black text-amber-400 mb-1">Total PCB Qty *</label>
-                  <input
-                    type="number"
-                    required
-                    value={launchForm.totalPcbQty || ''}
-                    onChange={(e) => {
-                      const q = Number(e.target.value) || 0;
-                      const calculatedArea = Number((q * unitPcbAreaSqm).toFixed(2));
-                      setLaunchForm({
-                        ...launchForm,
-                        totalPcbQty: q,
-                        prodPnlAreaSqm: calculatedArea,
-                      });
-                    }}
-                    className="w-full bg-amber-500/10 border-2 border-amber-400 rounded-xl px-3.5 py-2.5 font-black text-amber-300 text-sm focus:outline-none font-mono"
-                    placeholder="160"
-                  />
-                </div>
-
-                <div>
-                  <label className="block font-black text-amber-400 mb-1">Total PCB Area (Sqm) *</label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    required
-                    value={launchForm.prodPnlAreaSqm || ''}
-                    onChange={(e) => {
-                      const a = Number(e.target.value) || 0;
-                      const newUnitArea = launchForm.totalPcbQty > 0 ? a / launchForm.totalPcbQty : 0.28125;
-                      setUnitPcbAreaSqm(newUnitArea);
-                      setLaunchForm({
-                        ...launchForm,
-                        prodPnlAreaSqm: a,
-                      });
-                    }}
-                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 font-bold text-white font-mono focus:border-amber-400 focus:outline-none"
-                    placeholder="45"
-                  />
-                  <p className="text-[10px] font-semibold text-amber-400 mt-1 flex items-center gap-1">
-                    <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse"></span>
-                    Auto-calculated: {launchForm.totalPcbQty || 0} PCBs × {unitPcbAreaSqm.toFixed(4)} Sqm/PCB
-                  </p>
                 </div>
 
                 <div>

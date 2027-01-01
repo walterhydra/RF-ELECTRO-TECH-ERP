@@ -42,6 +42,9 @@ export default function RejectionsReportPage() {
   const getQtyRejected = (r: any) =>
     Number(r?.qtyRejected ?? r?.totalRejected ?? 0);
 
+  const getSqmRejected = (r: any) =>
+    Number(r?.qtyRejectedSqm ?? r?.totalRejectedSqm ?? 0);
+
   const getReasonText = (r: any) => {
     if (r?.reason) return r.reason;
     const entries = Object.entries(r?.reasons || {}) as Array<[string, number]>;
@@ -52,16 +55,20 @@ export default function RejectionsReportPage() {
   const exportCsv = () => {
     if (!Array.isArray(data) || data.length === 0) return;
     const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-    const headers = ['Stage Code', 'Stage Name', 'Total Rejected (PCS)', 'Scrapped', 'Reworked', 'Pending Review', 'Defect Reason'];
+    const headers = ['Stage Code', 'Stage Name', 'Total Rejected (PCS)', 'Total Rejected (SQM)', 'Scrapped (PCS)', 'Scrapped (SQM)', 'Reworked (PCS)', 'Reworked (SQM)', 'Pending Review (PCS)', 'Pending Review (SQM)', 'Defect Reason'];
     const csvContent = [
       headers.join(','),
       ...data.map((r) => [
         esc(r.stageCode || 'QC'),
         esc(r.stageName || ''),
         getQtyRejected(r),
+        getSqmRejected(r).toFixed(3),
         Number(r.totalScrapped ?? 0),
+        Number(r.totalScrappedSqm ?? 0).toFixed(3),
         Number(r.totalReworked ?? 0),
+        Number(r.totalReworkedSqm ?? 0).toFixed(3),
         Number(r.pendingReview ?? 0),
+        Number(r.pendingReviewSqm ?? 0).toFixed(3),
         esc(getReasonText(r)),
       ].join(','))
     ].join('\n');
@@ -116,6 +123,29 @@ export default function RejectionsReportPage() {
         </div>
       )}
 
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="bg-white border border-rose-200 rounded-xl p-3.5 shadow-xs">
+          <div className="text-[10px] font-bold text-rose-700 uppercase font-mono">Total Rejected</div>
+          <div className="text-base font-black text-rose-950 font-mono mt-0.5">{safeData.reduce((s, r) => s + getQtyRejected(r), 0).toLocaleString()} PCBs</div>
+          <div className="text-xs font-bold text-rose-700 font-mono">{safeData.reduce((s, r) => s + getSqmRejected(r), 0).toFixed(2)} Sqm</div>
+        </div>
+        <div className="bg-white border border-slate-200 rounded-xl p-3.5 shadow-xs">
+          <div className="text-[10px] font-bold text-slate-600 uppercase font-mono">Scrapped</div>
+          <div className="text-base font-black text-slate-900 font-mono mt-0.5">{safeData.reduce((s, r) => s + Number(r.totalScrapped || 0), 0).toLocaleString()} PCBs</div>
+          <div className="text-xs font-bold text-slate-600 font-mono">{safeData.reduce((s, r) => s + Number(r.totalScrappedSqm || 0), 0).toFixed(2)} Sqm</div>
+        </div>
+        <div className="bg-white border border-indigo-200 rounded-xl p-3.5 shadow-xs">
+          <div className="text-[10px] font-bold text-indigo-700 uppercase font-mono">Reworked</div>
+          <div className="text-base font-black text-indigo-950 font-mono mt-0.5">{safeData.reduce((s, r) => s + Number(r.totalReworked || 0), 0).toLocaleString()} PCBs</div>
+          <div className="text-xs font-bold text-indigo-700 font-mono">{safeData.reduce((s, r) => s + Number(r.totalReworkedSqm || 0), 0).toFixed(2)} Sqm</div>
+        </div>
+        <div className="bg-white border border-amber-200 rounded-xl p-3.5 shadow-xs">
+          <div className="text-[10px] font-bold text-amber-700 uppercase font-mono">Pending QC Review</div>
+          <div className="text-base font-black text-amber-950 font-mono mt-0.5">{safeData.reduce((s, r) => s + Number(r.pendingReview || 0), 0).toLocaleString()} PCBs</div>
+          <div className="text-xs font-bold text-amber-700 font-mono">{safeData.reduce((s, r) => s + Number(r.pendingReviewSqm || 0), 0).toFixed(2)} Sqm</div>
+        </div>
+      </div>
+
       <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-sm">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
@@ -123,21 +153,22 @@ export default function RejectionsReportPage() {
               <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-mono uppercase tracking-wider text-slate-500">
                 <th className="py-3.5 px-4 whitespace-nowrap">Stage Code</th>
                 <th className="py-3.5 px-4">Stage Name</th>
-                <th className="py-3.5 px-4 text-right">Total Rejected</th>
+                <th className="py-3.5 px-4 text-right">Rejected (PCB / SQM)</th>
+                <th className="py-3.5 px-4 text-right">Pending QC (PCB / SQM)</th>
                 <th className="py-3.5 px-4">Defect Reason</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-xs">
               {loading ? (
                 <tr>
-                  <td colSpan={4} className="py-12 text-center text-slate-400">
+                  <td colSpan={5} className="py-12 text-center text-slate-400">
                     <RefreshCw className="w-6 h-6 animate-spin text-rose-500 mx-auto mb-2" />
                     <p className="font-medium text-xs">Loading rejection report data...</p>
                   </td>
                 </tr>
               ) : safeData.length === 0 ? (
                 <tr>
-                  <td colSpan={4} className="py-12 text-center text-slate-400">
+                  <td colSpan={5} className="py-12 text-center text-slate-400">
                     <PieChart className="w-8 h-8 text-slate-300 mx-auto mb-2" />
                     <p className="font-medium text-sm">No rejection logs recorded.</p>
                   </td>
@@ -149,7 +180,14 @@ export default function RejectionsReportPage() {
                       <span className="px-2 py-0.5 rounded bg-slate-100 border border-slate-200">{row.stageCode || 'QC'}</span>
                     </td>
                     <td className="py-3.5 px-4 font-semibold text-slate-900">{row.stageName}</td>
-                    <td className="py-3.5 px-4 text-right font-mono font-bold text-rose-700">{getQtyRejected(row).toLocaleString()} pcs</td>
+                    <td className="py-3.5 px-4 text-right font-mono text-rose-700">
+                      <div className="font-bold">{getQtyRejected(row).toLocaleString()} pcs</div>
+                      <div className="text-[10.5px] text-rose-600/80">{getSqmRejected(row).toFixed(2)} Sqm</div>
+                    </td>
+                    <td className="py-3.5 px-4 text-right font-mono text-amber-700">
+                      <div className="font-bold">{Number(row.pendingReview || 0).toLocaleString()} pcs</div>
+                      <div className="text-[10.5px] text-amber-600/80">{Number(row.pendingReviewSqm || 0).toFixed(2)} Sqm</div>
+                    </td>
                     <td className="py-3.5 px-4 text-slate-700">{getReasonText(row)}</td>
                   </tr>
                 ))

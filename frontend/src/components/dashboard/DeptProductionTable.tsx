@@ -239,6 +239,11 @@ export const DeptProductionTable: React.FC<DeptProductionTableProps> = ({ data, 
                   <span className="font-medium text-slate-400">Output:</span>
                   <strong className="text-slate-900 font-mono font-bold">{dept.todayProductionSqm}</strong>
                   <span className="text-slate-400 font-mono text-[10.5px]">/ {dept.targetSqm} m²</span>
+                  {Number(dept.todayProductionPcb ?? (dept.outJobs || []).reduce((s, j) => s + Number(j.qtyPcb || 0), 0)) > 0 && (
+                    <span className="text-indigo-700 font-mono font-bold text-[10px] ml-1">
+                      ({Number(dept.todayProductionPcb ?? (dept.outJobs || []).reduce((s, j) => s + Number(j.qtyPcb || 0), 0)).toLocaleString()} pcs)
+                    </span>
+                  )}
                 </div>
 
                 <div className="flex items-center gap-2 font-mono text-[10.5px]">
@@ -359,16 +364,15 @@ export const DeptProductionTable: React.FC<DeptProductionTableProps> = ({ data, 
                       </div>
                     </td>
 
-                    {/* Today Sqm */}
+                    {/* Today Sqm + PCB */}
                     <td className="py-2 px-2 text-right font-mono whitespace-nowrap">
                       <div className="font-bold text-slate-900">
                         {dept.todayProductionSqm} <span className="text-[10px] text-slate-500 font-normal">m²</span>
                       </div>
-                      {hasOutJobs && (
-                        <div className="text-[9.5px] text-indigo-600 font-sans font-medium">
-                          {outCount} {outCount === 1 ? 'job' : 'jobs'} out
-                        </div>
-                      )}
+                      <div className="text-[9.5px] text-indigo-600 font-mono font-semibold">
+                        {Number(dept.todayProductionPcb ?? (dept.outJobs || []).reduce((s, j) => s + Number(j.qtyPcb || 0), 0)).toLocaleString()} pcs
+                        {hasOutJobs ? ` • ${outCount} out` : ''}
+                      </div>
                     </td>
 
                     {/* Target Sqm */}

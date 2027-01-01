@@ -219,24 +219,24 @@ export default function ReportsPage() {
           const rejVal = String(summary.rejectionRatePercent ?? summary.rejectionRate ?? '0.00').replace('%', '');
           statsMap['rejections'] = {
             stat: `${rejVal}%`,
-            trend: 'Live Rate',
+            trend: `${Number(summary.totalRejectedQty || 0).toLocaleString()} PCBs • ${Number(summary.totalRejectedSqm || 0).toFixed(2)} Sqm`,
             isPositive: Number(rejVal || 0) <= 2.5,
           };
           statsMap['wip'] = {
-            stat: `${(summary.totalWipQty || 0).toLocaleString()} PCS`,
-            trend: `${summary.activeJobCardsCount ?? summary.activeJobCards?.length ?? 0} Active Lots`,
+            stat: `${(summary.totalWipQty || 0).toLocaleString()} PCBs`,
+            trend: `${Number(summary.totalWipSqm || 0).toFixed(1)} Sqm • ${summary.activeJobCardsCount ?? 0} Lots`,
             isPositive: true,
           };
         }
         if (liveDash) {
           statsMap['daily-production'] = {
             stat: `${liveDash.kpis?.todayProductionSqm || 0} SQM`,
-            trend: `Min: ${liveDash.kpis?.todayTargetMin || 150} SQM`,
+            trend: `${Number(liveDash.kpis?.todayProductionPcb || 0).toLocaleString()} PCBs Today`,
             isPositive: (liveDash.kpis?.todayProductionSqm || 0) >= (liveDash.kpis?.todayTargetMin || 150),
           };
           statsMap['department-analysis'] = {
             stat: `${liveDash.kpis?.monthProductionSqm || 0} SQM`,
-            trend: `${liveDash.kpis?.todayProductionSqm || 0} Today`,
+            trend: `${Number(liveDash.kpis?.monthProductionPcb || 0).toLocaleString()} PCBs (Month)`,
             isPositive: true,
           };
           statsMap['orders'] = {
@@ -246,7 +246,7 @@ export default function ReportsPage() {
           };
           statsMap['dispatch'] = {
             stat: `${liveDash.kpis?.monthDispatchedSqm || 0} SQM`,
-            trend: `${liveDash.todayDispatchedSqm ?? liveDash.kpis?.todayDispatchedSqm ?? 0} Today`,
+            trend: `${Number(liveDash.kpis?.monthDispatchedPcb || 0).toLocaleString()} PCBs (Month)`,
             isPositive: true,
           };
         }
@@ -260,9 +260,12 @@ export default function ReportsPage() {
         const totalRework = Array.isArray(rejSummary)
           ? rejSummary.reduce((acc: number, s: any) => acc + (s.totalReworked || 0), 0)
           : 0;
+        const totalReworkSqm = Array.isArray(rejSummary)
+          ? rejSummary.reduce((acc: number, s: any) => acc + Number(s.totalReworkedSqm || 0), 0)
+          : 0;
         statsMap['rework'] = {
-          stat: `${totalRework} PCS`,
-          trend: 'Active Queue',
+          stat: `${totalRework} PCBs`,
+          trend: `${totalReworkSqm.toFixed(2)} Sqm`,
           isPositive: true,
         };
         statsMap['job-cards'] = {
@@ -282,10 +285,13 @@ export default function ReportsPage() {
           if (Array.isArray(dailyProd)) {
             dailyProd.forEach((dp: any) => {
               const key = (dp.stageName || '').toLowerCase().trim();
-              const existing = stageProdMap.get(key) || { received: 0, processed: 0, rejected: 0 };
+              const existing = stageProdMap.get(key) || { received: 0, processed: 0, rejected: 0, receivedSqm: 0, processedSqm: 0, rejectedSqm: 0 };
               existing.received += dp.qtyReceived || 0;
               existing.processed += dp.qtyProcessed || 0;
               existing.rejected += dp.qtyRejected || 0;
+              existing.receivedSqm += Number(dp.sqmReceived || 0);
+              existing.processedSqm += Number(dp.sqmProcessed || 0);
+              existing.rejectedSqm += Number(dp.sqmRejected || 0);
               stageProdMap.set(key, existing);
             });
           }
@@ -310,10 +316,16 @@ export default function ReportsPage() {
                   received: 0,
                   processed: 0,
                   rejected: 0,
+                  receivedSqm: 0,
+                  processedSqm: 0,
+                  rejectedSqm: 0,
                 };
                 const input = metrics.received || metrics.processed;
                 const output = metrics.processed;
                 const scrap = metrics.rejected;
+                const inputSqm = metrics.receivedSqm || metrics.processedSqm;
+                const outputSqm = metrics.processedSqm;
+                const scrapSqm = metrics.rejectedSqm;
                 const yieldPct =
                   input > 0 && output > 0
                     ? Math.max(0, Math.min(100, Math.round(((output - scrap) / input) * 100)))
@@ -325,6 +337,9 @@ export default function ReportsPage() {
                   input,
                   output,
                   scrap,
+                  inputSqm,
+                  outputSqm,
+                  scrapSqm,
                   yield: yieldPct,
                   status: yieldPct >= 95 ? 'OPTIMAL' : 'REVIEW',
                 };
@@ -599,9 +614,9 @@ export default function ReportsPage() {
               <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-mono uppercase tracking-wider text-slate-500">
                 <th className="py-3 px-4">Stage Code</th>
                 <th className="py-3 px-4">Manufacturing Stage</th>
-                <th className="py-3 px-4 text-right">Input Panels</th>
-                <th className="py-3 px-4 text-right">Output Panels</th>
-                <th className="py-3 px-4 text-right">Scrap Loss</th>
+                <th className="py-3 px-4 text-right">Input (PCB / SQM)</th>
+                <th className="py-3 px-4 text-right">Output (PCB / SQM)</th>
+                <th className="py-3 px-4 text-right">Scrap (PCB / SQM)</th>
                 <th className="py-3 px-4">Yield % Efficiency</th>
                 <th className="py-3 px-4 text-right">Status</th>
               </tr>
@@ -613,9 +628,18 @@ export default function ReportsPage() {
                     <span className="px-2 py-0.5 rounded bg-slate-100 border border-slate-200">{stg.code}</span>
                   </td>
                   <td className="py-3 px-4 font-semibold text-slate-900">{stg.name}</td>
-                  <td className="py-3 px-4 text-right font-mono text-slate-700 font-medium">{stg.input.toLocaleString()}</td>
-                  <td className="py-3 px-4 text-right font-mono text-emerald-700 font-bold">{stg.output.toLocaleString()}</td>
-                  <td className="py-3 px-4 text-right font-mono text-rose-700 font-bold">{stg.scrap} pcs</td>
+                  <td className="py-3 px-4 text-right font-mono text-slate-700 font-medium">
+                    <div>{stg.input.toLocaleString()} pcs</div>
+                    <div className="text-[10px] text-slate-500">{Number(stg.inputSqm || 0).toFixed(2)} Sqm</div>
+                  </td>
+                  <td className="py-3 px-4 text-right font-mono text-emerald-700 font-bold">
+                    <div>{stg.output.toLocaleString()} pcs</div>
+                    <div className="text-[10px] text-emerald-600/80">{Number(stg.outputSqm || 0).toFixed(2)} Sqm</div>
+                  </td>
+                  <td className="py-3 px-4 text-right font-mono text-rose-700 font-bold">
+                    <div>{stg.scrap} pcs</div>
+                    <div className="text-[10px] text-rose-600/80">{Number(stg.scrapSqm || 0).toFixed(2)} Sqm</div>
+                  </td>
                   <td className="py-3 px-4">
                     <div className="flex items-center gap-2">
                       <div className="w-24 h-2 bg-slate-100 rounded-full overflow-hidden">

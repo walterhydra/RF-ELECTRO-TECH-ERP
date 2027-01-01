@@ -222,12 +222,77 @@ export default function LiveProductionDashboardPage() {
         </div>
       )}
 
-      {/* 2. TOP 7 KPI CARDS */}
+      {/* 2. TOP KPI CARDS */}
       <KpiMetricsGrid
         kpis={data.kpis}
         onSelectHoldDetails={scrollToHoldDetails}
         onSelectBreakdownDetails={scrollToBreakdownDetails}
       />
+
+      {/* 2.5 PCB & SQM ANALYSIS STRIP (Production, Rejection, Pending, WIP, Completed) */}
+      <div className="bg-white border border-slate-200 rounded-xl p-3 sm:p-4 shadow-xs">
+        <div className="flex items-center justify-between gap-2 mb-2.5">
+          <h2 className="text-xs font-extrabold text-slate-800 uppercase tracking-wider">
+            PCB &amp; SQM Analysis — Job Monitoring Summary
+          </h2>
+          {scopeBadge && (
+            <span className="px-2 py-0.5 rounded-md text-[10px] font-bold border bg-slate-50 text-slate-700 border-slate-200 uppercase">
+              {scopeBadge}
+            </span>
+          )}
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
+          <div className="bg-blue-50/70 border border-blue-200 rounded-lg p-2.5">
+            <span className="text-[10px] font-bold text-blue-800 uppercase">Production (Month)</span>
+            <div className="text-sm font-black text-blue-950 font-mono mt-0.5">
+              {(data.kpis.monthProductionPcb ?? 0).toLocaleString()} PCBs
+            </div>
+            <div className="text-xs font-bold text-blue-700 font-mono">
+              {Number(data.kpis.monthProductionSqm ?? 0).toFixed(2)} Sqm
+            </div>
+          </div>
+
+          <div className="bg-rose-50/70 border border-rose-200 rounded-lg p-2.5">
+            <span className="text-[10px] font-bold text-rose-800 uppercase">Rejection (Month)</span>
+            <div className="text-sm font-black text-rose-950 font-mono mt-0.5">
+              {(data.kpis.monthRejectionPcb ?? 0).toLocaleString()} PCBs
+            </div>
+            <div className="text-xs font-bold text-rose-700 font-mono">
+              {Number(data.kpis.monthRejectionSqm ?? 0).toFixed(2)} Sqm
+            </div>
+          </div>
+
+          <div className="bg-amber-50/70 border border-amber-200 rounded-lg p-2.5">
+            <span className="text-[10px] font-bold text-amber-800 uppercase">Pending Launch</span>
+            <div className="text-sm font-black text-amber-950 font-mono mt-0.5">
+              {(data.kpis.totalPendingLaunchPcb ?? 0).toLocaleString()} PCBs
+            </div>
+            <div className="text-xs font-bold text-amber-700 font-mono">
+              {Number(data.kpis.totalPendingLaunchSqm ?? 0).toFixed(2)} Sqm
+            </div>
+          </div>
+
+          <div className="bg-purple-50/70 border border-purple-200 rounded-lg p-2.5">
+            <span className="text-[10px] font-bold text-purple-800 uppercase">WIP (In Progress)</span>
+            <div className="text-sm font-black text-purple-950 font-mono mt-0.5">
+              {(data.kpis.totalPendingWipPcb ?? 0).toLocaleString()} PCBs
+            </div>
+            <div className="text-xs font-bold text-purple-700 font-mono">
+              {Number(data.kpis.totalPendingWipSqm ?? 0).toFixed(2)} Sqm
+            </div>
+          </div>
+
+          <div className="bg-emerald-50/70 border border-emerald-200 rounded-lg p-2.5 col-span-2 sm:col-span-1">
+            <span className="text-[10px] font-bold text-emerald-800 uppercase">Completed</span>
+            <div className="text-sm font-black text-emerald-950 font-mono mt-0.5">
+              {(data.kpis.totalCompletedPcb ?? 0).toLocaleString()} PCBs
+            </div>
+            <div className="text-xs font-bold text-emerald-700 font-mono">
+              {Number(data.kpis.totalCompletedSqm ?? 0).toFixed(2)} Sqm
+            </div>
+          </div>
+        </div>
+      </div>
 
       {/* 3. SECTION C: PRODUCTION GAUGE & LIVE DEPT BAR CHART */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">

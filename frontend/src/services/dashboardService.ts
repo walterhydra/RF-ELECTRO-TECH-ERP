@@ -5,17 +5,28 @@ import { MF01_DEFAULT_STAGES, PF01_DEFAULT_STAGES, SF01_DEFAULT_STAGES, SF02_DEF
 export interface KpiMetrics {
   monthRejectionPercent: number;
   monthRejectionTarget: number;
+  monthRejectionPcb?: number;
+  monthRejectionSqm?: number;
   monthProductionSqm: number;
+  monthProductionPcb?: number;
   monthProductionTarget: number;
   monthDispatchedSqm: number;
+  monthDispatchedPcb?: number;
   monthPendingDispatchSqm: number;
+  monthPendingDispatchPcb?: number;
   avgJobDispatchDays?: number;
   avgJobDispatchJobsCount?: number;
   todayProductionSqm: number;
+  todayProductionPcb?: number;
   todayTargetMin: number;
   todayTargetMax: number;
   totalPendingWipSqm: number;
+  totalPendingWipPcb?: number;
   totalPendingWipJobs: number;
+  totalPendingLaunchPcb?: number;
+  totalPendingLaunchSqm?: number;
+  totalCompletedPcb?: number;
+  totalCompletedSqm?: number;
   jobsOnHoldCount: number;
   machinesBreakdownCount: number;
 }
@@ -58,6 +69,7 @@ export interface DeptProductionRow {
   shortCode: string;
   color: string;
   todayProductionSqm: number;
+  todayProductionPcb?: number;
   targetSqm: number;
   achievementPercent: number;
   runningJobs: number;

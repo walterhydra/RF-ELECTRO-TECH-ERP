@@ -244,6 +244,7 @@ interface JobCard {
     surfaceFinish?: string;
     materialType?: string;
     material?: string;
+    pcbSize?: string;
   };
   subJobCards: SubJobCard[];
   isNewlyCreated?: boolean;
@@ -833,6 +834,9 @@ export default function JobCardsPage() {
       .catch(() => { });
   }, []);
 
+  // Collapsible Dashboard Panel (Screenshot 3 — CLOSED by default)
+  const [isDashboardPanelOpen, setIsDashboardPanelOpen] = useState(false);
+
   // Modals & Lightbox
   const [showGenerateModal, setShowGenerateModal] = useState(false);
   const [showLaunchModal, setShowLaunchModal] = useState(false);
@@ -1154,6 +1158,16 @@ export default function JobCardsPage() {
 
   const [editingCardId, setEditingCardId] = useState<string | null>(null);
 
+  // Standard Material Thickness Dropdown options (mm)
+  const THICKNESS_OPTIONS = ['0.40', '0.80', '1.00', '1.20', '1.50', '1.60', '1.80', '2.00', '2.40', '3.00'];
+
+  const parsePcbSizeDimensions = (pcbSize?: string | null): { lengthMm: number; widthMm: number } => {
+    if (!pcbSize) return { lengthMm: 0, widthMm: 0 };
+    const m = String(pcbSize).match(/(\d+(?:\.\d+)?)\s*[xX×\*]\s*(\d+(?:\.\d+)?)/);
+    if (!m) return { lengthMm: 0, widthMm: 0 };
+    return { lengthMm: parseFloat(m[1]) || 0, widthMm: parseFloat(m[2]) || 0 };
+  };
+
   // New Job Card Form (Full PDF 13 Fields & Pre-Launch Split Options)
   const [launchForm, setLaunchForm] = useState({
     category: 'D' as JobCategory,
@@ -1170,6 +1184,8 @@ export default function JobCardsPage() {
     totalPcbQty: 0,
     prodPnlAreaSqm: 0,
     custPnlAreaSqm: 0,
+    lengthMm: 0,
+    widthMm: 0,
     jobFlowSelection: 'PF-01',
     autoLaunch: false,
     enablePreSplit: false,
@@ -1224,6 +1240,8 @@ export default function JobCardsPage() {
       totalPcbQty: 0,
       prodPnlAreaSqm: 0,
       custPnlAreaSqm: 0,
+      lengthMm: 0,
+      widthMm: 0,
       jobFlowSelection: defaultFlowName,
       autoLaunch: false,
       enablePreSplit: false,
@@ -1243,13 +1261,14 @@ export default function JobCardsPage() {
     const cardCat = getCardCategory(card);
     setEditingCardId(card.id);
     const launchDateStr = card.launchedAt ? card.launchedAt.split('T')[0] : new Date().toISOString().split('T')[0];
+    const parsedDims = parsePcbSizeDimensions(card.product?.pcbSize);
     setLaunchForm({
       category: cardCat,
-      jobCardNo: card.jobCardNo,
+      jobCardNo: (card.jobCardNo || '').toUpperCase(),
       photoUrl: card.photoUrl || '',
-      customerPartNo: card.customerPartNo || '',
-      rfePartCode: card.rfePartCode || '',
-      customerCode: card.customerCode || '',
+      customerPartNo: (card.customerPartNo || '').toUpperCase(),
+      rfePartCode: (card.rfePartCode || '').toUpperCase(),
+      customerCode: (card.customerCode || '').toUpperCase(),
       targetDate: card.targetDate || '',
       launchDate: launchDateStr,
       priority: card.priority || 'NORMAL',
@@ -1258,6 +1277,8 @@ export default function JobCardsPage() {
       totalPcbQty: card.totalPcbQty || 0,
       prodPnlAreaSqm: card.prodPnlAreaSqm || 0,
       custPnlAreaSqm: card.custPnlAreaSqm || 0,
+      lengthMm: parsedDims.lengthMm,
+      widthMm: parsedDims.widthMm,
       jobFlowSelection: card.jobFlowSelection || JOB_CATEGORY_META[cardCat].defaultFlow,
       autoLaunch: card.status === 'IN_PROGRESS',
       enablePreSplit: false,
@@ -2289,8 +2310,19 @@ export default function JobCardsPage() {
     const stageOneName = selectedFlowStages[0] || PF01_STAGES[0];
 
     const authCtx = getActiveAuthContext();
-    const jcNo = launchForm.jobCardNo || `26-27-${Math.floor(1000 + Math.random() * 9000)}`;
+    const jcNo = (launchForm.jobCardNo || `26-27-${Math.floor(1000 + Math.random() * 9000)}`).trim().toUpperCase();
+    const upperCustomerPartNo = (launchForm.customerPartNo || '').trim().toUpperCase();
+    const upperRfePartCode = (launchForm.rfePartCode || '').trim().toUpperCase();
+    const upperCustomerCode = (launchForm.customerCode || '').trim().toUpperCase();
     const totalPcb = Number(launchForm.totalPcbQty) || 0;
+    const lenMm = Number(launchForm.lengthMm) || 0;
+    const widMm = Number(launchForm.widthMm) || 0;
+    const areaPerPcb = lenMm > 0 && widMm > 0 ? (lenMm * widMm) / 1_000_000 : 0;
+    const computedTotalSqm =
+      areaPerPcb > 0 && totalPcb > 0
+        ? Number((areaPerPcb * totalPcb).toFixed(2))
+        : Number(launchForm.custPnlAreaSqm) || Number(launchForm.prodPnlAreaSqm) || 0;
+    const pcbSizeStr = lenMm > 0 && widMm > 0 ? `${lenMm} X ${widMm} MM` : '';
     const launchIsoDate = launchForm.launchDate ? new Date(launchForm.launchDate).toISOString() : new Date().toISOString();
 
     // Validate pre-splits if enabled
@@ -2314,10 +2346,11 @@ export default function JobCardsPage() {
         return out;
       };
       subJobCardsList = launchForm.customSplits.map((item, idx) => {
-        const subNo =
+        const rawSubNo =
           launchForm.customSplits.length <= 1
             ? jcNo
             : item.subNo || `${jcNo}-${toLetters(idx)}`;
+        const subNo = rawSubNo.trim().toUpperCase();
         return {
           id: `sub-${Date.now()}-${idx}`,
           subJobCardNo: subNo,
@@ -2373,34 +2406,35 @@ export default function JobCardsPage() {
         category: selectedCategory,
         flowStages: selectedFlowStages,
         photoUrl: launchForm.photoUrl,
-        customerPartNo: launchForm.customerPartNo,
-        rfePartCode: launchForm.rfePartCode,
-        customerCode: launchForm.customerCode,
+        customerPartNo: upperCustomerPartNo,
+        rfePartCode: upperRfePartCode,
+        customerCode: upperCustomerCode,
         targetDate: launchForm.targetDate,
         launchedAt: existing.launchedAt || (finalStatus === 'IN_PROGRESS' ? launchIsoDate : undefined),
         priority: launchForm.priority,
         totalPcbQty: totalPcb,
         custPnlQty: totalPcb,
         prodPnlQty: Math.ceil(totalPcb / 4),
-        custPnlAreaSqm: Number(launchForm.custPnlAreaSqm) || 0,
-        prodPnlAreaSqm: Number(launchForm.prodPnlAreaSqm) || Number(launchForm.custPnlAreaSqm) || 0,
+        custPnlAreaSqm: computedTotalSqm,
+        prodPnlAreaSqm: computedTotalSqm,
         jobFlowSelection: launchForm.jobFlowSelection,
         status: finalStatus as any,
         subJobCards: preservedSubCards,
         isNewlyCreated: finalStatus === 'UNLAUNCHED',
         product: {
           ...existing.product,
-          name: launchForm.customerPartNo || existing.product?.name || '—',
-          code: launchForm.customerPartNo || existing.product?.code || '',
-          specCardNo: launchForm.rfePartCode || existing.product?.specCardNo || '',
+          name: upperCustomerPartNo || existing.product?.name || '—',
+          code: upperCustomerPartNo || existing.product?.code || '',
+          specCardNo: upperRfePartCode || existing.product?.specCardNo || '',
           layers: Number(launchForm.layers) || existing.product?.layers || 2,
           thicknessMm: Number(launchForm.thicknessMm) || existing.product?.thicknessMm || 1.6,
-          thickness: launchForm.thicknessMm ? `${launchForm.thicknessMm} mm` : (existing.product?.thickness || '—'),
+          thickness: launchForm.thicknessMm ? `${Number(launchForm.thicknessMm).toFixed(2)} mm` : (existing.product?.thickness || '—'),
           copper: launchForm.copperWeight || existing.product?.copper || '',
           copperWeight: launchForm.copperWeight || existing.product?.copperWeight || '',
           surfaceFinish: launchForm.surfaceFinish || existing.product?.surfaceFinish || '',
           solderMask: launchForm.solderMask || existing.product?.solderMask || '',
           materialType: launchForm.materialType || existing.product?.materialType || '',
+          pcbSize: pcbSizeStr || existing.product?.pcbSize || '',
         },
       };
 
@@ -2410,7 +2444,17 @@ export default function JobCardsPage() {
         const updateRes = await fetch(`${getApiBaseUrl()}/job-cards/${encodeURIComponent(updateTargetId)}`, {
           method: 'PUT',
           headers: getAuthHeaders(),
-          body: JSON.stringify({ ...updatedJobCard, expectedCategory: selectedCategory }),
+          body: JSON.stringify({
+            ...updatedJobCard,
+            layers: Number(launchForm.layers) || existing.product?.layers || 2,
+            thicknessMm: Number(launchForm.thicknessMm) || existing.product?.thicknessMm || 1.6,
+            copperWeight: launchForm.copperWeight || existing.product?.copperWeight || '',
+            surfaceFinish: launchForm.surfaceFinish || existing.product?.surfaceFinish || '',
+            solderMask: launchForm.solderMask || existing.product?.solderMask || '',
+            materialType: launchForm.materialType || existing.product?.materialType || '',
+            pcbSize: pcbSizeStr || existing.product?.pcbSize || '',
+            expectedCategory: selectedCategory,
+          }),
         });
         if (!updateRes.ok) {
           const errData = await updateRes.json().catch(() => ({}));
@@ -2457,16 +2501,16 @@ export default function JobCardsPage() {
         category: selectedCategory,
         flowStages: selectedFlowStages,
         photoUrl: launchForm.photoUrl,
-        customerPartNo: launchForm.customerPartNo,
-        rfePartCode: launchForm.rfePartCode,
-        customerCode: launchForm.customerCode,
+        customerPartNo: upperCustomerPartNo,
+        rfePartCode: upperRfePartCode,
+        customerCode: upperCustomerCode,
         targetDate: launchForm.targetDate,
         priority: launchForm.priority,
         prodPnlQty: Number(launchForm.prodPnlQty) || (totalPcb > 0 ? Math.ceil(totalPcb / 4) : 0),
         custPnlQty: totalPcb,
         totalPcbQty: totalPcb,
-        prodPnlAreaSqm: Number(launchForm.prodPnlAreaSqm) || Number(launchForm.custPnlAreaSqm) || 0,
-        custPnlAreaSqm: Number(launchForm.custPnlAreaSqm) || 0,
+        prodPnlAreaSqm: computedTotalSqm,
+        custPnlAreaSqm: computedTotalSqm,
         jobFlowSelection: launchForm.jobFlowSelection,
         currentStageIndex: 0,
         currentStageName: stageOneName,
@@ -2476,22 +2520,23 @@ export default function JobCardsPage() {
         qrCodeValue: `${jcNo}-PARENT`,
         createdAt: new Date().toISOString(),
         customerPO: {
-          poNo: launchForm.customerCode ? `PO-${launchForm.customerCode}` : '—',
+          poNo: upperCustomerCode ? `PO-${upperCustomerCode}` : '—',
           orderQty: totalPcb,
-          customer: { companyName: launchForm.customerCode || '—' },
+          customer: { companyName: upperCustomerCode || '—' },
         },
         product: {
-          name: launchForm.customerPartNo || '—',
-          code: launchForm.customerPartNo || '',
-          specCardNo: launchForm.rfePartCode || '',
+          name: upperCustomerPartNo || '—',
+          code: upperCustomerPartNo || '',
+          specCardNo: upperRfePartCode || '',
           layers: Number(launchForm.layers) || 2,
           thicknessMm: Number(launchForm.thicknessMm) || 1.6,
-          thickness: launchForm.thicknessMm ? `${launchForm.thicknessMm} mm` : '—',
+          thickness: launchForm.thicknessMm ? `${Number(launchForm.thicknessMm).toFixed(2)} mm` : '—',
           copper: launchForm.copperWeight || '',
           copperWeight: launchForm.copperWeight || '',
           surfaceFinish: launchForm.surfaceFinish || '',
           solderMask: launchForm.solderMask || '',
           materialType: launchForm.materialType || '',
+          pcbSize: pcbSizeStr,
         },
         subJobCards: subJobCardsList,
         isNewlyCreated: !launchForm.autoLaunch,
@@ -2509,17 +2554,18 @@ export default function JobCardsPage() {
           expectedCategory: selectedCategory,
           jobCardNo: jcNo,
           photoUrl: launchForm.photoUrl,
-          customerPartNo: launchForm.customerPartNo,
-          rfePartCode: launchForm.rfePartCode,
-          customerCode: launchForm.customerCode,
+          customerPartNo: upperCustomerPartNo,
+          rfePartCode: upperRfePartCode,
+          customerCode: upperCustomerCode,
           targetDate: launchForm.targetDate,
           launchedAt: launchIsoDate,
           priority: launchForm.priority,
           prodPnlQty: Number(launchForm.prodPnlQty) || (totalPcb > 0 ? Math.ceil(totalPcb / 4) : 0),
           custPnlQty: totalPcb,
           totalPcbQty: totalPcb,
-          prodPnlAreaSqm: Number(launchForm.prodPnlAreaSqm) || 0,
-          custPnlAreaSqm: Number(launchForm.custPnlAreaSqm) || 0,
+          prodPnlAreaSqm: computedTotalSqm,
+          custPnlAreaSqm: computedTotalSqm,
+          pcbSize: pcbSizeStr,
           jobFlowSelection: launchForm.jobFlowSelection,
           autoLaunch: launchForm.autoLaunch,
           splits: apiSplits,
@@ -3749,6 +3795,30 @@ export default function JobCardsPage() {
     () => overdueCards.reduce((acc, curr) => acc + (curr.totalPcbQty || curr.custPnlQty || 0), 0),
     [overdueCards]
   );
+  const overdueSqmArea = React.useMemo(
+    () => overdueCards.reduce((acc, curr) => acc + Number(curr.custPnlAreaSqm || curr.prodPnlAreaSqm || 0), 0),
+    [overdueCards]
+  );
+  const activePendingLaunchCards = React.useMemo(
+    () => scopedCards.filter((j) => j.status === 'UNLAUNCHED' || j.status === 'CREATED'),
+    [scopedCards]
+  );
+  const activePendingLaunchPcb = React.useMemo(
+    () => activePendingLaunchCards.reduce((acc, j) => acc + Number(j.totalPcbQty ?? j.custPnlQty ?? (j.prodPnlQty || 0) * 4), 0),
+    [activePendingLaunchCards]
+  );
+  const activePendingLaunchSqm = React.useMemo(
+    () => activePendingLaunchCards.reduce((acc, j) => acc + Number(j.custPnlAreaSqm || j.prodPnlAreaSqm || 0), 0),
+    [activePendingLaunchCards]
+  );
+  const activeRejectedPcb = React.useMemo(
+    () => scopedCards.reduce((acc, j) => acc + Number(j.rejectedPcbQty || 0), 0),
+    [scopedCards]
+  );
+  const activeRejectedSqm = React.useMemo(
+    () => scopedCards.reduce((acc, j) => acc + Number(j.rejectedAreaSqm || 0), 0),
+    [scopedCards]
+  );
 
   // Top 3 WIP Stages by active Sqm Area (Active In-Progress Floor WIP Only)
   const top3WipStages = React.useMemo(() => {
@@ -3883,11 +3953,21 @@ export default function JobCardsPage() {
     return counts;
   }, [jobCards, isCardCompleted]);
 
-  const totalCompletedCount = React.useMemo(() => {
-    return jobCards.filter((jc) => getCardCategory(jc) === activeCategory && isCardCompleted(jc)).length;
-  }, [jobCards, activeCategory, isCardCompleted]);
+  const completedCategoryCards = React.useMemo(
+    () => jobCards.filter((jc) => getCardCategory(jc) === activeCategory && isCardCompleted(jc)),
+    [jobCards, activeCategory, isCardCompleted]
+  );
+  const totalCompletedCount = completedCategoryCards.length;
+  const totalCompletedPcb = React.useMemo(
+    () => completedCategoryCards.reduce((acc, jc) => acc + Number(jc.totalPcbQty ?? jc.custPnlQty ?? (jc.prodPnlQty || 0) * 4), 0),
+    [completedCategoryCards]
+  );
+  const totalCompletedSqm = React.useMemo(
+    () => completedCategoryCards.reduce((acc, jc) => acc + Number(jc.custPnlAreaSqm || jc.prodPnlAreaSqm || 0), 0),
+    [completedCategoryCards]
+  );
 
-  const readyToDispatchCount = React.useMemo(() => {
+  const readyToDispatchCards = React.useMemo(() => {
     return jobCards.filter((jc) => {
       if (getCardCategory(jc) !== activeCategory) return false;
       const isComp =
@@ -3897,10 +3977,19 @@ export default function JobCardsPage() {
       const hasDisp = jc.dispatches && jc.dispatches.length > 0;
       const isDispOrDeliv = jc.status === 'DISPATCHED' || jc.status === 'DELIVERED';
       return isComp && !hasDisp && !isDispOrDeliv;
-    }).length;
+    });
   }, [jobCards, activeCategory]);
+  const readyToDispatchCount = readyToDispatchCards.length;
+  const readyToDispatchPcb = React.useMemo(
+    () => readyToDispatchCards.reduce((acc, jc) => acc + Number(jc.totalPcbQty ?? jc.custPnlQty ?? (jc.prodPnlQty || 0) * 4), 0),
+    [readyToDispatchCards]
+  );
+  const readyToDispatchSqm = React.useMemo(
+    () => readyToDispatchCards.reduce((acc, jc) => acc + Number(jc.custPnlAreaSqm || jc.prodPnlAreaSqm || 0), 0),
+    [readyToDispatchCards]
+  );
 
-  const inTransitCount = React.useMemo(() => {
+  const inTransitCards = React.useMemo(() => {
     return jobCards.filter((jc) => {
       if (getCardCategory(jc) !== activeCategory) return false;
       const latest = jc.dispatches?.[0];
@@ -3908,16 +3997,34 @@ export default function JobCardsPage() {
         return latest.deliveryStatus !== 'DELIVERED';
       }
       return jc.status === 'DISPATCHED';
-    }).length;
+    });
   }, [jobCards, activeCategory]);
+  const inTransitCount = inTransitCards.length;
+  const inTransitPcb = React.useMemo(
+    () => inTransitCards.reduce((acc, jc) => acc + Number(jc.totalPcbQty ?? jc.custPnlQty ?? (jc.prodPnlQty || 0) * 4), 0),
+    [inTransitCards]
+  );
+  const inTransitSqm = React.useMemo(
+    () => inTransitCards.reduce((acc, jc) => acc + Number(jc.custPnlAreaSqm || jc.prodPnlAreaSqm || 0), 0),
+    [inTransitCards]
+  );
 
-  const deliveredCount = React.useMemo(() => {
+  const deliveredCards = React.useMemo(() => {
     return jobCards.filter((jc) => {
       if (getCardCategory(jc) !== activeCategory) return false;
       const latest = jc.dispatches?.[0];
       return latest?.deliveryStatus === 'DELIVERED' || jc.status === 'DELIVERED';
-    }).length;
+    });
   }, [jobCards, activeCategory]);
+  const deliveredCount = deliveredCards.length;
+  const deliveredPcb = React.useMemo(
+    () => deliveredCards.reduce((acc, jc) => acc + Number(jc.totalPcbQty ?? jc.custPnlQty ?? (jc.prodPnlQty || 0) * 4), 0),
+    [deliveredCards]
+  );
+  const deliveredSqm = React.useMemo(
+    () => deliveredCards.reduce((acc, jc) => acc + Number(jc.custPnlAreaSqm || jc.prodPnlAreaSqm || 0), 0),
+    [deliveredCards]
+  );
 
   return (
     <div className="space-y-5 p-3 sm:p-5 w-full max-w-[1600px] mx-auto pb-16 bg-slate-50/50 min-h-screen text-slate-900 font-sans">
@@ -3946,48 +4053,66 @@ export default function JobCardsPage() {
             </div>
           </div>
 
-          {/* Right: Primary Quick Action Buttons (Only visible to Management & Administrative Accounts, strictly hidden for stage logins) */}
-          {isMounted && isManagementOrAdmin && (
-            <div className="grid grid-cols-2 sm:flex sm:items-center gap-2 w-full sm:w-auto shrink-0">
-              <button
-                onClick={() => setShowReportDrawer(true)}
-                className="h-9 px-3 bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 shadow-2xs transition-all cursor-pointer whitespace-nowrap active:scale-95 w-full sm:w-auto"
-              >
-                <BarChart3 className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-                <span>WIP Excel Report</span>
-              </button>
+          {/* Right: Primary Quick Action Buttons + Collapsible Toggle Arrow (Screenshot 3) */}
+          <div className="flex items-center gap-2 w-full sm:w-auto justify-end shrink-0">
+            {isMounted && isManagementOrAdmin && (
+              <div className="grid grid-cols-2 sm:flex sm:items-center gap-2 flex-1 sm:flex-initial">
+                <button
+                  onClick={() => setShowReportDrawer(true)}
+                  className="h-9 px-3 bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 shadow-2xs transition-all cursor-pointer whitespace-nowrap active:scale-95 w-full sm:w-auto"
+                >
+                  <BarChart3 className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                  <span>WIP Excel Report</span>
+                </button>
 
-              <button
-                onClick={handleForceCloudSync}
-                className="h-9 px-3 bg-blue-50 hover:bg-blue-100 text-blue-800 font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 shadow-2xs transition-all border border-blue-200 whitespace-nowrap cursor-pointer active:scale-95 w-full sm:w-auto"
-                title="Purge local cache and force-sync live cards from cloud database"
-              >
-                <RefreshCw className="w-3.5 h-3.5 stroke-[2.5] text-blue-600" />
-                <span>Sync Cloud</span>
-              </button>
+                <button
+                  onClick={handleForceCloudSync}
+                  className="h-9 px-3 bg-blue-50 hover:bg-blue-100 text-blue-800 font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 shadow-2xs transition-all border border-blue-200 whitespace-nowrap cursor-pointer active:scale-95 w-full sm:w-auto"
+                  title="Purge local cache and force-sync live cards from cloud database"
+                >
+                  <RefreshCw className="w-3.5 h-3.5 stroke-[2.5] text-blue-600" />
+                  <span>Sync Cloud</span>
+                </button>
 
-              <Link
-                href="/job-cards/movement"
-                className="h-9 px-3.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 shadow-xs transition-all border border-blue-700 whitespace-nowrap cursor-pointer active:scale-95 w-full sm:w-auto"
-              >
-                <RefreshCw className="w-3.5 h-3.5 stroke-[2.5] text-white" />
-                <span>Job Movement ➔</span>
-              </Link>
+                <Link
+                  href="/job-cards/movement"
+                  className="h-9 px-3.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 shadow-xs transition-all border border-blue-700 whitespace-nowrap cursor-pointer active:scale-95 w-full sm:w-auto"
+                >
+                  <RefreshCw className="w-3.5 h-3.5 stroke-[2.5] text-white" />
+                  <span>Job Movement ➔</span>
+                </Link>
 
-              <button
-                onClick={() => handleOpenCreateModal()}
-                className="col-span-2 sm:col-auto h-9 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 shadow-xs transition-all cursor-pointer whitespace-nowrap active:scale-95 border border-emerald-700 w-full sm:w-auto"
-              >
-                <Plus className="w-4 h-4 stroke-[3] text-white" />
-                <span>Add New Card</span>
-              </button>
-            </div>
-          )}
+                <button
+                  onClick={() => handleOpenCreateModal()}
+                  className="col-span-2 sm:col-auto h-9 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 shadow-xs transition-all cursor-pointer whitespace-nowrap active:scale-95 border border-emerald-700 w-full sm:w-auto"
+                >
+                  <Plus className="w-4 h-4 stroke-[3] text-white" />
+                  <span>Add New Card</span>
+                </button>
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setIsDashboardPanelOpen((prev) => !prev)}
+              aria-expanded={isDashboardPanelOpen}
+              title={isDashboardPanelOpen ? 'Collapse Dashboard Panel' : 'Expand Dashboard Panel'}
+              className="h-9 w-9 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 flex items-center justify-center shadow-2xs transition-all cursor-pointer shrink-0 active:scale-95"
+            >
+              {isDashboardPanelOpen ? (
+                <ChevronUp className="w-4 h-4 stroke-[2.5]" />
+              ) : (
+                <ChevronDown className="w-4 h-4 stroke-[2.5]" />
+              )}
+            </button>
+          </div>
         </div>
-      </div>
 
+      {/* Collapsible Dashboard Panel Body (Closed by default — opens when user clicks the top-right arrow) */}
+      {isDashboardPanelOpen && (
+      <div className="space-y-4 pt-3 border-t border-slate-100 animate-in fade-in duration-200">
       {/* ── INDEPENDENT D / S / M CATEGORY WORKFLOW SELECTOR ── */}
-      <div className="bg-white border border-slate-200/90 rounded-2xl p-2.5 sm:p-3 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+      <div className="bg-slate-50/70 border border-slate-200/90 rounded-2xl p-2.5 sm:p-3 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
         <div className="flex items-center gap-2 px-1">
           <Workflow className="w-4 h-4 text-slate-700 shrink-0" />
           <span className="text-xs font-extrabold text-slate-800 uppercase tracking-wider">
@@ -4159,10 +4284,10 @@ export default function JobCardsPage() {
                   <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0"></span>
                 </div>
                 <div className="text-sm sm:text-base lg:text-lg font-black text-slate-900 font-mono mt-0.5 truncate">
-                  {activePcbCount} PCBs
+                  {activePcbCount.toLocaleString()} PCBs
                 </div>
                 <div suppressHydrationWarning className="text-[10px] sm:text-[11px] text-emerald-700 font-semibold truncate">
-                  • {activePcbCount} PCBs {effectiveStageName ? 'at this Stage' : 'In-Progress'}
+                  • {activeSqmArea.toFixed(1)} Sqm Total ({activePendingLaunchPcb.toLocaleString()} Pending / {activePendingLaunchSqm.toFixed(1)} Sqm)
                 </div>
               </div>
             </div>
@@ -4202,7 +4327,7 @@ export default function JobCardsPage() {
                 </div>
                 <div className={`text-[10px] sm:text-[11px] font-semibold truncate ${statusRadio === 'Overdue' ? 'text-rose-100' : overdueCount > 0 ? 'text-rose-700' : 'text-slate-500'
                   }`}>
-                  • {overduePcbCount} PCBs Past Target
+                  • {overduePcbCount.toLocaleString()} PCBs • {overdueSqmArea.toFixed(1)} Sqm Past Target
                 </div>
               </div>
             </div>
@@ -4223,7 +4348,7 @@ export default function JobCardsPage() {
                   {activeSqmArea.toFixed(1)} Sqm
                 </div>
                 <div suppressHydrationWarning className="text-[10px] sm:text-[11px] text-purple-700 font-semibold truncate">
-                  • {activeSqmArea.toFixed(1)} Sqm {effectiveStageName ? 'at this Stage' : 'Active Floor'}
+                  • {activePcbCount.toLocaleString()} PCBs • Rej: {activeRejectedPcb.toLocaleString()} ({activeRejectedSqm.toFixed(2)} Sqm)
                 </div>
               </div>
             </div>
@@ -4314,7 +4439,7 @@ export default function JobCardsPage() {
                     </div>
                   </div>
                   <span className="text-[11px] sm:text-xs font-bold font-quicksand text-rose-700 bg-rose-50 px-2.5 py-0.5 rounded-full border border-rose-200 whitespace-nowrap shrink-0 shadow-2xs">
-                    {top5RejectedCards.reduce((acc, curr) => acc + (curr.rejectedPcbQty || 0), 0)} Rejections
+                    {top5RejectedCards.reduce((acc, curr) => acc + (curr.rejectedPcbQty || 0), 0)} PCBs • {top5RejectedCards.reduce((acc, curr) => acc + Number(curr.rejectedAreaSqm || 0), 0).toFixed(2)} Sqm
                   </span>
                 </div>
 
@@ -4398,7 +4523,14 @@ export default function JobCardsPage() {
 
             </div>
           )}
+      </>
+      )}
+      </div>
+      )}
+      </div>
 
+      {activeSectionTab === 'PRODUCTION' && (
+        <>
           {/* 3. THIRD ROW SEARCH BAR & STATUS COUNT PILLS (Matching Screenshot 2) */}
           <div className="bg-white border border-slate-200/80 rounded-2xl p-3 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
 
@@ -5407,8 +5539,8 @@ export default function JobCardsPage() {
                 <div className="text-2xl font-black text-slate-900 font-mono mt-0.5">
                   {totalCompletedCount}
                 </div>
-                <div className="text-[11px] text-emerald-700 font-semibold flex items-center gap-1 mt-0.5">
-                  <CheckCircle className="w-3.5 h-3.5" /> 100% Final QC Passed
+                <div className="text-[11px] text-emerald-700 font-semibold flex items-center gap-1 mt-0.5 font-mono">
+                  <CheckCircle className="w-3.5 h-3.5 shrink-0" /> {totalCompletedPcb.toLocaleString()} PCBs • {totalCompletedSqm.toFixed(1)} Sqm
                 </div>
               </div>
               <div className="w-11 h-11 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center font-bold">
@@ -5423,8 +5555,8 @@ export default function JobCardsPage() {
                 <div className="text-2xl font-black text-amber-950 font-mono mt-0.5">
                   {readyToDispatchCount}
                 </div>
-                <div className="text-[11px] text-amber-700 font-semibold mt-0.5">
-                  Packed in FG Store • Awaiting Gate Pass
+                <div className="text-[11px] text-amber-700 font-semibold mt-0.5 font-mono">
+                  {readyToDispatchPcb.toLocaleString()} PCBs • {readyToDispatchSqm.toFixed(1)} Sqm
                 </div>
               </div>
               <div className="w-11 h-11 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center font-bold">
@@ -5439,8 +5571,8 @@ export default function JobCardsPage() {
                 <div className="text-2xl font-black text-blue-950 font-mono mt-0.5">
                   {inTransitCount}
                 </div>
-                <div className="text-[11px] text-blue-700 font-semibold mt-0.5">
-                  Gate Pass Generated • Out for Delivery
+                <div className="text-[11px] text-blue-700 font-semibold mt-0.5 font-mono">
+                  {inTransitPcb.toLocaleString()} PCBs • {inTransitSqm.toFixed(1)} Sqm
                 </div>
               </div>
               <div className="w-11 h-11 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center font-bold">
@@ -5455,8 +5587,8 @@ export default function JobCardsPage() {
                 <div className="text-2xl font-black text-purple-950 font-mono mt-0.5">
                   {deliveredCount}
                 </div>
-                <div className="text-[11px] text-purple-700 font-semibold mt-0.5">
-                  POD Acknowledged by Customer
+                <div className="text-[11px] text-purple-700 font-semibold mt-0.5 font-mono">
+                  {deliveredPcb.toLocaleString()} PCBs • {deliveredSqm.toFixed(1)} Sqm
                 </div>
               </div>
               <div className="w-11 h-11 rounded-2xl bg-purple-50 text-purple-600 flex items-center justify-center font-bold">
@@ -5946,18 +6078,30 @@ export default function JobCardsPage() {
                             onChange={(e) => {
                               const prod = catProducts.find((p) => p.id === e.target.value || p.code === e.target.value);
                               if (prod) {
-                                setLaunchForm((prev) => ({
-                                  ...prev,
-                                  customerPartNo: prod.code || prod.name || prev.customerPartNo,
-                                  rfePartCode: prod.specCardNo || prod.code || prev.rfePartCode,
-                                  customerCode: prod.customer?.code || prev.customerCode,
-                                  layers: prod.layers || prev.layers,
-                                  thicknessMm: Number(prod.thicknessMm) || prev.thicknessMm,
-                                  copperWeight: prod.copperWeight || prod.copper || prev.copperWeight,
-                                  surfaceFinish: prod.surfaceFinish || prev.surfaceFinish,
-                                  solderMask: prod.solderMask || prev.solderMask,
-                                  materialType: prod.materialType || prev.materialType,
-                                }));
+                                const parsedDims = parsePcbSizeDimensions(prod.pcbSize);
+                                setLaunchForm((prev) => {
+                                  const nextLen = parsedDims.lengthMm || prev.lengthMm;
+                                  const nextWid = parsedDims.widthMm || prev.widthMm;
+                                  const qty = Number(prev.totalPcbQty) || 0;
+                                  const areaPerPcb = nextLen > 0 && nextWid > 0 ? (nextLen * nextWid) / 1_000_000 : 0;
+                                  const calcSqm = areaPerPcb > 0 && qty > 0 ? Number((areaPerPcb * qty).toFixed(2)) : prev.custPnlAreaSqm;
+                                  return {
+                                    ...prev,
+                                    customerPartNo: String(prod.code || prod.name || prev.customerPartNo).toUpperCase(),
+                                    rfePartCode: String(prod.specCardNo || prod.code || prev.rfePartCode).toUpperCase(),
+                                    customerCode: String(prod.customer?.code || prev.customerCode).toUpperCase(),
+                                    layers: prod.layers || prev.layers,
+                                    thicknessMm: Number(prod.thicknessMm) || prev.thicknessMm,
+                                    copperWeight: prod.copperWeight || prod.copper || prev.copperWeight,
+                                    surfaceFinish: prod.surfaceFinish || prev.surfaceFinish,
+                                    solderMask: prod.solderMask || prev.solderMask,
+                                    materialType: prod.materialType || prev.materialType,
+                                    lengthMm: nextLen,
+                                    widthMm: nextWid,
+                                    custPnlAreaSqm: calcSqm,
+                                    prodPnlAreaSqm: calcSqm,
+                                  };
+                                });
                               }
                             }}
                             className="w-full sm:w-auto text-xs sm:text-sm bg-slate-50 hover:bg-slate-100 border border-slate-300 text-slate-800 rounded-md px-3 py-1.5 font-semibold focus:outline-none focus:border-slate-900 cursor-pointer transition-colors max-w-full sm:max-w-xs"
@@ -5984,8 +6128,8 @@ export default function JobCardsPage() {
                         type="text"
                         required
                         value={launchForm.jobCardNo}
-                        onChange={(e) => setLaunchForm({ ...launchForm, jobCardNo: e.target.value })}
-                        className={`w-full h-11 bg-white border rounded-md px-4 py-2.5 text-sm font-mono font-bold text-slate-900 focus:outline-none focus:ring-1 ${!editingCardId && launchForm.jobCardNo && jobCards.some((j) => (j.jobCardNo || '').trim().toLowerCase() === launchForm.jobCardNo.trim().toLowerCase())
+                        onChange={(e) => setLaunchForm({ ...launchForm, jobCardNo: e.target.value.toUpperCase() })}
+                        className={`w-full h-11 bg-white border rounded-md px-4 py-2.5 text-sm font-mono font-bold uppercase text-slate-900 focus:outline-none focus:ring-1 ${!editingCardId && launchForm.jobCardNo && jobCards.some((j) => (j.jobCardNo || '').trim().toLowerCase() === launchForm.jobCardNo.trim().toLowerCase())
                           ? 'border-amber-500 focus:border-amber-600 focus:ring-amber-500 bg-amber-50/20'
                           : 'border-slate-300 focus:border-slate-900 focus:ring-slate-900'
                           }`}
@@ -6033,9 +6177,9 @@ export default function JobCardsPage() {
                         type="text"
                         required
                         value={launchForm.customerCode}
-                        onChange={(e) => setLaunchForm({ ...launchForm, customerCode: e.target.value })}
-                        className="w-full h-11 bg-white border border-slate-300 rounded-md px-4 py-2.5 text-sm font-medium text-slate-900 focus:outline-none focus:border-slate-900 focus:ring-1 focus:ring-slate-900"
-                        placeholder="e.g. CUST-001"
+                        onChange={(e) => setLaunchForm({ ...launchForm, customerCode: e.target.value.toUpperCase() })}
+                        className="w-full h-11 bg-white border border-slate-300 rounded-md px-4 py-2.5 text-sm font-medium uppercase text-slate-900 focus:outline-none focus:border-slate-900 focus:ring-1 focus:ring-slate-900"
+                        placeholder="E.G. CUST-001"
                       />
                     </div>
 
@@ -6047,9 +6191,9 @@ export default function JobCardsPage() {
                         type="text"
                         required
                         value={launchForm.customerPartNo}
-                        onChange={(e) => setLaunchForm({ ...launchForm, customerPartNo: e.target.value })}
-                        className="w-full h-11 bg-white border border-slate-300 rounded-md px-4 py-2.5 text-sm font-medium text-slate-900 focus:outline-none focus:border-slate-900 focus:ring-1 focus:ring-slate-900"
-                        placeholder="Customer Part Number"
+                        onChange={(e) => setLaunchForm({ ...launchForm, customerPartNo: e.target.value.toUpperCase() })}
+                        className="w-full h-11 bg-white border border-slate-300 rounded-md px-4 py-2.5 text-sm font-medium uppercase text-slate-900 focus:outline-none focus:border-slate-900 focus:ring-1 focus:ring-slate-900"
+                        placeholder="CUSTOMER PART NUMBER"
                       />
                     </div>
 
@@ -6092,12 +6236,12 @@ export default function JobCardsPage() {
                         type="text"
                         required
                         value={launchForm.rfePartCode}
-                        onChange={(e) => setLaunchForm({ ...launchForm, rfePartCode: e.target.value })}
-                        className={`w-full h-11 bg-white border rounded-md px-4 py-2.5 text-sm font-mono font-bold text-slate-900 focus:outline-none focus:ring-1 ${launchForm.rfePartCode.trim() && detectCategoryFromPartCode(launchForm.rfePartCode) !== launchForm.category
+                        onChange={(e) => setLaunchForm({ ...launchForm, rfePartCode: e.target.value.toUpperCase() })}
+                        className={`w-full h-11 bg-white border rounded-md px-4 py-2.5 text-sm font-mono font-bold uppercase text-slate-900 focus:outline-none focus:ring-1 ${launchForm.rfePartCode.trim() && detectCategoryFromPartCode(launchForm.rfePartCode) !== launchForm.category
                           ? 'border-rose-500 focus:border-rose-600 focus:ring-rose-500 bg-rose-50/30'
                           : 'border-slate-300 focus:border-slate-900 focus:ring-slate-900'
                           }`}
-                        placeholder={`Must start with ${launchForm.category} (e.g. ${launchForm.category}3625)`}
+                        placeholder={`MUST START WITH ${launchForm.category} (E.G. ${launchForm.category}3625)`}
                       />
                       {launchForm.rfePartCode.trim() && detectCategoryFromPartCode(launchForm.rfePartCode) !== launchForm.category && (
                         <p className="mt-1.5 text-[11px] font-bold text-rose-600 flex items-center gap-1">
@@ -6302,15 +6446,23 @@ export default function JobCardsPage() {
                       <label className="block text-xs font-bold text-slate-700 mb-2 uppercase tracking-wide">
                         Thickness (mm) <span className="text-rose-500">*</span>
                       </label>
-                      <input
-                        type="number"
-                        step="0.1"
+                      <select
                         required
-                        value={launchForm.thicknessMm}
+                        value={Number(launchForm.thicknessMm || 1.6).toFixed(2)}
                         onChange={(e) => setLaunchForm({ ...launchForm, thicknessMm: parseFloat(e.target.value) || 1.6 })}
-                        className="w-full h-11 bg-white border border-slate-300 rounded-md px-4 py-2.5 text-sm font-mono font-medium text-slate-800 focus:outline-none focus:border-slate-900"
-                        placeholder="1.6"
-                      />
+                        className="w-full h-11 bg-white border border-slate-300 rounded-md px-4 py-2.5 text-sm font-mono font-medium text-slate-800 focus:outline-none focus:border-slate-900 cursor-pointer"
+                      >
+                        {THICKNESS_OPTIONS.map((opt) => (
+                          <option key={opt} value={opt}>
+                            {opt} mm
+                          </option>
+                        ))}
+                        {!THICKNESS_OPTIONS.includes(Number(launchForm.thicknessMm || 1.6).toFixed(2)) && (
+                          <option value={Number(launchForm.thicknessMm).toFixed(2)}>
+                            {Number(launchForm.thicknessMm).toFixed(2)} mm
+                          </option>
+                        )}
+                      </select>
                     </div>
 
                     <div>
@@ -6388,118 +6540,209 @@ export default function JobCardsPage() {
                   </div>
                 </div>
 
-                {/* 4. Production Quantities & Flow Route */}
-                <div className="space-y-4 sm:space-y-5">
-                  <div className="border-b border-slate-200 pb-2.5">
-                    <div className="flex items-center gap-2.5">
-                      <span className="w-6 h-6 rounded bg-slate-900 text-white font-mono text-xs font-bold flex items-center justify-center shrink-0">4</span>
-                      <h4 className="font-bold text-slate-900 text-xs sm:text-sm uppercase tracking-wider">
-                        Production Quantities & Flow Route
-                      </h4>
-                    </div>
-                  </div>
+                {/* 4. PCB Size & Production Quantities (Screenshot 1) */}
+                {(() => {
+                  const lenMm = Number(launchForm.lengthMm) || 0;
+                  const widMm = Number(launchForm.widthMm) || 0;
+                  const qty = Number(launchForm.totalPcbQty) || 0;
+                  const hasDims = lenMm > 0 && widMm > 0;
+                  const areaPerPcb = hasDims ? (lenMm * widMm) / 1_000_000 : 0;
+                  const totalAreaSqm = hasDims
+                    ? Number((areaPerPcb * qty).toFixed(2))
+                    : Number(launchForm.custPnlAreaSqm || launchForm.prodPnlAreaSqm || 0);
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-x-6 gap-y-4 sm:gap-y-6 pt-1">
-                    <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-2 uppercase tracking-wide">
-                        Priority <span className="text-rose-500">*</span>
-                      </label>
-                      <select
-                        value={launchForm.priority}
-                        onChange={(e: any) => setLaunchForm({ ...launchForm, priority: e.target.value })}
-                        className="w-full h-11 bg-white border border-slate-300 rounded-md px-4 py-2.5 text-sm text-slate-800 focus:outline-none focus:border-slate-900 cursor-pointer font-semibold"
-                      >
-                        <option value="NORMAL">Normal Priority</option>
-                        <option value="HIGH">High Priority</option>
-                        <option value="MOST URGENT">Urgent Priority</option>
-                      </select>
-                    </div>
+                  return (
+                    <div className="space-y-4 sm:space-y-5">
+                      <div className="border-b border-slate-200 pb-2.5">
+                        <div className="flex items-center gap-2.5">
+                          <span className="w-6 h-6 rounded bg-slate-900 text-white font-mono text-xs font-bold flex items-center justify-center shrink-0">4</span>
+                          <h4 className="font-bold text-slate-900 text-xs sm:text-sm uppercase tracking-wider">
+                            PCB Size & Production Quantities
+                          </h4>
+                        </div>
+                      </div>
 
-                    <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-2 uppercase tracking-wide">
-                        Total Quantity (PCBs) <span className="text-rose-500">*</span>
-                      </label>
-                      <input
-                        type="number"
-                        required
-                        value={launchForm.totalPcbQty || ''}
-                        onChange={(e) => {
-                          const qty = Number(e.target.value) || 0;
-                          const pnlCount = Math.ceil(qty / 4) || 10;
-                          const calculatedArea = Number((qty * unitPcbAreaSqm).toFixed(2));
-                          setLaunchForm({
-                            ...launchForm,
-                            totalPcbQty: qty,
-                            prodPnlQty: pnlCount,
-                            custPnlQty: qty,
-                            custPnlAreaSqm: calculatedArea,
-                            prodPnlAreaSqm: Number((calculatedArea * 1.1).toFixed(2)),
-                          });
-                        }}
-                        className="w-full h-11 bg-white border border-slate-300 rounded-md px-4 py-2.5 text-sm font-mono font-bold text-slate-900 focus:outline-none focus:border-slate-900"
-                        placeholder="160"
-                      />
-                    </div>
+                      {/* PCB Size & Calculated Area Panel */}
+                      <div className="bg-slate-50/70 border border-slate-200 rounded-xl p-4 sm:p-5 space-y-4">
+                        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-5 items-end">
+                          {/* Left Group: PCB Size (mm) */}
+                          <div className="lg:col-span-4 space-y-2.5">
+                            <span className="inline-block px-2.5 py-0.5 rounded-md bg-blue-100 text-blue-800 text-[11px] font-bold tracking-wide">
+                              PCB SIZE (Unit: mm)
+                            </span>
+                            <div className="grid grid-cols-2 gap-3">
+                              <div>
+                                <label className="block text-[11px] font-bold text-slate-700 mb-1.5 uppercase tracking-wide">
+                                  Length (mm) <span className="text-rose-500">*</span>
+                                </label>
+                                <input
+                                  type="number"
+                                  step="0.01"
+                                  min="0"
+                                  value={launchForm.lengthMm || ''}
+                                  onChange={(e) => {
+                                    const nextLen = parseFloat(e.target.value) || 0;
+                                    const nextWid = Number(launchForm.widthMm) || 0;
+                                    const nextQty = Number(launchForm.totalPcbQty) || 0;
+                                    const nextAreaPer = nextLen > 0 && nextWid > 0 ? (nextLen * nextWid) / 1_000_000 : 0;
+                                    const nextTotal = nextAreaPer > 0 ? Number((nextAreaPer * nextQty).toFixed(2)) : 0;
+                                    setLaunchForm({
+                                      ...launchForm,
+                                      lengthMm: nextLen,
+                                      custPnlAreaSqm: nextTotal,
+                                      prodPnlAreaSqm: nextTotal,
+                                    });
+                                  }}
+                                  className="w-full h-11 bg-white border border-slate-300 rounded-md px-3.5 py-2 text-sm font-mono font-semibold text-slate-900 focus:outline-none focus:border-blue-600 focus:ring-1 focus:ring-blue-600"
+                                  placeholder="250.00"
+                                />
+                              </div>
 
-                    <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-2 uppercase tracking-wide">
-                        Total Area (Sqm) <span className="text-rose-500">*</span>
-                      </label>
-                      <input
-                        type="number"
-                        step="0.01"
-                        required
-                        value={launchForm.custPnlAreaSqm || ''}
-                        onChange={(e) => {
-                          const area = Number(e.target.value) || 0;
-                          const newUnitArea = launchForm.totalPcbQty > 0 ? area / launchForm.totalPcbQty : 0.28125;
-                          setUnitPcbAreaSqm(newUnitArea);
-                          setLaunchForm({
-                            ...launchForm,
-                            custPnlAreaSqm: area,
-                            prodPnlAreaSqm: Number((area * 1.1).toFixed(2)),
-                          });
-                        }}
-                        className="w-full h-11 bg-white border border-slate-300 rounded-md px-4 py-2.5 text-sm font-mono font-semibold text-slate-900 focus:outline-none focus:border-slate-900"
-                        placeholder="45"
-                      />
-                      <p className="text-xs text-slate-500 mt-1.5 font-mono font-medium">
-                        {launchForm.totalPcbQty || 0} × {unitPcbAreaSqm.toFixed(4)} m² = {(Number(launchForm.custPnlAreaSqm) || 0).toFixed(2)} m²
-                      </p>
-                    </div>
+                              <div>
+                                <label className="block text-[11px] font-bold text-slate-700 mb-1.5 uppercase tracking-wide">
+                                  Width (mm) <span className="text-rose-500">*</span>
+                                </label>
+                                <input
+                                  type="number"
+                                  step="0.01"
+                                  min="0"
+                                  value={launchForm.widthMm || ''}
+                                  onChange={(e) => {
+                                    const nextWid = parseFloat(e.target.value) || 0;
+                                    const nextLen = Number(launchForm.lengthMm) || 0;
+                                    const nextQty = Number(launchForm.totalPcbQty) || 0;
+                                    const nextAreaPer = nextLen > 0 && nextWid > 0 ? (nextLen * nextWid) / 1_000_000 : 0;
+                                    const nextTotal = nextAreaPer > 0 ? Number((nextAreaPer * nextQty).toFixed(2)) : 0;
+                                    setLaunchForm({
+                                      ...launchForm,
+                                      widthMm: nextWid,
+                                      custPnlAreaSqm: nextTotal,
+                                      prodPnlAreaSqm: nextTotal,
+                                    });
+                                  }}
+                                  className="w-full h-11 bg-white border border-slate-300 rounded-md px-3.5 py-2 text-sm font-mono font-semibold text-slate-900 focus:outline-none focus:border-blue-600 focus:ring-1 focus:ring-blue-600"
+                                  placeholder="180.00"
+                                />
+                              </div>
+                            </div>
+                          </div>
 
-                    <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-2 uppercase tracking-wide">
-                        Job Flow Route ({launchForm.category} Number) <span className="text-rose-500">*</span>
-                      </label>
-                      <select
-                        value={launchForm.jobFlowSelection}
-                        onChange={(e) => setLaunchForm({ ...launchForm, jobFlowSelection: e.target.value })}
-                        className="w-full h-11 bg-white border border-slate-300 rounded-md px-4 py-2.5 text-sm text-slate-800 focus:outline-none focus:border-slate-900 cursor-pointer font-medium"
-                      >
-                        {(() => {
-                          const catFlows = availableFlows
-                            .filter(
-                              (f) => (f.category || detectCategoryFromFlowName(f.name) || 'D') === launchForm.category,
-                            )
-                            .sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
-                          if (catFlows.length > 0) {
-                            return catFlows.map((f) => (
-                              <option key={f.id || f.name} value={f.name}>
-                                {getFlowDisplayLabel(f.name, f.totalSteps || f.steps?.length || 0)}
-                              </option>
-                            ));
-                          }
-                          return JOB_CATEGORY_META[launchForm.category].flows.map((f) => (
-                            <option key={f.id} value={f.id}>
-                              {f.label}
-                            </option>
-                          ));
-                        })()}
-                      </select>
+                          {/* Vertical Divider */}
+                          <div className="hidden lg:flex lg:col-span-1 items-center justify-center h-11">
+                            <div className="w-px h-14 bg-blue-200/90" />
+                          </div>
+
+                          {/* Right Group: Calculated Area */}
+                          <div className="lg:col-span-7 space-y-2.5">
+                            <span className="inline-block px-2.5 py-0.5 rounded-md bg-blue-100 text-blue-800 text-[11px] font-bold tracking-wide">
+                              CALCULATED AREA
+                            </span>
+                            <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+                              <div className="sm:col-span-4">
+                                <label className="block text-[11px] font-bold text-slate-700 mb-1.5 uppercase tracking-wide">
+                                  Area per PCB
+                                </label>
+                                <div className="w-full h-11 bg-blue-50/90 border border-blue-200 rounded-md px-3.5 flex items-center justify-center text-sm font-mono font-bold text-blue-950">
+                                  {areaPerPcb.toFixed(4)} m²
+                                </div>
+                              </div>
+
+                              <div className="sm:col-span-4">
+                                <label className="block text-[11px] font-bold text-slate-700 mb-1.5 uppercase tracking-wide">
+                                  Total Quantity (PCBs) <span className="text-rose-500">*</span>
+                                </label>
+                                <input
+                                  type="number"
+                                  required
+                                  min="1"
+                                  value={launchForm.totalPcbQty || ''}
+                                  onChange={(e) => {
+                                    const nextQty = Number(e.target.value) || 0;
+                                    const pnlCount = Math.ceil(nextQty / 4) || 0;
+                                    const nextAreaPer = lenMm > 0 && widMm > 0 ? (lenMm * widMm) / 1_000_000 : unitPcbAreaSqm;
+                                    const calculatedArea = Number((nextQty * nextAreaPer).toFixed(2));
+                                    setLaunchForm({
+                                      ...launchForm,
+                                      totalPcbQty: nextQty,
+                                      prodPnlQty: pnlCount,
+                                      custPnlQty: nextQty,
+                                      custPnlAreaSqm: calculatedArea,
+                                      prodPnlAreaSqm: calculatedArea,
+                                    });
+                                  }}
+                                  className="w-full h-11 bg-white border border-slate-300 rounded-md px-3.5 py-2 text-sm font-mono font-bold text-slate-900 focus:outline-none focus:border-blue-600 focus:ring-1 focus:ring-blue-600"
+                                  placeholder="160"
+                                />
+                              </div>
+
+                              <div className="hidden sm:flex sm:col-span-1 items-center justify-center h-11 text-blue-700">
+                                <ArrowRight className="w-5 h-5 stroke-[2.5]" />
+                              </div>
+
+                              <div className="sm:col-span-3">
+                                <label className="block text-[11px] font-bold text-slate-700 mb-1.5 uppercase tracking-wide">
+                                  Total Area (SQM)
+                                </label>
+                                <div className="w-full h-11 bg-emerald-50 border border-emerald-400 rounded-md px-3 flex items-center justify-center text-base font-mono font-black text-emerald-800 shadow-2xs">
+                                  {totalAreaSqm.toFixed(2)} m²
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Priority & Flow Route Row */}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-4 pt-1">
+                        <div>
+                          <label className="block text-xs font-bold text-slate-700 mb-2 uppercase tracking-wide">
+                            Priority <span className="text-rose-500">*</span>
+                          </label>
+                          <select
+                            value={launchForm.priority}
+                            onChange={(e: any) => setLaunchForm({ ...launchForm, priority: e.target.value })}
+                            className="w-full h-11 bg-white border border-slate-300 rounded-md px-4 py-2.5 text-sm text-slate-800 focus:outline-none focus:border-slate-900 cursor-pointer font-semibold"
+                          >
+                            <option value="NORMAL">Normal Priority</option>
+                            <option value="HIGH">High Priority</option>
+                            <option value="MOST URGENT">Urgent Priority</option>
+                          </select>
+                        </div>
+
+                        <div>
+                          <label className="block text-xs font-bold text-slate-700 mb-2 uppercase tracking-wide">
+                            Job Flow Route ({launchForm.category} Number) <span className="text-rose-500">*</span>
+                          </label>
+                          <select
+                            value={launchForm.jobFlowSelection}
+                            onChange={(e) => setLaunchForm({ ...launchForm, jobFlowSelection: e.target.value })}
+                            className="w-full h-11 bg-white border border-slate-300 rounded-md px-4 py-2.5 text-sm text-slate-800 focus:outline-none focus:border-slate-900 cursor-pointer font-medium"
+                          >
+                            {(() => {
+                              const catFlows = availableFlows
+                                .filter(
+                                  (f) => (f.category || detectCategoryFromFlowName(f.name) || 'D') === launchForm.category,
+                                )
+                                .sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+                              if (catFlows.length > 0) {
+                                return catFlows.map((f) => (
+                                  <option key={f.id || f.name} value={f.name}>
+                                    {getFlowDisplayLabel(f.name, f.totalSteps || f.steps?.length || 0)}
+                                  </option>
+                                ));
+                              }
+                              return JOB_CATEGORY_META[launchForm.category].flows.map((f) => (
+                                <option key={f.id} value={f.id}>
+                                  {f.label}
+                                </option>
+                              ));
+                            })()}
+                          </select>
+                        </div>
+                      </div>
                     </div>
-                  </div>
-                </div>
+                  );
+                })()}
 
                 {/* 5. Floor Release & Lot Options */}
                 <div className="space-y-3.5 sm:space-y-4 pt-2">
@@ -6635,10 +6878,10 @@ export default function JobCardsPage() {
                                   value={item.subNo}
                                   onChange={(e) => {
                                     const updated = [...launchForm.customSplits];
-                                    updated[idx].subNo = e.target.value;
+                                    updated[idx].subNo = e.target.value.toUpperCase();
                                     setLaunchForm({ ...launchForm, customSplits: updated });
                                   }}
-                                  className="flex-1 bg-white border border-slate-300 rounded px-3 py-1.5 text-xs sm:text-sm font-mono font-bold focus:outline-none focus:border-slate-900"
+                                  className="flex-1 bg-white border border-slate-300 rounded px-3 py-1.5 text-xs sm:text-sm font-mono font-bold uppercase focus:outline-none focus:border-slate-900"
                                 />
                                 <div className="flex items-center gap-1.5 font-mono text-xs sm:text-sm">
                                   <input
@@ -7913,6 +8156,19 @@ export default function JobCardsPage() {
         }).length;
 
         const totalScrapPcb = drawerActiveCards.reduce((acc, j) => acc + (j.rejectedPcbQty || 0), 0);
+        const totalScrapSqm = drawerActiveCards.reduce((acc, j) => acc + Number(j.rejectedAreaSqm || 0), 0);
+        const drawerPendingCards = drawerActiveCards.filter((j) => j.status === 'UNLAUNCHED' || j.status === 'CREATED');
+        const drawerPendingPcb = drawerPendingCards.reduce((acc, j) => acc + Number(j.totalPcbQty ?? j.custPnlQty ?? (j.prodPnlQty || 0) * 4), 0);
+        const drawerPendingSqm = drawerPendingCards.reduce((acc, j) => acc + Number(j.custPnlAreaSqm || j.prodPnlAreaSqm || 0), 0);
+        const drawerCompletedCards = jobCards.filter((j) => {
+          if (!isCardCompleted(j)) return false;
+          if (reportDrawerCategory !== 'ALL' && getCardCategory(j) !== reportDrawerCategory) return false;
+          return true;
+        });
+        const drawerCompletedPcb = drawerCompletedCards.reduce((acc, j) => acc + Number(j.totalPcbQty ?? j.custPnlQty ?? (j.prodPnlQty || 0) * 4), 0);
+        const drawerCompletedSqm = drawerCompletedCards.reduce((acc, j) => acc + Number(j.custPnlAreaSqm || j.prodPnlAreaSqm || 0), 0);
+        const drawerProductionPcb = drawerTotalPcb + drawerCompletedPcb;
+        const drawerProductionSqm = drawerTotalSqm + drawerCompletedSqm;
         const totalReworkJobs = drawerActiveCards.filter(
           (j) => (j.rejectionLogs && j.rejectionLogs.length > 0) || (j.rejectedPcbQty && j.rejectedPcbQty > 0),
         ).length;
@@ -8036,21 +8292,36 @@ export default function JobCardsPage() {
                 {/* 2. Scrollable Body Content */}
                 <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-6">
 
-                  {/* Quick Live Summary Metric Cards */}
-                  <div className="grid grid-cols-3 gap-3">
-                    <div className="bg-blue-50/60 border border-blue-200 p-3 rounded-xl">
-                      <p className="text-[10px] font-bold text-blue-800 uppercase font-mono">Active WIP Jobs</p>
-                      <p className="text-base sm:text-lg font-black text-blue-950 mt-0.5 font-mono">{drawerInProgressCards.length} Cards ({drawerTotalLots} Lots)</p>
+                  {/* Quick Live Summary Metric Cards (PCB & SQM for Production, Rejection, Pending, WIP, Completed) */}
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+                    <div className="bg-blue-50/70 border border-blue-200 p-2.5 rounded-xl">
+                      <p className="text-[10px] font-bold text-blue-800 uppercase font-mono">Production</p>
+                      <p className="text-xs sm:text-sm font-black text-blue-950 mt-0.5 font-mono">{drawerProductionPcb.toLocaleString()} PCBs</p>
+                      <p className="text-[11px] font-bold text-blue-700 font-mono">{drawerProductionSqm.toFixed(2)} Sqm</p>
                     </div>
 
-                    <div className="bg-emerald-50/60 border border-emerald-200 p-3 rounded-xl">
-                      <p className="text-[10px] font-bold text-emerald-800 uppercase font-mono">Total WIP PCBs</p>
-                      <p className="text-base sm:text-lg font-black text-emerald-950 mt-0.5 font-mono">{drawerTotalPcb.toLocaleString()} PCBs</p>
+                    <div className="bg-rose-50/70 border border-rose-200 p-2.5 rounded-xl">
+                      <p className="text-[10px] font-bold text-rose-800 uppercase font-mono">Rejection</p>
+                      <p className="text-xs sm:text-sm font-black text-rose-950 mt-0.5 font-mono">{totalScrapPcb.toLocaleString()} PCBs</p>
+                      <p className="text-[11px] font-bold text-rose-700 font-mono">{totalScrapSqm.toFixed(2)} Sqm</p>
                     </div>
 
-                    <div className="bg-purple-50/60 border border-purple-200 p-3 rounded-xl">
-                      <p className="text-[10px] font-bold text-purple-800 uppercase font-mono">Total WIP Sqm</p>
-                      <p className="text-base sm:text-lg font-black text-purple-950 mt-0.5 font-mono">{drawerTotalSqm.toFixed(1)} Sqm</p>
+                    <div className="bg-amber-50/70 border border-amber-200 p-2.5 rounded-xl">
+                      <p className="text-[10px] font-bold text-amber-800 uppercase font-mono">Pending</p>
+                      <p className="text-xs sm:text-sm font-black text-amber-950 mt-0.5 font-mono">{drawerPendingPcb.toLocaleString()} PCBs</p>
+                      <p className="text-[11px] font-bold text-amber-700 font-mono">{drawerPendingSqm.toFixed(2)} Sqm</p>
+                    </div>
+
+                    <div className="bg-purple-50/70 border border-purple-200 p-2.5 rounded-xl">
+                      <p className="text-[10px] font-bold text-purple-800 uppercase font-mono">WIP ({drawerInProgressCards.length})</p>
+                      <p className="text-xs sm:text-sm font-black text-purple-950 mt-0.5 font-mono">{drawerTotalPcb.toLocaleString()} PCBs</p>
+                      <p className="text-[11px] font-bold text-purple-700 font-mono">{drawerTotalSqm.toFixed(2)} Sqm</p>
+                    </div>
+
+                    <div className="bg-emerald-50/70 border border-emerald-200 p-2.5 rounded-xl col-span-2 sm:col-span-1">
+                      <p className="text-[10px] font-bold text-emerald-800 uppercase font-mono">Completed</p>
+                      <p className="text-xs sm:text-sm font-black text-emerald-950 mt-0.5 font-mono">{drawerCompletedPcb.toLocaleString()} PCBs</p>
+                      <p className="text-[11px] font-bold text-emerald-700 font-mono">{drawerCompletedSqm.toFixed(2)} Sqm</p>
                     </div>
                   </div>
 
@@ -8173,7 +8444,7 @@ export default function JobCardsPage() {
                       <div className="flex justify-between items-center border-b border-emerald-200/80 pb-1">
                         <span>Total Daily Rejection / Scrap:</span>
                         <strong className="text-emerald-800 font-mono font-black">
-                          {totalScrapPcb} PCB Scrap ({factoryYieldPct}% Quality Yield)
+                          {totalScrapPcb} PCBs • {totalScrapSqm.toFixed(2)} Sqm ({factoryYieldPct}% Quality Yield)
                         </strong>
                       </div>
                       <div className="flex justify-between items-center pt-0.5">
