@@ -1,10 +1,11 @@
 'use client';
 
 import React, { useEffect, useState, useCallback } from 'react';
-import { Award, Ban, CheckCircle2, Edit2, ExternalLink, Eye, Plus, Settings, Unlock, X } from 'lucide-react';
+import { Award, Ban, CheckCircle2, Download, Edit2, ExternalLink, Eye, FileText, Plus, Settings, Unlock, X } from 'lucide-react';
 import {
   canRmManageMasters,
   canRmPurchaseApprove,
+  exportRowsToExcelCsv,
   fileToBase64,
   formatDate,
   formatDateTime,
@@ -31,11 +32,7 @@ export default function RmSuppliersPage() {
   const [reports, setReports] = useState<any[]>([]);
   const [scoreConfigs, setScoreConfigs] = useState<any[]>([]);
   const [search, setSearch] = useState('');
-  const [reportMonth, setReportMonth] = useState(() => {
-    const d = new Date();
-    d.setMonth(d.getMonth() - 1);
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-  });
+  const [reportMonth, setReportMonth] = useState('');
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
@@ -76,6 +73,9 @@ export default function RmSuppliersPage() {
 
   useEffect(() => {
     setRole(localStorage.getItem('userRole') || '');
+    const d = new Date();
+    d.setMonth(d.getMonth() - 1);
+    setReportMonth(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
   }, []);
 
   const loadData = useCallback(async () => {
@@ -258,6 +258,320 @@ export default function RmSuppliersPage() {
   const bsupList = rows.filter((r) => r.approvalStatus === 'BSUP');
   const activeList = tab === 'RSUP' ? rsupList : tab === 'BSUP' ? bsupList : asupList;
 
+  const handleExportSuppliersExcel = () => {
+    const fmtD = (v?: string | null) => (v ? new Date(v).toISOString().slice(0, 10) : '');
+    exportRowsToExcelCsv(
+      `rm-suppliers-master-${new Date().toISOString().slice(0, 10)}.csv`,
+      [
+        'Supplier Code',
+        'Status',
+        'Supplier Name',
+        'Contact Person',
+        'Phone',
+        'Email',
+        'GST Number',
+        'MSME Number',
+        'Address',
+        'ISO Expiry',
+        'EMS Expiry',
+        'IATF Expiry',
+        'RoHS Expiry',
+        'REACH Expiry',
+        'Supplied Items Count',
+        'Gate Entries Count',
+        'Block Reason',
+        'Registration Year',
+        'Approval Year',
+        'Created Date',
+      ],
+      rows.map((s) => [
+        s.supplierCode || '',
+        s.approvalStatus || 'ASUP',
+        s.name || '',
+        s.contactPerson || '',
+        s.phone || '',
+        s.email || '',
+        s.gstNo || '',
+        s.msmeNo || '',
+        s.address || '',
+        fmtD(s.isoExpiryDate),
+        fmtD(s.emsExpiryDate),
+        fmtD(s.iatfExpiryDate),
+        fmtD(s.rohsExpiryDate),
+        fmtD(s.reachExpiryDate),
+        (s._count?.suppliedItems || 0) + (s._count?.preferredItems || 0),
+        s._count?.gateEntries || 0,
+        s.blockReason || '',
+        s.registrationYear || '',
+        s.approvalYear || '',
+        fmtD(s.createdAt),
+      ]),
+    );
+  };
+
+  const escapeHtml = (val: any) =>
+    String(val ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+
+  const getGrade = (score: number) => {
+    if (score >= 90) return { grade: 'A+', label: 'Excellent', color: '#047857', bg: '#ecfdf5', border: '#6ee7b7' };
+    if (score >= 75) return { grade: 'A', label: 'Good', color: '#1d4ed8', bg: '#eff6ff', border: '#93c5fd' };
+    if (score >= 60) return { grade: 'B', label: 'Satisfactory', color: '#b45309', bg: '#fffbeb', border: '#fcd34d' };
+    return { grade: 'C', label: 'Needs Improvement', color: '#be123c', bg: '#fff1f2', border: '#fda4af' };
+  };
+
+  const formatPeriodLabel = (ym: string) => {
+    if (!ym || !/^\d{4}-\d{2}$/.test(ym)) return ym || '—';
+    const [y, m] = ym.split('-').map(Number);
+    const start = new Date(y, m - 1, 1);
+    const end = new Date(y, m, 0);
+    const opts: Intl.DateTimeFormatOptions = { day: '2-digit', month: 'short', year: 'numeric' };
+    return `${start.toLocaleDateString('en-GB', opts)} to ${end.toLocaleDateString('en-GB', opts)}`;
+  };
+
+  const handlePrintSingleReportPdf = (rp: any) => {
+    const sup = rp.supplier || rows.find((s) => s.id === rp.supplierId) || {};
+    const score = Number(rp.totalScore || 0);
+    const g = getGrade(score);
+    const breakdown = rp.scoreBreakdown || {};
+    const weightFor = (k: string, fallback: number) => {
+      const cfg = scoreConfigs.find((c) => c.paramKey === k);
+      return Number(cfg?.weightPct ?? fallback);
+    };
+    const paramRows = [
+      { label: '1. Lot Acceptance Rate', metric: `${rp.lotAcceptanceRate ?? 0}% (${rp.lotsAccepted ?? 0} of ${rp.lotsReceived ?? 0} lots accepted)`, weight: weightFor('LOT_ACCEPTANCE_RATE', 25), scored: breakdown.lotAcceptanceScore ?? breakdown.LOT_ACCEPTANCE_RATE ?? '—' },
+      { label: '2. Rejection Percentage', metric: `${rp.rejectionPct ?? 0}% (Rejected: ${rp.rejectedQty ?? 0} / Received: ${rp.receivedQty ?? 0})`, weight: weightFor('REJECTION_PCT', 20), scored: breakdown.rejectionScore ?? breakdown.REJECTION_PCT ?? '—' },
+      { label: '3. ISO & IATF Certification', metric: `ISO: ${rp.hasIsoValid ? 'Valid' : 'Missing / Expired'} • IATF: ${rp.hasIatfValid ? 'Valid' : 'Missing / Expired'}`, weight: weightFor('ISO_IATF_CERT', 10), scored: breakdown.certScore ?? breakdown.ISO_IATF_CERT ?? '—' },
+      { label: '4. Field Failure / Process Disruption', metric: `${rp.fieldFailuresCount ?? 0} issue(s) recorded`, weight: weightFor('FIELD_FAILURE', 15), scored: breakdown.fieldFailureScore ?? breakdown.FIELD_FAILURE ?? '—' },
+      { label: '5. Short Supply Quantity', metric: `${rp.shortSupplyPct ?? 0}% (Short Qty: ${rp.shortQty ?? 0})`, weight: weightFor('SHORT_QTY', 10), scored: breakdown.shortQtyScore ?? breakdown.SHORT_QTY ?? '—' },
+      { label: '6. CAPA Response Rate (If Issue)', metric: `${rp.responseRatePct ?? 100}% (${rp.responsesReceived ?? 0} / ${rp.issuesRaised ?? 0} responded)`, weight: weightFor('RESPONSE_RATE', 10), scored: breakdown.responseRateScore ?? breakdown.RESPONSE_RATE ?? '—' },
+      { label: '7. MTC Report Submission', metric: `${rp.mtcCompliancePct ?? 100}% (${rp.mtcSubmitted ?? 0} / ${rp.mtcRequired ?? 0} submitted)`, weight: weightFor('MTC_SUBMISSION', 10), scored: breakdown.mtcScore ?? breakdown.MTC_SUBMISSION ?? '—' },
+    ];
+
+    const html = `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Supplier Performance Report - ${escapeHtml(sup.supplierCode || rp.reportMonth)}</title>
+  <style>
+    @page { size: A4 portrait; margin: 12mm; }
+    * { box-sizing: border-box; font-family: 'Segoe UI', Arial, sans-serif; }
+    body { margin: 0; color: #0f172a; background: #fff; font-size: 12px; }
+    .toolbar { background: #0f172a; color: #fff; padding: 10px 18px; display: flex; justify-content: space-between; align-items: center; }
+    .toolbar button { background: #2563eb; color: #fff; border: 0; padding: 7px 16px; border-radius: 6px; font-weight: 700; cursor: pointer; font-size: 12px; }
+    .page { max-width: 210mm; margin: 0 auto; padding: 18px; }
+    .header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 3px solid #0f172a; padding-bottom: 12px; margin-bottom: 16px; }
+    .brand h1 { margin: 0; font-size: 20px; letter-spacing: -0.3px; color: #0f172a; }
+    .brand p { margin: 2px 0 0; font-size: 11px; color: #475569; font-weight: 600; }
+    .meta { text-align: right; font-size: 11px; color: #334155; }
+    .meta .doc { font-size: 13px; font-weight: 800; color: #0f172a; text-transform: uppercase; }
+    .grid { display: grid; grid-template-columns: 2fr 1fr; gap: 14px; margin-bottom: 18px; }
+    .card { border: 1px solid #cbd5e1; border-radius: 8px; padding: 12px 14px; background: #f8fafc; }
+    .card h3 { margin: 0 0 8px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; color: #475569; }
+    .info-row { display: grid; grid-template-columns: 110px 1fr; gap: 6px; margin-bottom: 4px; font-size: 11.5px; }
+    .info-row .k { color: #64748b; font-weight: 600; }
+    .info-row .v { color: #0f172a; font-weight: 700; }
+    .score-card { border: 2px solid ${g.border}; background: ${g.bg}; border-radius: 10px; padding: 12px; text-align: center; display: flex; flex-direction: column; justify-content: center; }
+    .score-card .lbl { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.6px; color: #475569; }
+    .score-card .big { font-size: 36px; font-weight: 900; color: ${g.color}; line-height: 1.05; margin: 4px 0; }
+    .score-card .grade { display: inline-block; margin: 4px auto 0; padding: 3px 10px; border-radius: 999px; background: ${g.color}; color: #fff; font-weight: 800; font-size: 11px; }
+    table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+    th, td { border: 1px solid #cbd5e1; padding: 9px 10px; text-align: left; font-size: 11.5px; }
+    th { background: #0f172a; color: #fff; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.4px; }
+    tr:nth-child(even) td { background: #f8fafc; }
+    .num { text-align: right; font-family: Consolas, monospace; font-weight: 700; }
+    .total-row td { background: #e2e8f0 !important; font-weight: 900; font-size: 12.5px; border-top: 2px solid #0f172a; }
+    .legend { margin-top: 12px; padding: 8px 12px; background: #f1f5f9; border-radius: 6px; font-size: 10.5px; color: #475569; }
+    .remarks { margin-top: 14px; border: 1px solid #cbd5e1; border-radius: 8px; padding: 10px 12px; min-height: 58px; }
+    .remarks .t { font-size: 10.5px; font-weight: 700; text-transform: uppercase; color: #475569; margin-bottom: 4px; }
+    .signs { margin-top: 42px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; text-align: center; }
+    .sign-line { border-top: 1px solid #334155; padding-top: 6px; font-size: 11px; font-weight: 700; color: #334155; }
+    .footer { margin-top: 28px; border-top: 1px dashed #cbd5e1; padding-top: 8px; display: flex; justify-content: space-between; font-size: 10px; color: #64748b; }
+    @media print { .toolbar { display: none; } .page { padding: 0; } }
+  </style>
+</head>
+<body>
+  <div class="toolbar">
+    <span><strong>R.F. Electrotech ERP</strong> — A4 Supplier Performance Report</span>
+    <button onclick="window.print()">Print / Save as A4 PDF</button>
+  </div>
+  <div class="page">
+    <div class="header">
+      <div class="brand">
+        <h1>R.F. ELECTROTECH</h1>
+        <p>Raw Material Store &amp; Quality Assurance • Supplier Evaluation Report</p>
+      </div>
+      <div class="meta">
+        <div class="doc">Monthly Performance Scorecard</div>
+        <div>Report Month: <strong>${escapeHtml(rp.reportMonth)}</strong></div>
+        <div>Period: ${escapeHtml(formatPeriodLabel(rp.reportMonth))}</div>
+        <div>Generated: ${escapeHtml(rp.generatedAt ? formatDateTime(rp.generatedAt) : new Date().toLocaleString('en-IN'))}</div>
+      </div>
+    </div>
+
+    <div class="grid">
+      <div class="card">
+        <h3>Supplier Details</h3>
+        <div class="info-row"><span class="k">Supplier Name</span><span class="v">${escapeHtml(sup.name || '—')}</span></div>
+        <div class="info-row"><span class="k">Supplier Code</span><span class="v" style="font-family:Consolas,monospace">${escapeHtml(sup.supplierCode || '—')} (${escapeHtml(sup.approvalStatus || 'ASUP')})</span></div>
+        <div class="info-row"><span class="k">Contact Person</span><span class="v">${escapeHtml(sup.contactPerson || '—')} • ${escapeHtml(sup.phone || '—')}</span></div>
+        <div class="info-row"><span class="k">Email</span><span class="v">${escapeHtml(sup.email || '—')}</span></div>
+        <div class="info-row"><span class="k">GST / MSME</span><span class="v">${escapeHtml(sup.gstNo || '—')} / ${escapeHtml(sup.msmeNo || '—')}</span></div>
+        <div class="info-row"><span class="k">Address</span><span class="v">${escapeHtml(sup.address || '—')}</span></div>
+      </div>
+      <div class="score-card">
+        <div class="lbl">Overall Performance Score</div>
+        <div class="big">${score.toFixed(1)}<span style="font-size:16px;color:#64748b"> / 100</span></div>
+        <div class="grade">Grade ${g.grade} • ${g.label}</div>
+      </div>
+    </div>
+
+    <table>
+      <thead>
+        <tr>
+          <th style="width:32%">Evaluation Parameter</th>
+          <th style="width:42%">Actual Performance Metric</th>
+          <th style="width:13%;text-align:right">Weight (%)</th>
+          <th style="width:13%;text-align:right">Score</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${paramRows
+          .map(
+            (r) => `<tr>
+              <td><strong>${escapeHtml(r.label)}</strong></td>
+              <td>${escapeHtml(r.metric)}</td>
+              <td class="num">${escapeHtml(r.weight)}%</td>
+              <td class="num">${escapeHtml(typeof r.scored === 'number' ? r.scored.toFixed(2) : r.scored)}</td>
+            </tr>`,
+          )
+          .join('')}
+        <tr class="total-row">
+          <td colspan="2">TOTAL WEIGHTED PERFORMANCE SCORE</td>
+          <td class="num">100%</td>
+          <td class="num" style="color:${g.color}">${score.toFixed(2)}</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <div class="legend">
+      <strong>Rating Scale:</strong> &nbsp; A+ (90–100): Excellent &nbsp;|&nbsp; A (75–89.9): Good &nbsp;|&nbsp; B (60–74.9): Satisfactory &nbsp;|&nbsp; C (&lt;60): Needs Improvement / Corrective Action Required
+    </div>
+
+    <div class="remarks">
+      <div class="t">QA / Purchase Remarks &amp; Corrective Action Notes</div>
+      <div style="font-size:11px;color:#334155">${escapeHtml(rp.remarks || 'Auto-generated monthly supplier performance evaluation based on live RM Store inward, IQC, CAPA, and MTC records.')}</div>
+    </div>
+
+    <div class="signs">
+      <div class="sign-line">Prepared By (Store / QA)</div>
+      <div class="sign-line">Verified By (Purchase HOD)</div>
+      <div class="sign-line">Approved By (Management)</div>
+    </div>
+
+    <div class="footer">
+      <span>R.F. Electrotech ERP • Computer-Generated A4 Supplier Performance Document</span>
+      <span>Ref: ${escapeHtml(sup.supplierCode || '')}-${escapeHtml(rp.reportMonth)}</span>
+    </div>
+  </div>
+  <script>setTimeout(() => window.print(), 300);</script>
+</body>
+</html>`;
+
+    const win = window.open('', '_blank', 'width=900,height=1000');
+    if (!win) {
+      setError('Popup blocked! Please allow popups for this site to download A4 PDF report.');
+      return;
+    }
+    win.document.open();
+    win.document.write(html);
+    win.document.close();
+  };
+
+  const handlePrintAllReportsPdf = () => {
+    const filtered = reportMonth ? reports.filter((r) => r.reportMonth === reportMonth) : reports;
+    if (filtered.length === 0) {
+      setError('No performance reports available for printing.');
+      return;
+    }
+    const html = `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>All Suppliers Performance Summary - ${escapeHtml(reportMonth || 'All')}</title>
+  <style>
+    @page { size: A4 landscape; margin: 10mm; }
+    * { box-sizing: border-box; font-family: 'Segoe UI', Arial, sans-serif; }
+    body { margin: 0; color: #0f172a; font-size: 11px; }
+    .toolbar { background: #0f172a; color: #fff; padding: 10px 16px; display: flex; justify-content: space-between; align-items: center; }
+    .toolbar button { background: #2563eb; color: #fff; border: 0; padding: 7px 14px; border-radius: 6px; font-weight: 700; cursor: pointer; }
+    .page { padding: 14px; }
+    .hdr { display: flex; justify-content: space-between; border-bottom: 3px solid #0f172a; padding-bottom: 8px; margin-bottom: 12px; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { border: 1px solid #cbd5e1; padding: 6px 8px; font-size: 10.5px; }
+    th { background: #0f172a; color: #fff; text-transform: uppercase; font-size: 9.5px; }
+    .num { text-align: right; font-family: Consolas, monospace; font-weight: 700; }
+    @media print { .toolbar { display: none; } .page { padding: 0; } }
+  </style>
+</head>
+<body>
+  <div class="toolbar">
+    <span><strong>R.F. Electrotech ERP</strong> — Monthly Supplier Performance Summary (A4)</span>
+    <button onclick="window.print()">Print / Save as A4 PDF</button>
+  </div>
+  <div class="page">
+    <div class="hdr">
+      <div><h2 style="margin:0">R.F. ELECTROTECH — SUPPLIER PERFORMANCE SUMMARY</h2><div style="font-size:10.5px;color:#475569">Period: ${escapeHtml(reportMonth ? formatPeriodLabel(reportMonth) : 'All Available Months')}</div></div>
+      <div style="text-align:right;font-size:10px;color:#475569">Generated: ${escapeHtml(new Date().toLocaleString('en-IN'))}<br/>Total Reports: <strong>${filtered.length}</strong></div>
+    </div>
+    <table>
+      <thead>
+        <tr>
+          <th>Month</th><th>Code</th><th>Supplier Name</th>
+          <th class="num">Lot Accept %</th><th class="num">Rej %</th>
+          <th>ISO / IATF</th><th class="num">Short %</th>
+          <th class="num">CAPA %</th><th class="num">MTC %</th>
+          <th class="num">Total Score</th><th>Grade</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${filtered
+          .map((rp) => {
+            const g = getGrade(Number(rp.totalScore || 0));
+            return `<tr>
+              <td>${escapeHtml(rp.reportMonth)}</td>
+              <td style="font-family:Consolas,monospace;font-weight:700">${escapeHtml(rp.supplier?.supplierCode || '—')}</td>
+              <td>${escapeHtml(rp.supplier?.name || '—')}</td>
+              <td class="num">${escapeHtml(rp.lotAcceptanceRate)}% (${rp.lotsAccepted}/${rp.lotsReceived})</td>
+              <td class="num">${escapeHtml(rp.rejectionPct)}%</td>
+              <td>${rp.hasIsoValid ? 'ISO ✓' : 'ISO ✗'} / ${rp.hasIatfValid ? 'IATF ✓' : 'IATF ✗'}</td>
+              <td class="num">${escapeHtml(rp.shortSupplyPct)}%</td>
+              <td class="num">${escapeHtml(rp.responseRatePct)}%</td>
+              <td class="num">${escapeHtml(rp.mtcCompliancePct)}%</td>
+              <td class="num" style="color:${g.color}">${Number(rp.totalScore || 0).toFixed(1)}</td>
+              <td style="font-weight:800;color:${g.color}">${g.grade} (${g.label})</td>
+            </tr>`;
+          })
+          .join('')}
+      </tbody>
+    </table>
+  </div>
+  <script>setTimeout(() => window.print(), 300);</script>
+</body>
+</html>`;
+    const win = window.open('', '_blank', 'width=1100,height=780');
+    if (!win) {
+      setError('Popup blocked! Please allow popups for this site to download A4 PDF report.');
+      return;
+    }
+    win.document.open();
+    win.document.write(html);
+    win.document.close();
+  };
+
   const isExpiring = (dt?: string | null) => {
     if (!dt) return false;
     const days = (new Date(dt).getTime() - Date.now()) / (1000 * 60 * 60 * 24);
@@ -277,6 +591,14 @@ export default function RmSuppliersPage() {
         isLoading={isLoading}
         actions={
           <div className="flex items-center gap-2 flex-wrap">
+            <button
+              type="button"
+              onClick={handleExportSuppliersExcel}
+              disabled={rows.length === 0}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-800 text-xs font-semibold hover:bg-emerald-100 disabled:opacity-50 cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" /> Export Excel (CSV)
+            </button>
             {isRmSuperAdmin(role) && (
               <button
                 type="button"
@@ -329,8 +651,16 @@ export default function RmSuppliersPage() {
         {tab !== 'REPORTS' ? (
           <input placeholder="Search code, name, GST..." value={search} onChange={(e) => setSearch(e.target.value)} className="px-3 py-1.5 border border-slate-200 rounded-lg text-xs min-w-[230px] bg-white" />
         ) : (
-          <div className="flex items-center gap-2 text-xs">
+          <div className="flex items-center gap-2 text-xs flex-wrap">
             <input type="month" value={reportMonth} onChange={(e) => setReportMonth(e.target.value)} className="px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white" />
+            <button
+              type="button"
+              onClick={handlePrintAllReportsPdf}
+              disabled={reports.length === 0}
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-blue-200 bg-blue-50 text-blue-800 font-semibold hover:bg-blue-100 disabled:opacity-50 cursor-pointer"
+            >
+              <FileText className="w-3.5 h-3.5" /> A4 Summary PDF
+            </button>
             {(canRmManageMasters(role) || canRmPurchaseApprove(role)) && (
               <button type="button" onClick={handleGenerateReport} className="px-3 py-1.5 rounded-lg bg-slate-900 text-white font-semibold cursor-pointer">
                 Generate Month Report
@@ -404,9 +734,10 @@ export default function RmSuppliersPage() {
                     </td>
                     <td className="py-3 px-3 text-right space-x-1 whitespace-nowrap">
                       <button type="button" onClick={() => openDetail(s.id)} className="inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-200 hover:bg-slate-100 cursor-pointer"><Eye className="w-3 h-3" /> View</button>
-                      {canRmManageMasters(role) && (
+                      {isRmSuperAdmin(role) && (
                         <button
                           type="button"
+                          title="Edit Supplier (Admin only)"
                           onClick={() => {
                             const toDateInput = (v?: string | null) => (v ? new Date(v).toISOString().slice(0, 10) : '');
                             setEditing(s);
@@ -470,6 +801,7 @@ export default function RmSuppliersPage() {
                   <th className="py-2.5 px-3 text-right">CAPA Resp %</th>
                   <th className="py-2.5 px-3 text-right">MTC %</th>
                   <th className="py-2.5 px-3 text-right">Total Score</th>
+                  <th className="py-2.5 px-3 text-right">A4 PDF</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -484,10 +816,20 @@ export default function RmSuppliersPage() {
                     <td className="py-3 px-3 text-right font-mono">{rp.responseRatePct}%</td>
                     <td className="py-3 px-3 text-right font-mono">{rp.mtcCompliancePct}%</td>
                     <td className="py-3 px-3 text-right font-mono font-extrabold text-emerald-700">{rp.totalScore} / 100</td>
+                    <td className="py-3 px-3 text-right">
+                      <button
+                        type="button"
+                        onClick={() => handlePrintSingleReportPdf(rp)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-blue-200 bg-blue-50 text-blue-700 text-[10px] font-bold hover:bg-blue-100 cursor-pointer whitespace-nowrap"
+                        title="Download / Print A4 PDF Scorecard"
+                      >
+                        <FileText className="w-3 h-3" /> PDF (A4)
+                      </button>
+                    </td>
                   </tr>
                 ))}
                 {!isLoading && reports.length === 0 && (
-                  <tr><td colSpan={9} className="py-10 text-center text-slate-400">No monthly reports generated yet. Auto-runs on the 3rd of every month or click &ldquo;Generate Month Report&rdquo;.</td></tr>
+                  <tr><td colSpan={10} className="py-10 text-center text-slate-400">No monthly reports generated yet. Auto-runs on the 3rd of every month or click &ldquo;Generate Month Report&rdquo;.</td></tr>
                 )}
               </tbody>
             </table>

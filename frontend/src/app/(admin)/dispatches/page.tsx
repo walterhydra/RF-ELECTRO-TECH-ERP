@@ -128,6 +128,7 @@ export default function DispatchesPage() {
   }, []);
   const [loading, setLoading] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"ALL" | "DISPATCHED" | "DELIVERED" | "FAILED">("ALL");
 
   const [isDispatchModalOpen, setIsDispatchModalOpen] = useState(false);
   const [isDeliveryModalOpen, setIsDeliveryModalOpen] = useState(false);
@@ -435,13 +436,19 @@ export default function DispatchesPage() {
 
   const categoryReadyJobCards = jobCards.filter((jc) => getCardCategory(jc) === activeCategory);
 
-  const filteredDispatches = categoryDispatches.filter(
-    (d) =>
-      d.dispatchNo?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      d.jobCard?.jobCardNo?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      d.destination?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      d.courierName?.toLowerCase().includes(searchTerm.toLowerCase()),
-  );
+  const failedCount = categoryDispatches.filter((d) => d.deliveryStatus === "FAILED").length;
+
+  const filteredDispatches = categoryDispatches.filter((d) => {
+    if (statusFilter !== "ALL" && d.deliveryStatus !== statusFilter) return false;
+    const q = searchTerm.toLowerCase();
+    if (!q) return true;
+    return (
+      d.dispatchNo?.toLowerCase().includes(q) ||
+      d.jobCard?.jobCardNo?.toLowerCase().includes(q) ||
+      d.destination?.toLowerCase().includes(q) ||
+      d.courierName?.toLowerCase().includes(q)
+    );
+  });
 
   const totalDispatches = categoryDispatches.length;
   const inTransitCount = categoryDispatches.filter((d) => d.deliveryStatus === "DISPATCHED").length;
@@ -541,9 +548,15 @@ export default function DispatchesPage() {
         </div>
       )}
 
-      {/* Metrics Overview Cards */}
+      {/* Metrics Overview Cards (clickable status shortcuts) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white border border-slate-200 p-4 rounded-xl flex items-center gap-3.5 shadow-sm">
+        <button
+          type="button"
+          onClick={() => setStatusFilter("ALL")}
+          className={`text-left bg-white border p-4 rounded-xl flex items-center gap-3.5 shadow-sm transition-all cursor-pointer ${
+            statusFilter === "ALL" ? "border-blue-500 ring-2 ring-blue-500/15" : "border-slate-200 hover:border-slate-300"
+          }`}
+        >
           <div className="w-10 h-10 rounded-lg bg-blue-50 border border-blue-200 flex items-center justify-center text-blue-600 shrink-0">
             <Truck className="w-5 h-5" />
           </div>
@@ -551,30 +564,42 @@ export default function DispatchesPage() {
             <p className="text-xs font-medium text-slate-500">Total Outbound Shipments</p>
             <p className="text-lg font-bold text-slate-900 mt-0.5">{totalDispatches} Gate Passes</p>
           </div>
-        </div>
+        </button>
 
-        <div className="bg-white border border-slate-200 p-4 rounded-xl flex items-center gap-3.5 shadow-sm">
+        <button
+          type="button"
+          onClick={() => setStatusFilter("DISPATCHED")}
+          className={`text-left bg-white border p-4 rounded-xl flex items-center gap-3.5 shadow-sm transition-all cursor-pointer ${
+            statusFilter === "DISPATCHED" ? "border-amber-500 ring-2 ring-amber-500/20" : "border-slate-200 hover:border-amber-300"
+          }`}
+        >
           <div className="w-10 h-10 rounded-lg bg-amber-50 border border-amber-200 flex items-center justify-center text-amber-600 shrink-0">
             <Navigation className="w-5 h-5" />
           </div>
           <div>
-            <p className="text-xs font-medium text-slate-500">Outbound In Transit</p>
+            <p className="text-xs font-medium text-slate-500">Dispatched / In Transit</p>
             <p className="text-lg font-bold text-amber-700 mt-0.5">{inTransitCount} In Transit</p>
           </div>
-        </div>
+        </button>
 
-        <div className="bg-white border border-slate-200 p-4 rounded-xl flex items-center gap-3.5 shadow-sm">
+        <button
+          type="button"
+          onClick={() => setStatusFilter("DELIVERED")}
+          className={`text-left bg-white border p-4 rounded-xl flex items-center gap-3.5 shadow-sm transition-all cursor-pointer ${
+            statusFilter === "DELIVERED" ? "border-emerald-500 ring-2 ring-emerald-500/20" : "border-slate-200 hover:border-emerald-300"
+          }`}
+        >
           <div className="w-10 h-10 rounded-lg bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-600 shrink-0">
             <CheckCircle2 className="w-5 h-5" />
           </div>
           <div>
-            <p className="text-xs font-medium text-slate-500">Delivered & Signed</p>
+            <p className="text-xs font-medium text-slate-500">Delivered &amp; Signed</p>
             <p className="text-lg font-bold text-emerald-700 mt-0.5">{deliveredCount} Completed</p>
           </div>
-        </div>
+        </button>
 
         <div className="bg-white border border-slate-200 p-4 rounded-xl flex items-center gap-3.5 shadow-sm">
-          <div className="w-10 h-10 rounded-lg bg-purple-50 border border-purple-200 flex items-center justify-center text-purple-600 shrink-0">
+          <div className="w-10 h-10 rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-700 shrink-0">
             <Package className="w-5 h-5" />
           </div>
           <div>
@@ -584,8 +609,8 @@ export default function DispatchesPage() {
         </div>
       </div>
 
-      {/* Search & Filter Bar */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-4 flex items-center justify-between gap-4 shadow-sm">
+      {/* Search & Status Filter Bar */}
+      <div className="bg-white border border-slate-200 rounded-2xl p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3 shadow-sm">
         <div className="relative flex-1 max-w-md">
           <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
           <input
@@ -605,8 +630,30 @@ export default function DispatchesPage() {
           )}
         </div>
 
-        <span className="text-xs text-slate-500 font-mono hidden sm:inline">
-          Showing {filteredDispatches.length} of {categoryDispatches.length} {activeCategory}-Category Gate Passes
+        <div className="flex flex-wrap items-center gap-1.5">
+          {[
+            { key: "ALL" as const, label: `All (${totalDispatches})`, activeCls: "bg-slate-900 text-white border-slate-900" },
+            { key: "DISPATCHED" as const, label: `Dispatched (${inTransitCount})`, activeCls: "bg-amber-600 text-white border-amber-600" },
+            { key: "DELIVERED" as const, label: `Delivered (${deliveredCount})`, activeCls: "bg-emerald-600 text-white border-emerald-600" },
+            { key: "FAILED" as const, label: `Failed (${failedCount})`, activeCls: "bg-rose-600 text-white border-rose-600" },
+          ].map((tab) => (
+            <button
+              key={tab.key}
+              type="button"
+              onClick={() => setStatusFilter(tab.key)}
+              className={`px-3 py-1.5 rounded-lg text-[11px] font-bold border transition-all cursor-pointer ${
+                statusFilter === tab.key
+                  ? tab.activeCls
+                  : "bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100"
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+
+        <span className="text-xs text-slate-500 font-mono hidden xl:inline shrink-0">
+          {filteredDispatches.length} of {categoryDispatches.length}
         </span>
       </div>
 

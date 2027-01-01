@@ -5,7 +5,7 @@ import { Download, ExternalLink, Plus, X } from 'lucide-react';
 import { rmFetchJson as fetchApi } from '@/components/rm-store/rm-utils';
 import { RmStoreHeader } from '@/components/rm-store/RmStoreHeader';
 import { RmItemSelect } from '@/components/rm-store/RmItemSelect';
-import { canRmEditIqc, canRmManageMasters, fileToBase64, formatDateTime, resolveRmUploadUrl } from '@/components/rm-store/rm-utils';
+import { fileToBase64, formatDateTime, isRmSuperAdmin, resolveRmUploadUrl } from '@/components/rm-store/rm-utils';
 
 export default function RmDocumentsPage() {
   const [docs, setDocs] = useState<any[]>([]);
@@ -81,7 +81,7 @@ export default function RmDocumentsPage() {
         onRefresh={loadData}
         isLoading={isLoading}
         actions={
-          (canRmManageMasters(role) || canRmEditIqc(role)) && (
+          isRmSuperAdmin(role) && (
             <button type="button" onClick={() => { setModalError(''); setShowModal(true); }} className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold cursor-pointer">
               <Plus className="w-3.5 h-3.5" /> Upload New Version
             </button>

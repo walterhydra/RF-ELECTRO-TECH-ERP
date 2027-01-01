@@ -121,7 +121,19 @@ export default function RmGateEntryPage() {
     sentBy: '',
   });
   const [invoiceFile, setInvoiceFile] = useState<{ data: string; fileName: string } | null>(null);
-  const [lineDrafts, setLineDrafts] = useState<GateLineDraft[]>([makeLineDraft()]);
+  const [lineDrafts, setLineDrafts] = useState<GateLineDraft[]>([
+    {
+      key: 'init-1',
+      categoryFilter: '',
+      itemId: '',
+      receivedQty: '',
+      unitPrice: '',
+      batchNo: '',
+      mfgDate: '',
+      expiryDate: '',
+      photos: [],
+    },
+  ]);
   const [saving, setSaving] = useState(false);
   const [modalError, setModalError] = useState('');
 
@@ -1078,15 +1090,23 @@ export default function RmGateEntryPage() {
 
                       <label className="space-y-1">
                         <span className="font-semibold text-slate-700">Received Qty {selectedItem?.uom ? `(${selectedItem.uom})` : ''} *</span>
-                        <input
-                          required
-                          type="number"
-                          min="0.001"
-                          step="any"
-                          value={ln.receivedQty}
-                          onChange={(e) => updateLineDraft(ln.key, { receivedQty: e.target.value })}
-                          className="w-full px-3 py-2 border border-slate-200 rounded-lg"
-                        />
+                        <div className="flex items-stretch gap-1.5">
+                          <input
+                            required
+                            type="number"
+                            min="0.001"
+                            step="any"
+                            value={ln.receivedQty}
+                            onChange={(e) => updateLineDraft(ln.key, { receivedQty: e.target.value })}
+                            className="flex-1 min-w-0 px-3 py-2 border border-slate-200 rounded-lg"
+                          />
+                          <div
+                            title="Unit from Item Master"
+                            className="px-2.5 py-2 rounded-lg border border-slate-200 bg-slate-100 text-slate-700 font-mono font-bold text-[11px] flex items-center justify-center min-w-[58px] shrink-0"
+                          >
+                            {selectedItem?.uom || 'UNIT'}
+                          </div>
+                        </div>
                       </label>
                       <label className="space-y-1">
                         <span className="font-semibold text-slate-700">Batch / Lot No</span>

@@ -308,6 +308,11 @@ export default function RmStoreDashboardPage() {
   const [categoryId, setCategoryId] = useState('');
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState('');
+  const [isMounted, setIsMounted] = useState(false);
+
+  useEffect(() => {
+    setIsMounted(true);
+  }, []);
 
   const loadData = useCallback(async () => {
     setIsLoading(true);
@@ -387,7 +392,7 @@ export default function RmStoreDashboardPage() {
       }));
   }, [categorySummary]);
 
-  // 6-month trend: uses real backend ledger trend when available, graceful fallback with current real live valuation
+  // 6-month trend: uses real backend ledger trend when available, graceful client-only fallback with current real live valuation
   const trendData = useMemo(() => {
     if (Array.isArray(data?.stockValueTrend) && data.stockValueTrend.length > 0) {
       return data.stockValueTrend.map((pt: any) => ({
@@ -395,8 +400,9 @@ export default function RmStoreDashboardPage() {
         value: Math.max(0, Number(pt.value || 0)),
       }));
     }
+    if (!isMounted) return [];
     return buildFallbackTrend(Number(m.totalStockValue || 0));
-  }, [data, m.totalStockValue]);
+  }, [data, m.totalStockValue, isMounted]);
 
   const hasHistoricalValue = trendData.some((pt: any, i: number) => i < trendData.length - 1 && pt.value > 0);
   const trendMax = Math.max(...trendData.map((pt: any) => pt.value), 100);
@@ -800,7 +806,7 @@ export default function RmStoreDashboardPage() {
 
             <div className="flex-1 flex flex-col sm:flex-row items-center gap-4 min-h-[190px]">
               <div className="relative w-[170px] h-[170px] shrink-0">
-                {donutData.length > 0 ? (
+                {isMounted && donutData.length > 0 ? (
                   <ResponsiveContainer width="100%" height="100%">
                     <PieChart>
                       <Pie
@@ -878,7 +884,7 @@ export default function RmStoreDashboardPage() {
             </div>
 
             <div className="flex-1 min-h-[190px] w-full">
-              {top5BarData.length > 0 ? (
+              {isMounted && top5BarData.length > 0 ? (
                 <ResponsiveContainer width="100%" height={195}>
                   <BarChart data={top5BarData} margin={{ top: 24, right: 10, left: -10, bottom: 8 }}>
                     <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
@@ -944,7 +950,8 @@ export default function RmStoreDashboardPage() {
             </div>
 
             <div className="flex-1 min-h-[190px] w-full">
-              <ResponsiveContainer width="100%" height={195}>
+              {isMounted && trendData.length > 0 ? (
+                <ResponsiveContainer width="100%" height={195}>
                 <AreaChart data={trendData} margin={{ top: 32, right: 34, left: -2, bottom: 8 }}>
                   <defs>
                     <linearGradient id="rmTrendFill" x1="0" y1="0" x2="0" y2="1">
@@ -1036,7 +1043,12 @@ export default function RmStoreDashboardPage() {
                     activeDot={{ r: 6, fill: '#1e40af', stroke: '#ffffff', strokeWidth: 2 }}
                   />
                 </AreaChart>
-              </ResponsiveContainer>
+                </ResponsiveContainer>
+              ) : (
+                <div className="h-[195px] flex items-center justify-center text-xs text-slate-400">
+                  Loading trend chart…
+                </div>
+              )}
             </div>
           </div>
         </div>

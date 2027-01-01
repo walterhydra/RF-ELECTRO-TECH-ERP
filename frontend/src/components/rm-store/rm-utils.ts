@@ -37,7 +37,13 @@ export function isRmSuperAdmin(role?: string): boolean {
 
 export function canRmEditGateEntry(role?: string): boolean {
   const r = (role || getRmUserRole()).toUpperCase();
-  return r === 'SECURITY_GUARD' || r === 'SECURITY GUARD' || isRmSuperAdmin(r);
+  return (
+    r === 'SECURITY_GUARD' ||
+    r === 'SECURITY GUARD' ||
+    r === 'STORE_KEEPER' ||
+    r === 'STORE KEEPER' ||
+    isRmSuperAdmin(r)
+  );
 }
 
 export function canRmVerifyStore(role?: string): boolean {
@@ -196,7 +202,13 @@ export function isRmIqcRequiredCategory(categoryCode?: string | null): boolean {
 
 export function canRmPurchaseApprove(role?: string): boolean {
   const r = (role || getRmUserRole()).toUpperCase();
-  return r === 'PURCHASE_OFFICER' || r === 'PURCHASE OFFICER' || isRmSuperAdmin(r);
+  return (
+    r === 'PURCHASE_OFFICER' ||
+    r === 'PURCHASE OFFICER' ||
+    r === 'STORE_KEEPER' ||
+    r === 'STORE KEEPER' ||
+    isRmSuperAdmin(r)
+  );
 }
 
 export function canRmApprove(role?: string): boolean {
@@ -207,7 +219,9 @@ export function canRmApprove(role?: string): boolean {
     r === 'PRODUCTION PLANNER' ||
     r === 'PRODUCTION MANAGER' ||
     r === 'PURCHASE_OFFICER' ||
-    r === 'PURCHASE OFFICER'
+    r === 'PURCHASE OFFICER' ||
+    r === 'STORE_KEEPER' ||
+    r === 'STORE KEEPER'
   );
 }
 

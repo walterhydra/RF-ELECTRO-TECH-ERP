@@ -6467,7 +6467,7 @@ export default function JobCardsPage() {
 
                     <div>
                       <label className="block text-xs font-bold text-slate-700 mb-2 uppercase tracking-wide">
-                        Copper Weight <span className="text-rose-500">*</span>
+                        Finished Copper Weight <span className="text-rose-500">*</span>
                       </label>
                       <select
                         value={launchForm.copperWeight}

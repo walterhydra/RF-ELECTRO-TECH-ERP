@@ -337,6 +337,12 @@ export class RmStoreController {
     return this.service.getTransactions({ itemId, bucket, txType, date, month, year, dateFrom, dateTo });
   }
 
+  @Post('inventory/corrections')
+  @ApiOperation({ summary: 'Record physical stock correction with mandatory reason and audit log' })
+  createStockCorrection(@Body() body: any, @Request() req: any) {
+    return this.service.createStockCorrection(body, req.user);
+  }
+
   // Issue & Return (5 / Module 4)
   @Get('issues')
   listIssues(

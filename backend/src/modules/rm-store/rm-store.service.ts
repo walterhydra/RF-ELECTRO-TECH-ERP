@@ -22,6 +22,7 @@ import {
   canVerifyStore,
   computeHeaderOverallStatus,
   formatDocNumber,
+  isSuperAdmin,
   num,
   resolveRoutingType,
   RM_PR_PRIORITIES,
@@ -739,8 +740,8 @@ export class RmStoreService {
   }
 
   async updateSupplier(id: string, body: any, user: any) {
-    if (!canManageMasters(user)) {
-      throw new ForbiddenException('Only Store Keeper, Planner, or Super Admin can update suppliers.');
+    if (!isSuperAdmin(user)) {
+      throw new ForbiddenException('Only Admin (SUPER_ADMIN) can edit existing supplier records.');
     }
     const existing = await this.prisma.rmSupplier.findUnique({ where: { id } });
     if (!existing) throw new NotFoundException('Supplier not found');
@@ -1131,8 +1132,8 @@ export class RmStoreService {
   }
 
   async updateItem(id: string, body: any, user: any) {
-    if (!canManageMasters(user)) {
-      throw new ForbiddenException('Only Store Keeper, Planner, or Super Admin can update items.');
+    if (!isSuperAdmin(user)) {
+      throw new ForbiddenException('Only Admin (SUPER_ADMIN) can edit existing Item Master records.');
     }
     const existing = await this.prisma.rmItem.findUnique({ where: { id } });
     if (!existing) throw new NotFoundException('Item not found');
@@ -1302,8 +1303,8 @@ export class RmStoreService {
   }
 
   async bulkUpsertItems(body: any, user: any) {
-    if (!canManageMasters(user)) {
-      throw new ForbiddenException('Only Store Keeper, Planner, or Super Admin can bulk upload items.');
+    if (!isSuperAdmin(user)) {
+      throw new ForbiddenException('Only Admin (SUPER_ADMIN) can bulk update Item Master records.');
     }
     const rows: any[] = Array.isArray(body?.rows) ? body.rows : [];
     if (rows.length === 0) {
@@ -1489,8 +1490,8 @@ export class RmStoreService {
   }
 
   async uploadDocument(body: any, user: any) {
-    if (!canManageMasters(user) && !canEditIqc(user)) {
-      throw new ForbiddenException('Insufficient permissions to upload SOP/TDS/MSDS documents.');
+    if (!isSuperAdmin(user)) {
+      throw new ForbiddenException('Only Admin (SUPER_ADMIN) can upload or update SOP/TDS/MSDS documents. Other users have View-Only access.');
     }
     const itemId = body.itemId;
     const docType = String(body.docType || 'SOP').toUpperCase();
@@ -1954,7 +1955,7 @@ export class RmStoreService {
 
   async createGateEntry(body: any, user: any) {
     if (!canEditGateEntry(user)) {
-      throw new ForbiddenException('Only Security ID (SECURITY_GUARD) or Super Admin can create Gate Entries.');
+      throw new ForbiddenException('Only Security ID, Store ID, or Super Admin can create Gate Entries.');
     }
 
     const supplier = await this.prisma.rmSupplier.findUnique({ where: { id: body.supplierId } });
@@ -3194,6 +3195,151 @@ export class RmStoreService {
         jobCard: { select: { jobCardNo: true } },
         createdBy: { select: { name: true, email: true } },
       },
+    });
+  }
+
+  async createStockCorrection(body: any, user: any) {
+    if (!canIssueReturn(user)) {
+      throw new ForbiddenException('Only Store Team (STORE_KEEPER / STORE_DISPATCH) or Super Admin can record stock corrections.');
+    }
+    const itemId = String(body?.itemId || '').trim();
+    if (!itemId) throw new BadRequestException('Please select a material item.');
+
+    const bucketName = String(body?.bucket || 'LIVE').trim().toUpperCase();
+    const bucketFieldMap: Record<string, string> = {
+      LIVE: 'liveQty',
+      HOLD: 'holdQty',
+      REJECTED: 'rejectedQty',
+      EXPIRED: 'expiredQty',
+      SCRAP: 'scrapQty',
+    };
+    const batchFieldMap: Record<string, string> = {
+      LIVE: 'availableQty',
+      HOLD: 'holdQty',
+      REJECTED: 'rejectedQty',
+      EXPIRED: 'expiredQty',
+      SCRAP: 'scrapQty',
+    };
+    const bucketField = bucketFieldMap[bucketName];
+    if (!bucketField) {
+      throw new BadRequestException('Invalid stock bucket. Use LIVE, HOLD, REJECTED, EXPIRED, or SCRAP.');
+    }
+
+    const mode = String(body?.mode || 'SET').trim().toUpperCase();
+    if (!['SET', 'ADD', 'SUBTRACT'].includes(mode)) {
+      throw new BadRequestException('Invalid correction mode. Use SET, ADD, or SUBTRACT.');
+    }
+
+    const rawQty = Number(body?.qty);
+    if (!Number.isFinite(rawQty) || rawQty < 0 || (mode !== 'SET' && rawQty === 0)) {
+      throw new BadRequestException(
+        mode === 'SET'
+          ? 'Actual physical quantity must be 0 or greater.'
+          : 'Adjustment quantity must be greater than 0.',
+      );
+    }
+
+    const reason = String(body?.reason || '').trim();
+    if (!reason || reason.length < 3) {
+      throw new BadRequestException('Correction reason is mandatory (explain why stock increased or decreased).');
+    }
+
+    const batchId = body?.batchId ? String(body.batchId).trim() : null;
+
+    return this.prisma.$transaction(async (tx) => {
+      const item = await tx.rmItem.findUnique({ where: { id: itemId } });
+      if (!item) throw new NotFoundException('Material item not found.');
+
+      const bucket = await this.ensureBucket(tx, itemId, item.unitPrice || 0);
+      const oldBucketQty = round2(Number((bucket as any)[bucketField] || 0));
+
+      let selectedBatch: any = null;
+      let oldBatchQty = 0;
+      if (batchId) {
+        selectedBatch = await tx.rmBatch.findUnique({ where: { id: batchId } });
+        if (!selectedBatch || selectedBatch.itemId !== itemId) {
+          throw new BadRequestException('Selected batch does not belong to this material.');
+        }
+        oldBatchQty = round2(Number((selectedBatch as any)[batchFieldMap[bucketName]] || 0));
+      }
+
+      const referenceOld = selectedBatch ? oldBatchQty : oldBucketQty;
+      let newRefQty = referenceOld;
+      if (mode === 'SET') newRefQty = round2(rawQty);
+      if (mode === 'ADD') newRefQty = round2(referenceOld + rawQty);
+      if (mode === 'SUBTRACT') newRefQty = round2(referenceOld - rawQty);
+
+      if (newRefQty < 0) {
+        throw new BadRequestException(
+          `Cannot reduce stock below 0 (current ${bucketName} qty: ${referenceOld} ${item.uom}).`,
+        );
+      }
+
+      const delta = round2(newRefQty - referenceOld);
+      if (delta === 0) {
+        throw new BadRequestException('New quantity matches current stock — no correction needed.');
+      }
+
+      const newBucketQty = round2(oldBucketQty + delta);
+      if (newBucketQty < 0) {
+        throw new BadRequestException(
+          `Bucket ${bucketName} balance cannot go below 0 (current bucket qty: ${oldBucketQty} ${item.uom}).`,
+        );
+      }
+
+      const direction = delta > 0 ? 'IN' : 'OUT';
+      const absDelta = round2(Math.abs(delta));
+      const unitCost = (bucket.avgUnitCost || 0) > 0 ? bucket.avgUnitCost : item.unitPrice || 0;
+
+      await tx.rmStockBucket.update({
+        where: { itemId },
+        data: { [bucketField]: newBucketQty },
+      });
+
+      if (selectedBatch) {
+        const bField = batchFieldMap[bucketName];
+        await tx.rmBatch.update({
+          where: { id: selectedBatch.id },
+          data: { [bField]: newRefQty },
+        });
+      }
+
+      const now = new Date();
+      const stamp = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`;
+      const corrRef = `CORR-${stamp}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
+      const sign = delta > 0 ? '+' : '';
+      const batchNote = selectedBatch ? ` | Batch: ${selectedBatch.batchNo}` : '';
+
+      const txRecord = await tx.rmStockTransaction.create({
+        data: {
+          itemId,
+          batchId: selectedBatch?.id || null,
+          txType: 'STOCK_CORRECTION',
+          bucket: bucketName,
+          direction,
+          qty: absDelta,
+          unitCost,
+          totalValue: round2(absDelta * unitCost),
+          balanceAfter: newBucketQty,
+          sourceType: 'STOCK_CORRECTION',
+          sourceRef: corrRef,
+          remarks: `[${bucketName}: ${oldBucketQty} → ${newBucketQty} (${sign}${delta} ${item.uom})${batchNote}] ${reason}`,
+          createdById: user.id,
+        },
+        include: {
+          item: { select: { itemCode: true, itemName: true, uom: true } },
+          batch: { select: { batchNo: true } },
+          createdBy: { select: { name: true, email: true } },
+        },
+      });
+
+      return {
+        message: `Stock corrected successfully (${oldBucketQty} → ${newBucketQty} ${item.uom}).`,
+        oldQty: oldBucketQty,
+        newQty: newBucketQty,
+        delta,
+        transaction: txRecord,
+      };
     });
   }
 

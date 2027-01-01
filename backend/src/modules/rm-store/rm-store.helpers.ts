@@ -39,7 +39,7 @@ export function isSuperAdmin(user: any): boolean {
 
 export function canEditGateEntry(user: any): boolean {
   const role = getRoleName(user);
-  return role === 'SECURITY_GUARD' || role === 'SUPER_ADMIN';
+  return role === 'SECURITY_GUARD' || role === 'STORE_KEEPER' || role === 'SUPER_ADMIN';
 }
 
 export function canDeleteGateEntry(user: any): boolean {
@@ -208,12 +208,12 @@ export function resolveRoutingType(categoryCode?: string | null, iqcRequiredOver
 
 export function canPurchaseApprove(user: any): boolean {
   const role = getRoleName(user);
-  return role === 'PURCHASE_OFFICER' || role === 'SUPER_ADMIN';
+  return role === 'PURCHASE_OFFICER' || role === 'STORE_KEEPER' || role === 'SUPER_ADMIN';
 }
 
 export function canApproveScrapOrPr(user: any): boolean {
   const role = getRoleName(user);
-  return role === 'SUPER_ADMIN' || role === 'PRODUCTION_PLANNER' || role === 'PURCHASE_OFFICER';
+  return role === 'SUPER_ADMIN' || role === 'PRODUCTION_PLANNER' || role === 'PURCHASE_OFFICER' || role === 'STORE_KEEPER';
 }
 
 export function computeHeaderOverallStatus(itemStatuses: string[]): string {

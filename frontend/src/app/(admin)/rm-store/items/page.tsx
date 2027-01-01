@@ -776,7 +776,7 @@ export default function RmItemsPage() {
         isLoading={isLoading}
         actions={
           <div className="flex items-center gap-2 flex-wrap">
-            {canRmManageMasters(role) && (
+            {isRmSuperAdmin(role) && (
               <>
                 <button
                   type="button"
@@ -964,7 +964,7 @@ export default function RmItemsPage() {
                     )}
                   </td>
                   <td className="py-3 px-3 text-right whitespace-nowrap space-x-1">
-                    {quickEditMode && canRmManageMasters(role) ? (
+                    {quickEditMode && isRmSuperAdmin(role) ? (
                       <button
                         type="button"
                         disabled={inlineSavingId === it.id}
@@ -983,8 +983,8 @@ export default function RmItemsPage() {
                         <button type="button" onClick={() => openDetail(it.id)} disabled={detailLoading} className="p-1.5 rounded border border-slate-200 hover:bg-slate-100 cursor-pointer" title="View History, Batches & SOP Docs">
                           <Eye className="w-3.5 h-3.5" />
                         </button>
-                        {canRmManageMasters(role) && (
-                          <button type="button" onClick={() => openEdit(it)} className="p-1.5 rounded border border-slate-200 hover:bg-slate-100 cursor-pointer" title="Edit Item">
+                        {isRmSuperAdmin(role) && (
+                          <button type="button" onClick={() => openEdit(it)} className="p-1.5 rounded border border-slate-200 hover:bg-slate-100 cursor-pointer" title="Edit Item (Admin only)">
                             <Edit2 className="w-3.5 h-3.5" />
                           </button>
                         )}
