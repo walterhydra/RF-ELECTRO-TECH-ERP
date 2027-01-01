@@ -32,7 +32,7 @@ export function isRmSuperAdmin(role?: string): boolean {
 
 export function canRmEditGateEntry(role?: string): boolean {
   const r = (role || getRmUserRole()).toUpperCase();
-  return r === 'SECURITY_GUARD' || r === 'SECURITY GUARD';
+  return r === 'SECURITY_GUARD' || r === 'SECURITY GUARD' || isRmSuperAdmin(r);
 }
 
 export function canRmVerifyStore(role?: string): boolean {

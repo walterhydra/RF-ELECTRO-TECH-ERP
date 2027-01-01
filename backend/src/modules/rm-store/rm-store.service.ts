@@ -1954,7 +1954,7 @@ export class RmStoreService {
 
   async createGateEntry(body: any, user: any) {
     if (!canEditGateEntry(user)) {
-      throw new ForbiddenException('Only Security ID (SECURITY_GUARD) can create Gate Entries.');
+      throw new ForbiddenException('Only Security ID (SECURITY_GUARD) or Super Admin can create Gate Entries.');
     }
 
     const supplier = await this.prisma.rmSupplier.findUnique({ where: { id: body.supplierId } });

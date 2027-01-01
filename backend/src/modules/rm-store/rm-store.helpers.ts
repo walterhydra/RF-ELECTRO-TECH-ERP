@@ -39,7 +39,7 @@ export function isSuperAdmin(user: any): boolean {
 
 export function canEditGateEntry(user: any): boolean {
   const role = getRoleName(user);
-  return role === 'SECURITY_GUARD';
+  return role === 'SECURITY_GUARD' || role === 'SUPER_ADMIN';
 }
 
 export function canDeleteGateEntry(user: any): boolean {
