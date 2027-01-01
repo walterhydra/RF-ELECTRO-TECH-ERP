@@ -12,6 +12,11 @@ export async function rmFetchJson<T = any>(path: string, options: RequestInit = 
     }
   }
   if (!res.ok) {
+    if (res.status === 413) {
+      throw new Error(
+        'Upload size exceeds live server limit (413). Please upload smaller/compressed photos or a PDF under 800 KB.',
+      );
+    }
     const msg =
       (data && typeof data === 'object' && (Array.isArray(data.message) ? data.message.join(', ') : data.message)) ||
       `Request failed (${res.status})`;
@@ -248,13 +253,80 @@ export function formatDateTime(val?: string | Date | null): string {
   return d.toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
 
-export function fileToBase64(file: File): Promise<string> {
+function compressImageToDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const objectUrl = URL.createObjectURL(file);
+    const img = new window.Image();
+    img.onload = () => {
+      try {
+        URL.revokeObjectURL(objectUrl);
+        const attempts = [
+          { maxDim: 1280, quality: 0.76, maxLen: 320_000 },
+          { maxDim: 1024, quality: 0.62, maxLen: 260_000 },
+          { maxDim: 860, quality: 0.5, maxLen: 220_000 },
+        ];
+        const canvas = document.createElement('canvas');
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          reject(new Error('Canvas context unavailable'));
+          return;
+        }
+        let best = '';
+        for (const { maxDim, quality, maxLen } of attempts) {
+          const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+          const w = Math.max(1, Math.round(img.width * scale));
+          const h = Math.max(1, Math.round(img.height * scale));
+          canvas.width = w;
+          canvas.height = h;
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, w, h);
+          ctx.drawImage(img, 0, 0, w, h);
+          best = canvas.toDataURL('image/jpeg', quality);
+          if (best.length <= maxLen) break;
+        }
+        resolve(best);
+      } catch (err) {
+        reject(err);
+      }
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      reject(new Error('Failed to decode image for compression'));
+    };
+    img.src = objectUrl;
+  });
+}
+
+function readRawDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result || ''));
     reader.onerror = () => reject(new Error('Failed to read file'));
     reader.readAsDataURL(file);
   });
+}
+
+export async function fileToBase64(file: File): Promise<string> {
+  const type = String(file.type || '').toLowerCase();
+  const isCompressibleImage =
+    type.startsWith('image/') && !type.includes('svg') && !type.includes('gif');
+
+  if (isCompressibleImage) {
+    // Skip re-encoding if file is already tiny (< 140 KB)
+    if (file.size <= 140 * 1024) {
+      return readRawDataUrl(file);
+    }
+    try {
+      const compressed = await compressImageToDataUrl(file);
+      const rawEstLen = Math.ceil((file.size * 4) / 3) + 40;
+      if (compressed && compressed.length < rawEstLen) {
+        return compressed;
+      }
+    } catch {
+      // Fallback to raw DataURL if browser cannot decode image on canvas (e.g. HEIC)
+    }
+  }
+  return readRawDataUrl(file);
 }
 
 export function exportRowsToExcelCsv(fileName: string, headers: string[], rows: Array<Array<string | number | null | undefined>>) {
