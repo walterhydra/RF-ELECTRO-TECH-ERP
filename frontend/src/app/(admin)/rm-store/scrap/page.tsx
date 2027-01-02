@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState, useCallback } from 'react';
-import { ExternalLink, Filter, Plus, X } from 'lucide-react';
+import { ExternalLink, Filter, Plus, Trash2, X } from 'lucide-react';
 import {
   canRmApprove,
   canRmVerifyStore,
@@ -10,6 +10,7 @@ import {
   formatDate,
   formatDateTime,
   formatQty,
+  isRmSuperAdmin,
   resolveRmUploadUrl,
   RM_PREDEFINED_SCRAP_MATERIALS,
   RM_PROCESS_DEPARTMENTS,
@@ -144,6 +145,21 @@ export default function RmScrapPage() {
     }
   };
 
+  const handleDeleteScrap = async (rec: any) => {
+    const restoreNote =
+      rec.itemId && !rec.isPredefinedScrap && rec.sourceBucket !== 'PREDEFINED' && rec.status !== 'REJECTED'
+        ? '\nStock deducted by this scrap entry will be restored back to its bucket.'
+        : '';
+    if (!confirm(`Delete Scrap Entry ${rec.scrapNo}?${restoreNote}`)) return;
+    setError('');
+    try {
+      await fetchApi(`/rm-store/scraps/${rec.id}`, { method: 'DELETE' });
+      loadData();
+    } catch (err: any) {
+      setError(err?.message || 'Delete failed');
+    }
+  };
+
   const selectedExpiredBatch = expiredBatches.find((b) => b.id === form.batchId);
 
   return (
@@ -257,6 +273,16 @@ export default function RmScrapPage() {
                     )}
                     {canRmApprove(role) && r.status === 'APPROVED' && (
                       <button type="button" onClick={() => handleStatus(r.id, 'DISPOSED')} className="px-2 py-1 rounded bg-slate-800 text-white text-[10px] font-semibold cursor-pointer">Mark Disposed</button>
+                    )}
+                    {isRmSuperAdmin(role) && (
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteScrap(r)}
+                        className="inline-flex items-center p-1 rounded border border-rose-200 text-rose-600 hover:bg-rose-50 cursor-pointer align-middle"
+                        title="Delete Scrap Record (Admin only)"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                      </button>
                     )}
                   </td>
                 </tr>

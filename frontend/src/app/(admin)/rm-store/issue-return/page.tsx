@@ -1,12 +1,13 @@
 'use client';
 
 import React, { useEffect, useState, useCallback, useMemo } from 'react';
-import { ArrowUpRight, Filter, RotateCcw, X } from 'lucide-react';
+import { ArrowUpRight, Filter, RotateCcw, Trash2, X } from 'lucide-react';
 import {
   canRmVerifyStore,
   formatDate,
   formatDateTime,
   formatQty,
+  isRmSuperAdmin,
   RM_PROCESS_DEPARTMENTS,
   rmFetchJson as fetchApi,
 } from '@/components/rm-store/rm-utils';
@@ -198,6 +199,28 @@ export default function RmIssueReturnPage() {
     }
   };
 
+  const handleDeleteIssue = async (is: any) => {
+    if (!confirm(`Delete Material Issue ${is.issueNo}?\n${is.issuedQty} ${is.item?.uom || ''} will be restored back to LIVE stock. (Blocked if Return entries exist.)`)) return;
+    setError('');
+    try {
+      await fetchApi(`/rm-store/issues/${is.id}`, { method: 'DELETE' });
+      loadAll();
+    } catch (err: any) {
+      setError(err?.message || 'Delete failed');
+    }
+  };
+
+  const handleDeleteReturn = async (rt: any) => {
+    if (!confirm(`Delete Material Return ${rt.returnNo}?\n${rt.returnQty} ${rt.item?.uom || ''} will be reversed from LIVE stock${rt.issue?.issueNo ? ` and Issue ${rt.issue.issueNo}` : ''}.`)) return;
+    setError('');
+    try {
+      await fetchApi(`/rm-store/returns/${rt.id}`, { method: 'DELETE' });
+      loadAll();
+    } catch (err: any) {
+      setError(err?.message || 'Delete failed');
+    }
+  };
+
   const clearFilters = () =>
     setFilters({ issueNo: '', date: '', dateFrom: '', dateTo: '', timeFrom: '', timeTo: '', categoryId: '', subCategory1: '', subCategory2: '', itemId: '', departmentId: '' });
 
@@ -291,6 +314,7 @@ export default function RmIssueReturnPage() {
                   <th className="py-2.5 px-3 text-right">Returned</th>
                   <th className="py-2.5 px-3 text-right">Net Used</th>
                   <th className="py-2.5 px-3">Issued By</th>
+                  {isRmSuperAdmin(role) && <th className="py-2.5 px-3 text-right">Actions</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -314,9 +338,21 @@ export default function RmIssueReturnPage() {
                     <td className="py-3 px-3 text-right font-mono text-emerald-700">{is.returnedQty || 0}</td>
                     <td className="py-3 px-3 text-right font-mono font-bold">{Math.max(0, is.issuedQty - (is.returnedQty || 0))}</td>
                     <td className="py-3 px-3 text-slate-600">{is.issuedBy?.name || '—'}</td>
+                    {isRmSuperAdmin(role) && (
+                      <td className="py-3 px-3 text-right">
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteIssue(is)}
+                          className="p-1.5 rounded border border-rose-200 text-rose-600 hover:bg-rose-50 cursor-pointer"
+                          title="Delete Issue & restore LIVE stock (Admin only)"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      </td>
+                    )}
                   </tr>
                 ))}
-                {!isLoading && issues.length === 0 && <tr><td colSpan={9} className="py-10 text-center text-slate-400">No material issues match the current filters.</td></tr>}
+                {!isLoading && issues.length === 0 && <tr><td colSpan={isRmSuperAdmin(role) ? 10 : 9} className="py-10 text-center text-slate-400">No material issues match the current filters.</td></tr>}
               </tbody>
             </table>
           ) : (
@@ -330,6 +366,7 @@ export default function RmIssueReturnPage() {
                   <th className="py-2.5 px-3 text-right">Return Qty</th>
                   <th className="py-2.5 px-3">Reason</th>
                   <th className="py-2.5 px-3">Received By</th>
+                  {isRmSuperAdmin(role) && <th className="py-2.5 px-3 text-right">Actions</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -342,9 +379,21 @@ export default function RmIssueReturnPage() {
                     <td className="py-3 px-3 text-right font-mono font-bold text-emerald-700">+{formatQty(rt.returnQty, rt.item?.uom)}</td>
                     <td className="py-3 px-3">{rt.reason || '—'}</td>
                     <td className="py-3 px-3">{rt.receivedBy?.name || '—'}</td>
+                    {isRmSuperAdmin(role) && (
+                      <td className="py-3 px-3 text-right">
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteReturn(rt)}
+                          className="p-1.5 rounded border border-rose-200 text-rose-600 hover:bg-rose-50 cursor-pointer"
+                          title="Delete Return & reverse LIVE stock (Admin only)"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      </td>
+                    )}
                   </tr>
                 ))}
-                {!isLoading && returns.length === 0 && <tr><td colSpan={7} className="py-10 text-center text-slate-400">No material returns recorded yet.</td></tr>}
+                {!isLoading && returns.length === 0 && <tr><td colSpan={isRmSuperAdmin(role) ? 8 : 7} className="py-10 text-center text-slate-400">No material returns recorded yet.</td></tr>}
               </tbody>
             </table>
           )}

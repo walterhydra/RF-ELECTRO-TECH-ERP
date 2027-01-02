@@ -880,7 +880,7 @@ export default function RmItemsPage() {
                 <th className="py-2.5 px-3">Category / Sub</th>
                 <th className="py-2.5 px-3 text-right">Live Stock</th>
                 <th className="py-2.5 px-3 text-right">Min / Avg / Max</th>
-                <th className="py-2.5 px-3 text-right">Lead / Expiry</th>
+                <th className="py-2.5 px-3 text-left min-w-[144px]">Lead / Rules</th>
                 <th className="py-2.5 px-3">Location / Supplier</th>
                 <th className="py-2.5 px-3 text-right">Rate / Value</th>
                 <th className="py-2.5 px-3 text-right">Edit</th>
@@ -933,17 +933,38 @@ export default function RmItemsPage() {
                       `${it.minStockLevel} / ${it.avgStockLevel} / ${it.maxStockLevel}`
                     )}
                   </td>
-                  <td className="py-3 px-3 text-right font-mono">
-                    <div>{it.leadTimeDays != null ? `${it.leadTimeDays}d lead` : '—'}</div>
-                    <div className="mt-0.5 flex items-center justify-end gap-1 flex-wrap">
-                      <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold border ${it.iqcRequired !== false ? 'bg-violet-50 text-violet-800 border-violet-200' : 'bg-sky-50 text-sky-700 border-sky-200'}`}>
-                        {it.iqcRequired !== false ? 'IQC' : 'DIRECT'}
+                  <td className="py-2.5 px-3 text-left whitespace-nowrap align-middle min-w-[144px]">
+                    <div className="flex items-center gap-1.5">
+                      <span
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold border leading-none ${
+                          it.iqcRequired !== false
+                            ? 'bg-blue-50 text-blue-700 border-blue-200'
+                            : 'bg-teal-50 text-teal-700 border-teal-200'
+                        }`}
+                      >
+                        <span
+                          className={`w-1.5 h-1.5 rounded-full ${
+                            it.iqcRequired !== false ? 'bg-blue-600' : 'bg-teal-600'
+                          }`}
+                        />
+                        {it.iqcRequired !== false ? 'IQC' : 'Direct'}
                       </span>
-                      <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold border ${it.hasExpiryCondition ? 'bg-amber-50 text-amber-800 border-amber-200' : 'bg-slate-50 text-slate-500 border-slate-200'}`}>
-                        {it.hasExpiryCondition ? 'EXP: YES' : 'EXP: NO'}
+                      <span
+                        className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold border leading-none ${
+                          it.hasExpiryCondition
+                            ? 'bg-amber-50 text-amber-800 border-amber-200'
+                            : 'bg-slate-50 text-slate-500 border-slate-200'
+                        }`}
+                      >
+                        {it.hasExpiryCondition ? 'Exp: Yes' : 'Exp: No'}
                       </span>
-                      {it.shelfLifeDays ? <span className="text-[10px] text-slate-500">{it.shelfLifeDays}d</span> : null}
                     </div>
+                    {(it.leadTimeDays != null || it.shelfLifeDays) && (
+                      <div className="mt-1 text-[10px] font-mono text-slate-500 flex items-center gap-2">
+                        {it.leadTimeDays != null && <span>Lead: <strong className="text-slate-700">{it.leadTimeDays}d</strong></span>}
+                        {it.shelfLifeDays ? <span>Shelf: <strong className="text-slate-700">{it.shelfLifeDays}d</strong></span> : null}
+                      </div>
+                    )}
                   </td>
                   <td className="py-3 px-3 text-[11px]">
                     {quickEditMode && d ? (
@@ -1267,16 +1288,16 @@ export default function RmItemsPage() {
                 <input type="number" min="0" value={form.leadTimeDays} onChange={(e) => setForm({ ...form, leadTimeDays: e.target.value })} placeholder="Days to procure" className="w-full px-3 py-2 border border-slate-200 rounded-lg" />
               </label>
               <div className="sm:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <label className="flex items-start gap-2.5 p-3 rounded-lg border border-violet-200 bg-violet-50/40 cursor-pointer">
+                <label className="flex items-start gap-2.5 p-3 rounded-lg border border-blue-200 bg-blue-50/40 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={Boolean(form.iqcRequired)}
                     onChange={(e) => setForm({ ...form, iqcRequired: e.target.checked })}
-                    className="w-4 h-4 mt-0.5 accent-violet-700"
+                    className="w-4 h-4 mt-0.5 accent-blue-700"
                   />
                   <div>
-                    <div className="font-semibold text-violet-950">IQC Required</div>
-                    <div className="text-[10px] text-violet-800/80">Checked → Routes to IQC after Store Verification. Unchecked → Moves directly to Store.</div>
+                    <div className="font-semibold text-blue-950">IQC Required</div>
+                    <div className="text-[10px] text-blue-800/80">Checked → Routes to IQC after Store Verification. Unchecked → Moves directly to Store.</div>
                   </div>
                 </label>
                 <label className="flex items-start gap-2.5 p-3 rounded-lg border border-amber-200 bg-amber-50/40 cursor-pointer">
@@ -1381,7 +1402,7 @@ export default function RmItemsPage() {
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] bg-slate-50 border border-slate-200 rounded-lg p-2.5">
               <div><span className="text-slate-500">Min / Avg / Max:</span> <strong className="font-mono">{detail.minStockLevel} / {detail.avgStockLevel} / {detail.maxStockLevel}</strong></div>
               <div><span className="text-slate-500">Lead Time:</span> <strong className="font-mono">{detail.leadTimeDays != null ? `${detail.leadTimeDays} days` : '—'}</strong></div>
-              <div><span className="text-slate-500">IQC Routing:</span> <strong className={detail.iqcRequired !== false ? 'text-violet-700' : 'text-sky-700'}>{detail.iqcRequired !== false ? 'Mandatory IQC' : 'Direct to Store'}</strong></div>
+              <div><span className="text-slate-500">IQC Routing:</span> <strong className={detail.iqcRequired !== false ? 'text-blue-700' : 'text-teal-700'}>{detail.iqcRequired !== false ? 'Mandatory IQC' : 'Direct to Store'}</strong></div>
               <div><span className="text-slate-500">Expiry Condition:</span> <strong className={detail.hasExpiryCondition ? 'text-amber-700' : 'text-slate-700'}>{detail.hasExpiryCondition ? 'YES (Mandatory at Gate)' : 'NO (Optional)'}</strong></div>
               <div><span className="text-slate-500">Shelf Life:</span> <strong className="font-mono">{detail.shelfLifeDays ? `${detail.shelfLifeDays} days` : 'N/A'}</strong></div>
             </div>

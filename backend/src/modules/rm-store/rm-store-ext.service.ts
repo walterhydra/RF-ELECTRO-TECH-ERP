@@ -186,19 +186,23 @@ export class RmStoreExtService implements OnModuleInit, OnModuleDestroy {
       });
       if (!line) throw new NotFoundException('IQC record not found.');
 
-      // Block deletion cleanly if linked In-Process Rejection or Expiry Extension exists
-      const [iprCount, extCount] = await Promise.all([
+      // Block deletion cleanly if linked In-Process Rejection, Expiry Extension, or Scrap exists
+      const batchIds = line.batches.map((b) => b.id);
+      const [iprCount, extCount, scrapCount] = await Promise.all([
         tx.rmInProcessRejection.count({
           where: {
             OR: [
               { gateEntryItemId: line.id },
-              ...(line.batches.length ? [{ batchId: { in: line.batches.map((b) => b.id) } }] : []),
+              ...(batchIds.length ? [{ batchId: { in: batchIds } }] : []),
             ],
           },
         }),
-        tx.rmExpiryExtensionRequest.count({
-          where: line.batches.length ? { batchId: { in: line.batches.map((b) => b.id) } } : { batchId: '__none__' },
-        }),
+        batchIds.length
+          ? tx.rmExpiryExtensionRequest.count({ where: { batchId: { in: batchIds } } })
+          : Promise.resolve(0),
+        batchIds.length
+          ? tx.rmScrapRecord.count({ where: { batchId: { in: batchIds } } })
+          : Promise.resolve(0),
       ]);
       if (iprCount > 0) {
         throw new BadRequestException(
@@ -208,6 +212,11 @@ export class RmStoreExtService implements OnModuleInit, OnModuleDestroy {
       if (extCount > 0) {
         throw new BadRequestException(
           `Cannot delete IQC record because ${extCount} Expiry Extension request(s) are linked to this batch.`,
+        );
+      }
+      if (scrapCount > 0 || line.batches.some((b) => (b.scrapQty || 0) > 0)) {
+        throw new BadRequestException(
+          'Cannot delete IQC record because material from this batch has already been moved to Scrap.',
         );
       }
 
@@ -1131,7 +1140,21 @@ export class RmStoreExtService implements OnModuleInit, OnModuleDestroy {
         ...(supplierId ? { supplierId } : {}),
       },
       orderBy: [{ reportMonth: 'desc' }, { totalScore: 'desc' }],
-      include: { supplier: { select: { supplierCode: true, name: true, approvalStatus: true } } },
+      include: {
+        supplier: {
+          select: {
+            supplierCode: true,
+            name: true,
+            approvalStatus: true,
+            contactPerson: true,
+            phone: true,
+            email: true,
+            gstNo: true,
+            msmeNo: true,
+            address: true,
+          },
+        },
+      },
     });
   }
 
@@ -1149,6 +1172,392 @@ export class RmStoreExtService implements OnModuleInit, OnModuleDestroy {
         item: { include: { category: true } },
         supplier: { select: { id: true, supplierCode: true, name: true, approvalStatus: true } },
       },
+    });
+  }
+
+  // ── Admin-Only Delete Handlers (SUPER_ADMIN Strictly) ────────────────────
+  async deleteSupplier(id: string, user: any) {
+    if (!canDeleteGateEntry(user)) {
+      throw new ForbiddenException('Only Admin (SUPER_ADMIN) can delete suppliers.');
+    }
+    return this.prisma.$transaction(async (tx) => {
+      const sup = await tx.rmSupplier.findUnique({
+        where: { id },
+        include: {
+          _count: {
+            select: {
+              gateEntries: true,
+              purchaseRequests: true,
+              preferredItems: true,
+              inProcessRejections: true,
+            },
+          },
+        },
+      });
+      if (!sup) throw new NotFoundException('Supplier not found.');
+
+      const blockers: string[] = [];
+      if (sup._count.gateEntries > 0) blockers.push(`${sup._count.gateEntries} Gate Entry(s)`);
+      if (sup._count.purchaseRequests > 0) blockers.push(`${sup._count.purchaseRequests} Purchase Request(s)`);
+      if (sup._count.preferredItems > 0) blockers.push(`${sup._count.preferredItems} Preferred Item(s)`);
+      if (sup._count.inProcessRejections > 0) blockers.push(`${sup._count.inProcessRejections} In-Process Rejection(s)`);
+      if (blockers.length > 0) {
+        throw new BadRequestException(
+          `Cannot delete supplier ${sup.supplierCode} (${sup.name}) because it is linked to: ${blockers.join(', ')}. Use "Block" instead to preserve history.`,
+        );
+      }
+
+      await tx.rmSupplier.delete({ where: { id } });
+      return { success: true, message: `Supplier ${sup.supplierCode} (${sup.name}) deleted.` };
+    });
+  }
+
+  async deleteDocument(id: string, user: any) {
+    if (!canDeleteGateEntry(user)) {
+      throw new ForbiddenException('Only Admin (SUPER_ADMIN) can delete SOP/TDS/MSDS documents.');
+    }
+    return this.prisma.$transaction(async (tx) => {
+      const doc = await tx.rmItemDocument.findUnique({ where: { id } });
+      if (!doc) throw new NotFoundException('Document not found.');
+
+      await tx.rmItemDocument.delete({ where: { id } });
+
+      // Promote next most recent version of same (itemId, docType) if we removed the latest approved
+      if (doc.isLatestApproved) {
+        const nextDoc = await tx.rmItemDocument.findFirst({
+          where: { itemId: doc.itemId, docType: doc.docType },
+          orderBy: { createdAt: 'desc' },
+        });
+        if (nextDoc) {
+          await tx.rmItemDocument.update({
+            where: { id: nextDoc.id },
+            data: { isLatestApproved: true },
+          });
+        }
+      }
+
+      return { success: true, message: `Document "${doc.title}" (${doc.version}) deleted.` };
+    });
+  }
+
+  async deletePurchaseRequest(id: string, user: any) {
+    if (!canDeleteGateEntry(user)) {
+      throw new ForbiddenException('Only Admin (SUPER_ADMIN) can delete Purchase Requests.');
+    }
+    return this.prisma.$transaction(async (tx) => {
+      const pr = await tx.rmPurchaseRequest.findUnique({
+        where: { id },
+        include: { _count: { select: { gateEntries: true } } },
+      });
+      if (!pr) throw new NotFoundException('Purchase Request not found.');
+      if (pr._count.gateEntries > 0) {
+        throw new BadRequestException(
+          `Cannot delete Purchase Request ${pr.prNo} because ${pr._count.gateEntries} Gate Entry(s) are linked to it. Delete the linked Gate Entry first or mark this PR Cancelled.`,
+        );
+      }
+
+      await tx.rmPurchaseRequest.delete({ where: { id } });
+      return { success: true, message: `Purchase Request ${pr.prNo} deleted.` };
+    });
+  }
+
+  async deleteScrap(id: string, user: any) {
+    if (!canDeleteGateEntry(user)) {
+      throw new ForbiddenException('Only Admin (SUPER_ADMIN) can delete Scrap records.');
+    }
+    return this.prisma.$transaction(async (tx) => {
+      const scrap = await tx.rmScrapRecord.findUnique({ where: { id }, include: { item: true } });
+      if (!scrap) throw new NotFoundException('Scrap record not found.');
+
+      const needsStockRestore =
+        Boolean(scrap.itemId) &&
+        !scrap.isPredefinedScrap &&
+        scrap.sourceBucket !== 'PREDEFINED' &&
+        scrap.status !== 'REJECTED' &&
+        Number(scrap.qty || 0) > 0;
+
+      if (needsStockRestore && scrap.itemId) {
+        const bucket = await tx.rmStockBucket.findUnique({ where: { itemId: scrap.itemId } });
+        const fieldMap: Record<string, 'liveQty' | 'rejectedQty' | 'holdQty' | 'expiredQty'> = {
+          LIVE: 'liveQty',
+          REJECTED: 'rejectedQty',
+          HOLD: 'holdQty',
+          EXPIRED: 'expiredQty',
+        };
+        const field = fieldMap[scrap.sourceBucket] || 'expiredQty';
+        const batch = scrap.batchId ? await tx.rmBatch.findUnique({ where: { id: scrap.batchId } }) : null;
+        const restoreToExpired =
+          field === 'liveQty' &&
+          batch !== null &&
+          calcDaysRemaining(batch.expiryDate) !== null &&
+          calcDaysRemaining(batch.expiryDate)! < 0;
+        const targetField = restoreToExpired ? 'expiredQty' : field;
+        const qty = round2(scrap.qty);
+
+        if (bucket) {
+          const nextTarget = round2((bucket[targetField] || 0) + qty);
+          await tx.rmStockBucket.update({
+            where: { id: bucket.id },
+            data: {
+              [targetField]: nextTarget,
+              scrapQty: round2(Math.max(0, (bucket.scrapQty || 0) - qty)),
+            },
+          });
+          await tx.rmStockTransaction.create({
+            data: {
+              itemId: scrap.itemId,
+              batchId: scrap.batchId || null,
+              txType: 'ADMIN_DELETE_SCRAP_REVERT',
+              bucket: restoreToExpired ? 'EXPIRED' : scrap.sourceBucket,
+              direction: 'IN',
+              qty,
+              unitCost: (bucket.avgUnitCost || 0) > 0 ? bucket.avgUnitCost : scrap.item?.unitPrice || 0,
+              totalValue: round2(qty * ((bucket.avgUnitCost || 0) > 0 ? bucket.avgUnitCost : scrap.item?.unitPrice || 0)),
+              balanceAfter: nextTarget,
+              sourceType: 'SCRAP',
+              sourceRef: scrap.scrapNo,
+              departmentId: scrap.departmentId || null,
+              remarks: `Admin deleted scrap ${scrap.scrapNo} — qty restored to ${restoreToExpired ? 'EXPIRED' : scrap.sourceBucket}.`,
+              createdById: user.id,
+            },
+          });
+        }
+        if (batch) {
+          const bFieldMap: Record<string, 'availableQty' | 'rejectedQty' | 'holdQty' | 'expiredQty'> = {
+            LIVE: 'availableQty',
+            REJECTED: 'rejectedQty',
+            HOLD: 'holdQty',
+            EXPIRED: 'expiredQty',
+          };
+          const bField = restoreToExpired ? 'expiredQty' : bFieldMap[scrap.sourceBucket] || 'expiredQty';
+          await tx.rmBatch.update({
+            where: { id: batch.id },
+            data: {
+              [bField]: round2((batch[bField] || 0) + qty),
+              scrapQty: round2(Math.max(0, (batch.scrapQty || 0) - qty)),
+              ...(restoreToExpired ? { status: 'EXPIRED' } : bField === 'availableQty' ? { status: 'LIVE' } : {}),
+            },
+          });
+        }
+      }
+
+      await tx.rmScrapRecord.delete({ where: { id } });
+      return {
+        success: true,
+        message: `Scrap entry ${scrap.scrapNo} deleted${needsStockRestore ? ' and stock restored' : ''}.`,
+      };
+    });
+  }
+
+  async deleteExpiryExtension(id: string, user: any) {
+    if (!canDeleteGateEntry(user)) {
+      throw new ForbiddenException('Only Admin (SUPER_ADMIN) can delete Expiry Extension requests.');
+    }
+    return this.prisma.$transaction(async (tx) => {
+      const req = await tx.rmExpiryExtensionRequest.findUnique({ where: { id }, include: { batch: true } });
+      if (!req) throw new NotFoundException('Expiry Extension request not found.');
+
+      if (req.status === 'APPROVED') {
+        // Revert batch expiry date and any live restoration if originally expired
+        const restoreTx = await tx.rmStockTransaction.findFirst({
+          where: {
+            batchId: req.batchId,
+            sourceRef: req.requestNo,
+            txType: 'EXPIRY_EXTENSION_RESTORE',
+          },
+          orderBy: { createdAt: 'desc' },
+        });
+        if (restoreTx && restoreTx.qty > 0) {
+          if (req.batch.availableQty + 0.0001 < restoreTx.qty) {
+            throw new BadRequestException(
+              `Cannot delete approved extension ${req.requestNo}: restored stock (${restoreTx.qty}) from batch ${req.batch.batchNo} has already been consumed/moved.`,
+            );
+          }
+          const bucket = await tx.rmStockBucket.findUnique({ where: { itemId: req.itemId } });
+          if (bucket && bucket.liveQty + 0.0001 < restoreTx.qty) {
+            throw new BadRequestException(
+              `Cannot delete approved extension ${req.requestNo}: insufficient LIVE stock to revert ${restoreTx.qty}.`,
+            );
+          }
+          await tx.rmBatch.update({
+            where: { id: req.batchId },
+            data: {
+              expiryDate: req.originalExpiryDate,
+              availableQty: round2(Math.max(0, req.batch.availableQty - restoreTx.qty)),
+              expiredQty: round2((req.batch.expiredQty || 0) + restoreTx.qty),
+              status: 'EXPIRED',
+            },
+          });
+          if (bucket) {
+            await tx.rmStockBucket.update({
+              where: { id: bucket.id },
+              data: {
+                liveQty: round2(Math.max(0, bucket.liveQty - restoreTx.qty)),
+                expiredQty: round2((bucket.expiredQty || 0) + restoreTx.qty),
+              },
+            });
+          }
+          await tx.rmStockTransaction.delete({ where: { id: restoreTx.id } });
+        } else {
+          const origDaysLeft = calcDaysRemaining(req.originalExpiryDate);
+          await tx.rmBatch.update({
+            where: { id: req.batchId },
+            data: {
+              expiryDate: req.originalExpiryDate,
+              ...(origDaysLeft !== null && origDaysLeft < 0 && req.batch.availableQty > 0 ? { status: 'EXPIRED' } : {}),
+            },
+          });
+        }
+      }
+
+      await tx.rmExpiryExtensionRequest.delete({ where: { id } });
+      return {
+        success: true,
+        message: `Expiry Extension ${req.requestNo} deleted${req.status === 'APPROVED' ? ' and original expiry date restored' : ''}.`,
+      };
+    });
+  }
+
+  async deleteIssue(id: string, user: any) {
+    if (!canDeleteGateEntry(user)) {
+      throw new ForbiddenException('Only Admin (SUPER_ADMIN) can delete Material Issues.');
+    }
+    return this.prisma.$transaction(async (tx) => {
+      const issue = await tx.rmMaterialIssue.findUnique({
+        where: { id },
+        include: {
+          item: true,
+          _count: { select: { returns: true } },
+        },
+      });
+      if (!issue) throw new NotFoundException('Material Issue not found.');
+      if (issue._count.returns > 0 || (issue.returnedQty || 0) > 0) {
+        throw new BadRequestException(
+          `Cannot delete Issue ${issue.issueNo} because it has linked Return entry(s). Delete the linked Return entry first.`,
+        );
+      }
+
+      const qty = round2(issue.issuedQty);
+      const bucket = await tx.rmStockBucket.findUnique({ where: { itemId: issue.itemId } });
+      const nextLive = bucket ? round2(bucket.liveQty + qty) : qty;
+      if (bucket) {
+        await tx.rmStockBucket.update({
+          where: { id: bucket.id },
+          data: { liveQty: nextLive },
+        });
+      }
+      if (issue.batchId) {
+        const batch = await tx.rmBatch.findUnique({ where: { id: issue.batchId } });
+        if (batch) {
+          const isExpired = calcDaysRemaining(batch.expiryDate) !== null && calcDaysRemaining(batch.expiryDate)! < 0;
+          await tx.rmBatch.update({
+            where: { id: batch.id },
+            data: {
+              availableQty: round2((batch.availableQty || 0) + qty),
+              ...(batch.status === 'DEPLETED' && !isExpired ? { status: 'LIVE' } : {}),
+            },
+          });
+        }
+      }
+      await tx.rmStockTransaction.create({
+        data: {
+          itemId: issue.itemId,
+          batchId: issue.batchId || null,
+          txType: 'ADMIN_DELETE_ISSUE_REVERT',
+          bucket: 'LIVE',
+          direction: 'IN',
+          qty,
+          unitCost: issue.unitCost || issue.item?.unitPrice || 0,
+          totalValue: round2(qty * (issue.unitCost || issue.item?.unitPrice || 0)),
+          balanceAfter: nextLive,
+          sourceType: 'ISSUE',
+          sourceRef: issue.issueNo,
+          departmentId: issue.departmentId || null,
+          jobCardId: issue.jobCardId || null,
+          remarks: `Admin deleted issue ${issue.issueNo} — qty restored to LIVE stock.`,
+          createdById: user.id,
+        },
+      });
+
+      await tx.rmMaterialIssue.delete({ where: { id } });
+      return { success: true, message: `Material Issue ${issue.issueNo} deleted and ${qty} qty restored to LIVE stock.` };
+    });
+  }
+
+  async deleteReturn(id: string, user: any) {
+    if (!canDeleteGateEntry(user)) {
+      throw new ForbiddenException('Only Admin (SUPER_ADMIN) can delete Material Returns.');
+    }
+    return this.prisma.$transaction(async (tx) => {
+      const ret = await tx.rmMaterialReturn.findUnique({
+        where: { id },
+        include: { item: true },
+      });
+      if (!ret) throw new NotFoundException('Material Return not found.');
+
+      const qty = round2(ret.returnQty);
+      const bucket = await tx.rmStockBucket.findUnique({ where: { itemId: ret.itemId } });
+      if (!bucket || bucket.liveQty + 0.0001 < qty) {
+        throw new BadRequestException(
+          `Cannot delete Return ${ret.returnNo}: current LIVE stock (${bucket?.liveQty || 0}) is less than ${qty}. Stock may already be issued again.`,
+        );
+      }
+      if (ret.batchId) {
+        const batch = await tx.rmBatch.findUnique({ where: { id: ret.batchId } });
+        if (batch) {
+          if (batch.availableQty + 0.0001 < qty) {
+            throw new BadRequestException(
+              `Cannot delete Return ${ret.returnNo}: batch ${batch.batchNo} available qty (${batch.availableQty}) is less than ${qty}.`,
+            );
+          }
+          const nextAvail = round2(Math.max(0, batch.availableQty - qty));
+          await tx.rmBatch.update({
+            where: { id: batch.id },
+            data: {
+              availableQty: nextAvail,
+              ...(nextAvail <= 0 && batch.status === 'LIVE' ? { status: 'DEPLETED' } : {}),
+            },
+          });
+        }
+      }
+
+      const nextLive = round2(Math.max(0, bucket.liveQty - qty));
+      await tx.rmStockBucket.update({
+        where: { id: bucket.id },
+        data: { liveQty: nextLive },
+      });
+
+      if (ret.issueId) {
+        const issue = await tx.rmMaterialIssue.findUnique({ where: { id: ret.issueId } });
+        if (issue) {
+          await tx.rmMaterialIssue.update({
+            where: { id: issue.id },
+            data: { returnedQty: round2(Math.max(0, (issue.returnedQty || 0) - qty)) },
+          });
+        }
+      }
+
+      await tx.rmStockTransaction.create({
+        data: {
+          itemId: ret.itemId,
+          batchId: ret.batchId || null,
+          txType: 'ADMIN_DELETE_RETURN_REVERT',
+          bucket: 'LIVE',
+          direction: 'OUT',
+          qty,
+          unitCost: bucket.avgUnitCost || ret.item?.unitPrice || 0,
+          totalValue: round2(qty * (bucket.avgUnitCost || ret.item?.unitPrice || 0)),
+          balanceAfter: nextLive,
+          sourceType: 'RETURN',
+          sourceRef: ret.returnNo,
+          departmentId: ret.departmentId || null,
+          remarks: `Admin deleted return ${ret.returnNo} — qty reversed from LIVE stock.`,
+          createdById: user.id,
+        },
+      });
+
+      await tx.rmMaterialReturn.delete({ where: { id } });
+      return { success: true, message: `Material Return ${ret.returnNo} deleted and stock reversed.` };
     });
   }
 }

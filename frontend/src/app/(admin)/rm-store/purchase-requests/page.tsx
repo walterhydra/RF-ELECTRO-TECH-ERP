@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState, useCallback } from 'react';
-import { AlertTriangle, Filter, Plus, X } from 'lucide-react';
+import { AlertTriangle, Filter, Plus, Trash2, X } from 'lucide-react';
 import {
   canRmApprove,
   canRmManageMasters,
@@ -10,6 +10,7 @@ import {
   formatDateTime,
   formatPendingAge,
   formatQty,
+  isRmSuperAdmin,
   RM_PR_PRIORITIES,
   RM_PR_STATUS_OPTIONS,
   RM_PROCESS_DEPARTMENTS,
@@ -147,6 +148,17 @@ export default function RmPurchaseRequestsPage() {
     }
   };
 
+  const handleDeletePr = async (pr: any) => {
+    if (!confirm(`Delete Purchase Request ${pr.prNo}?\n(Only allowed when no Gate Entries are linked to it.)`)) return;
+    setError('');
+    try {
+      await fetchApi(`/rm-store/purchase-requests/${pr.id}`, { method: 'DELETE' });
+      loadData();
+    } catch (err: any) {
+      setError(err?.message || 'Delete failed');
+    }
+  };
+
   const priorityMeta = (key?: string) => RM_PR_PRIORITIES.find((p) => p.key === key) || RM_PR_PRIORITIES[3];
 
   return (
@@ -181,20 +193,27 @@ export default function RmPurchaseRequestsPage() {
         </div>
       )}
 
-      {/* PR Dashboard Strip (Module 11L) */}
+      {/* PR Dashboard Strip (Clean Minimalist Enterprise Cards) */}
       {dashboard && (
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 text-xs">
           {[
-            { label: 'Total Requests', val: dashboard.total, cls: 'bg-white border-slate-200 text-slate-900' },
-            { label: 'Pending', val: dashboard.pending, cls: 'bg-amber-50 border-amber-200 text-amber-900' },
-            { label: 'Under Process', val: dashboard.underProcess, cls: 'bg-blue-50 border-blue-200 text-blue-900' },
-            { label: 'Completed', val: dashboard.completed, cls: 'bg-emerald-50 border-emerald-200 text-emerald-900' },
-            { label: 'Rejected / Cancelled', val: dashboard.rejectedOrCancelled, cls: 'bg-slate-100 border-slate-200 text-slate-700' },
-            { label: 'Overdue', val: dashboard.overdue, cls: dashboard.overdue > 0 ? 'bg-rose-50 border-rose-300 text-rose-900' : 'bg-white border-slate-200 text-slate-700' },
+            { label: 'Total Requests', hint: 'All submitted', val: dashboard.total, bar: 'bg-slate-600', dot: 'bg-slate-600', valCls: 'text-slate-900' },
+            { label: 'Pending', hint: 'Awaiting action', val: dashboard.pending, bar: 'bg-amber-500', dot: 'bg-amber-500', valCls: 'text-slate-900' },
+            { label: 'Under Process', hint: 'In procurement', val: dashboard.underProcess, bar: 'bg-blue-600', dot: 'bg-blue-600', valCls: 'text-blue-700' },
+            { label: 'Completed', hint: 'Closed / received', val: dashboard.completed, bar: 'bg-emerald-500', dot: 'bg-emerald-500', valCls: 'text-emerald-700' },
+            { label: 'Rejected / Cancelled', hint: 'Closed without PO', val: dashboard.rejectedOrCancelled, bar: 'bg-slate-400', dot: 'bg-slate-400', valCls: 'text-slate-700' },
+            { label: 'Overdue', hint: 'Past target date', val: dashboard.overdue, bar: dashboard.overdue > 0 ? 'bg-rose-500' : 'bg-slate-300', dot: dashboard.overdue > 0 ? 'bg-rose-500' : 'bg-slate-300', valCls: dashboard.overdue > 0 ? 'text-rose-700' : 'text-slate-700' },
           ].map((k) => (
-            <div key={k.label} className={`rounded-xl border px-3.5 py-2.5 ${k.cls}`}>
-              <div className="text-[10px] uppercase font-semibold opacity-75">{k.label}</div>
-              <div className="text-xl font-bold font-mono">{k.val}</div>
+            <div key={k.label} className="relative overflow-hidden bg-white rounded-lg border border-slate-200 px-3.5 py-2.5 pl-4">
+              <span aria-hidden="true" className={`absolute left-0 top-0 bottom-0 w-[3px] ${k.bar}`} />
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${k.dot}`} />
+                <span className="text-[10.5px] font-bold uppercase tracking-wide text-slate-600 truncate">{k.label}</span>
+              </div>
+              <div className="mt-1 flex items-baseline justify-between gap-2">
+                <span className={`text-[21px] font-mono font-extrabold tabular-nums leading-none ${k.valCls}`}>{k.val}</span>
+                <span className="text-[10px] font-medium text-slate-400 truncate">{k.hint}</span>
+              </div>
             </div>
           ))}
         </div>
@@ -308,7 +327,7 @@ export default function RmPurchaseRequestsPage() {
                       <div className="text-[10px] font-mono text-slate-500">
                         {r.purchaseType === 'NEW' ? 'NEW MATERIAL' : r.item?.itemCode || 'EXISTING'}
                       </div>
-                      {r.newMaterialReason && <div className="text-[10px] text-indigo-700 max-w-[220px]">Reason: {r.newMaterialReason}</div>}
+                      {r.newMaterialReason && <div className="text-[10px] text-slate-600 max-w-[220px]">Reason: {r.newMaterialReason}</div>}
                     </td>
                     <td className="py-3 px-3 text-[11px]">
                       <div className="font-semibold">{r.departmentName || r.department?.name || '—'}</div>
@@ -335,7 +354,7 @@ export default function RmPurchaseRequestsPage() {
                       <div><span className={`inline-flex px-1.5 py-0.5 rounded text-[9px] font-bold border ${pm.cls}`}>{pm.label}</span></div>
                       <div><span className={`inline-flex px-2 py-0.5 rounded-full text-[9px] font-bold border ${RM_STATUS_BADGE[r.status] || ''}`}>{r.status.replace(/_/g, ' ')}</span></div>
                     </td>
-                    <td className="py-3 px-3 text-right">
+                    <td className="py-3 px-3 text-right whitespace-nowrap space-x-1">
                       {!isClosed && (canRmApprove(role) || canRmManageMasters(role) || canRmPurchaseApprove(role)) && (
                         <button
                           type="button"
@@ -354,6 +373,16 @@ export default function RmPurchaseRequestsPage() {
                           className="px-2.5 py-1 rounded bg-slate-900 text-white text-[10px] font-semibold cursor-pointer"
                         >
                           Update
+                        </button>
+                      )}
+                      {isRmSuperAdmin(role) && (
+                        <button
+                          type="button"
+                          onClick={() => handleDeletePr(r)}
+                          className="inline-flex items-center p-1 rounded border border-rose-200 text-rose-600 hover:bg-rose-50 cursor-pointer align-middle"
+                          title="Delete Purchase Request (Admin only)"
+                        >
+                          <Trash2 className="w-3 h-3" />
                         </button>
                       )}
                     </td>
@@ -382,7 +411,7 @@ export default function RmPurchaseRequestsPage() {
               <button type="button" onClick={() => setForm({ ...form, purchaseType: 'EXISTING' })} className={`px-3 py-2 rounded-lg border font-semibold cursor-pointer ${form.purchaseType === 'EXISTING' ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-700 border-slate-200'}`}>
                 Existing Material Purchase
               </button>
-              <button type="button" onClick={() => setForm({ ...form, purchaseType: 'NEW', itemId: '' })} className={`px-3 py-2 rounded-lg border font-semibold cursor-pointer ${form.purchaseType === 'NEW' ? 'bg-indigo-700 text-white border-indigo-700' : 'bg-white text-indigo-700 border-indigo-200'}`}>
+              <button type="button" onClick={() => setForm({ ...form, purchaseType: 'NEW', itemId: '' })} className={`px-3 py-2 rounded-lg border font-semibold cursor-pointer ${form.purchaseType === 'NEW' ? 'bg-blue-700 text-white border-blue-700' : 'bg-white text-blue-700 border-blue-200'}`}>
                 New Material Purchase
               </button>
             </div>
@@ -393,11 +422,11 @@ export default function RmPurchaseRequestsPage() {
                 <RmItemSelect required showStock items={lookups.items || []} value={form.itemId} onChange={(id) => setForm({ ...form, itemId: id })} emptyLabel="Search & Select Item" />
               </div>
             ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-indigo-50/40 border border-indigo-200 rounded-xl p-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-blue-50/40 border border-blue-200 rounded-xl p-3">
                 <label className="space-y-1"><span className="font-semibold">Proposed Material Name *</span><input required value={form.newMaterialName} onChange={(e) => setForm({ ...form, newMaterialName: e.target.value })} className="w-full px-3 py-2 border border-slate-200 rounded-lg bg-white" /></label>
                 <label className="space-y-1"><span className="font-semibold">Estimated Unit Price (₹)</span><input type="number" step="any" min="0" value={form.estimatedUnitPrice} onChange={(e) => setForm({ ...form, estimatedUnitPrice: e.target.value })} className="w-full px-3 py-2 border border-slate-200 rounded-lg bg-white" /></label>
                 <label className="space-y-1 sm:col-span-2"><span className="font-semibold">Specifications / Description *</span><textarea required rows={2} value={form.newMaterialSpecs} onChange={(e) => setForm({ ...form, newMaterialSpecs: e.target.value })} className="w-full px-3 py-2 border border-slate-200 rounded-lg bg-white" /></label>
-                <label className="space-y-1 sm:col-span-2"><span className="font-semibold text-indigo-900">Why is This Material Required? *</span><textarea required rows={2} value={form.newMaterialReason} onChange={(e) => setForm({ ...form, newMaterialReason: e.target.value })} className="w-full px-3 py-2 border border-indigo-300 rounded-lg bg-white" /></label>
+                <label className="space-y-1 sm:col-span-2"><span className="font-semibold text-blue-950">Why is This Material Required? *</span><textarea required rows={2} value={form.newMaterialReason} onChange={(e) => setForm({ ...form, newMaterialReason: e.target.value })} className="w-full px-3 py-2 border border-blue-300 rounded-lg bg-white" /></label>
               </div>
             )}
 

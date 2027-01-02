@@ -3,18 +3,21 @@
 import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import {
   AlertTriangle,
+  ArrowRight,
   CheckCircle2,
   ClipboardCheck,
   ExternalLink,
   Eye,
+  FileText,
   Plus,
+  RefreshCw,
   Scale,
   ShieldCheck,
   Trash2,
   Truck,
+  Warehouse,
   X,
 } from 'lucide-react';
-import { RmStoreHeader } from '@/components/rm-store/RmStoreHeader';
 import { RmItemSelect } from '@/components/rm-store/RmItemSelect';
 import {
   canRmEditGateEntry,
@@ -514,13 +517,16 @@ export default function RmGateEntryPage() {
     }
   };
 
-  const handleDelete = async (id: string, entryNo: string) => {
-    if (!confirm(`Delete Gate Entry ${entryNo}? (Only allowed before stock posting or Purchase decisions.)`)) return;
+  const handleDelete = async (id: string, entryNo: string, hasPostedStock?: boolean) => {
+    const msg = hasPostedStock
+      ? `Delete Gate Entry ${entryNo}?\n\nThis entry has posted batch/stock. Admin Delete will safely reverse its batch stock from buckets (only allowed if nothing from this batch was issued/scrapped/extended/rejected in-process) and restore linked PO/PI qty.`
+      : `Delete Gate Entry ${entryNo}? (Linked PO/PI qty will be restored automatically if applicable.)`;
+    if (!confirm(msg)) return;
     setError('');
     try {
-      await fetchApi(`/rm-store/gate-entries/${id}`, { method: 'DELETE' });
+      const res: any = await fetchApi(`/rm-store/gate-entries/${id}`, { method: 'DELETE' });
       if (detailEntry?.id === id) setDetailEntry(null);
-      flashSuccess(`Deleted Gate Entry ${entryNo}`);
+      flashSuccess(res?.message || `Deleted Gate Entry ${entryNo}`);
       loadData();
     } catch (err: any) {
       setError(err?.message || 'Delete failed');
@@ -528,332 +534,501 @@ export default function RmGateEntryPage() {
   };
 
   return (
-    <div className="p-4 lg:p-6 space-y-4 max-w-[1680px] mx-auto">
-      <RmStoreHeader
-        title="Store Receipt (Gate Entry)"
-        subtitle="Security Entry → Store Verification → Purchase Approval (on issue) → Auto Route (RFMS1/RFMS3 → IQC • Others → Direct Store)"
-        onRefresh={loadData}
-        isLoading={isLoading}
-        actions={
-          canRmEditGateEntry(role) && (
+    <div className="min-h-full bg-gradient-to-b from-[#eef3f9] via-[#f4f7fb] to-[#eef2f7]">
+      <div className="p-4 lg:p-5 space-y-4 max-w-[1680px] mx-auto">
+        {/* Executive Hero Header */}
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="flex items-start sm:items-center gap-3.5 min-w-0">
+            <div className="w-11 h-11 rounded-full bg-gradient-to-br from-[#0f172a] to-[#1e293b] shadow-md shadow-slate-900/20 flex items-center justify-center shrink-0 ring-2 ring-white">
+              <Warehouse className="w-5 h-5 text-amber-400" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="text-[22px] font-extrabold text-slate-900 tracking-tight leading-tight">
+                  Store Receipt (Gate Entry)
+                </h1>
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[#0f172a] text-slate-100 border border-slate-700/80 shadow-sm whitespace-nowrap">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                  Inward Material Control
+                </span>
+              </div>
+              {/* Workflow Step Strip */}
+              <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10.5px] font-semibold text-slate-500">
+                <span className="px-2 py-0.5 rounded-md bg-white border border-slate-200/90 text-slate-700">1. Security Entry</span>
+                <ArrowRight className="w-3 h-3 text-slate-400 shrink-0" />
+                <span className="px-2 py-0.5 rounded-md bg-white border border-slate-200/90 text-slate-700">2. Store Verification</span>
+                <ArrowRight className="w-3 h-3 text-slate-400 shrink-0" />
+                <span className="px-2 py-0.5 rounded-md bg-white border border-slate-200/90 text-slate-700">3. Purchase Approval</span>
+                <ArrowRight className="w-3 h-3 text-slate-400 shrink-0" />
+                <span className="px-2 py-0.5 rounded-md bg-sky-50 border border-sky-200/90 text-sky-800">4. Auto Route (RFMS1/3 → IQC • Others → Store)</span>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0 flex-wrap">
+            {canRmEditGateEntry(role) && (
+              <button
+                type="button"
+                onClick={openCreateModal}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0f172a] hover:bg-blue-700 text-white text-xs font-bold shadow-sm transition-colors cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                New Gate Entry
+              </button>
+            )}
             <button
               type="button"
-              onClick={openCreateModal}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 cursor-pointer"
+              onClick={loadData}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-slate-200/90 text-slate-700 text-xs font-bold shadow-sm hover:bg-slate-50 hover:border-slate-300 transition-colors cursor-pointer"
             >
-              <Plus className="w-3.5 h-3.5" />
-              New Gate Entry
+              <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin text-blue-600' : 'text-slate-600'}`} />
+              Refresh
             </button>
-          )
-        }
-      />
-
-      {error && (
-        <div className="bg-rose-50 border border-rose-200 text-rose-800 px-4 py-2 rounded-lg text-xs font-semibold">{error}</div>
-      )}
-      {successMsg && (
-        <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 px-4 py-2 rounded-lg text-xs font-semibold flex items-center gap-2">
-          <CheckCircle2 className="w-4 h-4 shrink-0" />
-          {successMsg}
+          </div>
         </div>
-      )}
 
-      {/* Status Summary Strip */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
-        {[
-          { label: 'Pending Verify', count: kpiCounts.pendingVerify, status: 'PENDING_VERIFICATION', purchase: 'ALL', tone: 'text-amber-700 bg-amber-50 border-amber-200' },
-          { label: 'Purchase Pending', count: kpiCounts.pendingPurchase, status: 'ALL', purchase: 'PENDING', tone: 'text-orange-700 bg-orange-50 border-orange-200' },
-          { label: 'On Hold', count: kpiCounts.onHold, status: 'ON_HOLD', purchase: 'ALL', tone: 'text-amber-800 bg-amber-50 border-amber-300' },
-          { label: 'Rejected', count: kpiCounts.rejected, status: 'REJECTED', purchase: 'ALL', tone: 'text-rose-700 bg-rose-50 border-rose-200' },
-          { label: 'Passed', count: kpiCounts.passed, status: 'PASSED', purchase: 'ALL', tone: 'text-emerald-700 bg-emerald-50 border-emerald-200' },
-          { label: 'Pass w/ Deviation', count: kpiCounts.deviation, status: 'PASS_UNDER_DEVIATION', purchase: 'ALL', tone: 'text-indigo-700 bg-indigo-50 border-indigo-200' },
-        ].map((k) => {
-          const isActive = k.purchase !== 'ALL' ? purchaseFilter === k.purchase : statusFilter === k.status && purchaseFilter === 'ALL';
-          return (
-            <button
-              key={k.label}
-              type="button"
-              onClick={() => {
-                if (isActive) {
-                  setStatusFilter('ALL');
-                  setPurchaseFilter('ALL');
-                } else {
-                  setStatusFilter(k.status);
-                  setPurchaseFilter(k.purchase);
-                }
-              }}
-              className={`text-left px-3 py-2 rounded-xl border transition cursor-pointer ${k.tone} ${isActive ? 'ring-2 ring-slate-900/20' : 'hover:opacity-90'}`}
-            >
-              <div className="text-[10px] font-semibold uppercase tracking-wide opacity-80">{k.label}</div>
-              <div className="text-lg font-mono font-bold leading-tight mt-0.5">{k.count}</div>
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Filters */}
-      <div className="bg-white border border-slate-200 rounded-xl p-3 flex flex-wrap items-center gap-2.5 text-xs">
-        <input
-          type="date"
-          value={dateFilter}
-          onChange={(e) => { setDateFilter(e.target.value); setMonthFilter(''); }}
-          className="px-2.5 py-1.5 border border-slate-200 rounded-lg"
-          title="Filter by date"
-        />
-        <input
-          type="month"
-          value={monthFilter}
-          onChange={(e) => { setMonthFilter(e.target.value); setDateFilter(''); }}
-          className="px-2.5 py-1.5 border border-slate-200 rounded-lg"
-          title="Filter by month"
-        />
-        <select
-          value={categoryFilter}
-          onChange={(e) => setCategoryFilter(e.target.value)}
-          className="px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white"
-        >
-          <option value="">All Categories</option>
-          {categories.map((c) => (
-            <option key={c.id} value={c.id}>{c.code} • {c.name}</option>
-          ))}
-        </select>
-        <RmItemSelect
-          items={categoryFilter ? items.filter((i) => i.categoryId === categoryFilter) : items}
-          value={itemFilter}
-          onChange={setItemFilter}
-          emptyLabel="All Items"
-          className="min-w-[230px]"
-        />
-        <select
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
-          className="px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white"
-        >
-          {OVERALL_STATUS_OPTIONS.map((st) => (
-            <option key={st} value={st}>
-              {st === 'ALL' ? 'All Statuses' : RM_OVERALL_STATUS_LABEL[st] || st}
-            </option>
-          ))}
-        </select>
-        <select
-          value={routingFilter}
-          onChange={(e) => setRoutingFilter(e.target.value)}
-          className="px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white"
-        >
-          <option value="ALL">All Routes</option>
-          <option value="IQC">Mandatory IQC (RFMS1 / RFMS3)</option>
-          <option value="DIRECT_STORE">Direct Store (Others)</option>
-        </select>
-        <select
-          value={purchaseFilter}
-          onChange={(e) => setPurchaseFilter(e.target.value)}
-          className="px-2.5 py-1.5 border border-slate-200 rounded-lg bg-white"
-        >
-          <option value="ALL">All Purchase Decisions</option>
-          <option value="PENDING">Purchase Approval Pending</option>
-          <option value="HOLD">Purchase Hold</option>
-          <option value="REJECTED">Rejection Approved</option>
-          <option value="PASS_UNDER_DEVIATION">Pass Under Deviation</option>
-        </select>
-        {(dateFilter || monthFilter || categoryFilter || itemFilter || statusFilter !== 'ALL' || routingFilter !== 'ALL' || purchaseFilter !== 'ALL') && (
-          <button
-            type="button"
-            onClick={() => {
-              setDateFilter('');
-              setMonthFilter('');
-              setCategoryFilter('');
-              setItemFilter('');
-              setStatusFilter('ALL');
-              setRoutingFilter('ALL');
-              setPurchaseFilter('ALL');
-            }}
-            className="text-blue-600 font-semibold hover:underline cursor-pointer"
-          >
-            Clear
-          </button>
+        {error && (
+          <div className="bg-rose-50 border border-rose-200 text-rose-800 px-4 py-2.5 rounded-xl text-xs font-semibold shadow-xs flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 shrink-0 text-rose-600" />
+            {error}
+          </div>
         )}
-      </div>
+        {successMsg && (
+          <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 px-4 py-2.5 rounded-xl text-xs font-semibold shadow-xs flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
+            {successMsg}
+          </div>
+        )}
 
-      {/* Main Listing Table (Unified Record per Gate Entry with per-material statuses) */}
-      <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-slate-50 text-slate-500 uppercase font-semibold border-b border-slate-200">
-              <tr>
-                <th className="py-2.5 px-3">Entry No / Date</th>
-                <th className="py-2.5 px-3">Supplier &amp; Transport</th>
-                <th className="py-2.5 px-3">Material(s) • Auto Route • Per-Item Status</th>
-                <th className="py-2.5 px-3 text-center">Overall Status</th>
-                <th className="py-2.5 px-3 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {entries.map((en) => {
-                const lines: any[] = en.items?.length ? en.items : [];
-                const canDelete =
-                  isRmSuperAdmin(role) &&
-                  !lines.some(
+        {/* 6 Clean Minimalist Status KPI Cards */}
+        <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-2.5">
+          {[
+            {
+              label: 'Pending Verify',
+              hint: 'Awaiting store check',
+              count: kpiCounts.pendingVerify,
+              status: 'PENDING_VERIFICATION',
+              purchase: 'ALL',
+              bar: 'bg-amber-500',
+              dot: 'bg-amber-500',
+              valCls: 'text-slate-900',
+              activeBorder: 'border-amber-500 ring-1 ring-amber-500/25',
+            },
+            {
+              label: 'Purchase Pending',
+              hint: 'Decision required',
+              count: kpiCounts.pendingPurchase,
+              status: 'ALL',
+              purchase: 'PENDING',
+              bar: 'bg-orange-500',
+              dot: 'bg-orange-500',
+              valCls: 'text-slate-900',
+              activeBorder: 'border-orange-500 ring-1 ring-orange-500/25',
+            },
+            {
+              label: 'On Hold',
+              hint: 'Paused lots',
+              count: kpiCounts.onHold,
+              status: 'ON_HOLD',
+              purchase: 'ALL',
+              bar: 'bg-yellow-500',
+              dot: 'bg-yellow-500',
+              valCls: 'text-slate-900',
+              activeBorder: 'border-yellow-500 ring-1 ring-yellow-500/25',
+            },
+            {
+              label: 'Rejected',
+              hint: 'Declined stock',
+              count: kpiCounts.rejected,
+              status: 'REJECTED',
+              purchase: 'ALL',
+              bar: 'bg-rose-500',
+              dot: 'bg-rose-500',
+              valCls: 'text-rose-700',
+              activeBorder: 'border-rose-500 ring-1 ring-rose-500/25',
+            },
+            {
+              label: 'Passed',
+              hint: 'Cleared receipts',
+              count: kpiCounts.passed,
+              status: 'PASSED',
+              purchase: 'ALL',
+              bar: 'bg-emerald-500',
+              dot: 'bg-emerald-500',
+              valCls: 'text-emerald-700',
+              activeBorder: 'border-emerald-500 ring-1 ring-emerald-500/25',
+            },
+            {
+              label: 'Pass w/ Deviation',
+              hint: 'Approved exception',
+              count: kpiCounts.deviation,
+              status: 'PASS_UNDER_DEVIATION',
+              purchase: 'ALL',
+              bar: 'bg-teal-500',
+              dot: 'bg-teal-500',
+              valCls: 'text-teal-700',
+              activeBorder: 'border-teal-500 ring-1 ring-teal-500/25',
+            },
+          ].map((k) => {
+            const isActive = k.purchase !== 'ALL' ? purchaseFilter === k.purchase : statusFilter === k.status && purchaseFilter === 'ALL';
+            return (
+              <button
+                key={k.label}
+                type="button"
+                onClick={() => {
+                  if (isActive) {
+                    setStatusFilter('ALL');
+                    setPurchaseFilter('ALL');
+                  } else {
+                    setStatusFilter(k.status);
+                    setPurchaseFilter(k.purchase);
+                  }
+                }}
+                className={`relative overflow-hidden text-left bg-white rounded-lg border px-3.5 py-2.5 pl-4 transition-colors cursor-pointer ${
+                  isActive ? `${k.activeBorder} bg-slate-50/70` : 'border-slate-200 hover:border-slate-300'
+                }`}
+              >
+                <span aria-hidden="true" className={`absolute left-0 top-0 bottom-0 w-[3px] ${k.bar}`} />
+                <div className="flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-1.5 min-w-0">
+                    <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${k.dot}`} />
+                    <span className="text-[10.5px] font-bold uppercase tracking-wide text-slate-600 truncate">{k.label}</span>
+                  </span>
+                </div>
+                <div className="mt-1 flex items-baseline justify-between gap-2">
+                  <span className={`text-[22px] font-mono font-extrabold tabular-nums leading-none ${k.valCls}`}>{k.count}</span>
+                  <span className="text-[10px] font-medium text-slate-400 truncate">{k.hint}</span>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Clean Labeled Filter Toolbar */}
+        <div className="bg-white border border-slate-200/80 rounded-2xl p-3.5 shadow-[0_2px_10px_rgba(15,23,42,0.03)]">
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 xl:grid-cols-7 gap-2.5 items-end text-xs">
+            <label className="space-y-1">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block">Date</span>
+              <input
+                type="date"
+                value={dateFilter}
+                onChange={(e) => { setDateFilter(e.target.value); setMonthFilter(''); }}
+                className="w-full px-2.5 py-2 border border-slate-200/90 bg-slate-50/70 focus:bg-white rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+              />
+            </label>
+            <label className="space-y-1">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block">Month</span>
+              <input
+                type="month"
+                value={monthFilter}
+                onChange={(e) => { setMonthFilter(e.target.value); setDateFilter(''); }}
+                className="w-full px-2.5 py-2 border border-slate-200/90 bg-slate-50/70 focus:bg-white rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+              />
+            </label>
+            <label className="space-y-1">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block">Category</span>
+              <select
+                value={categoryFilter}
+                onChange={(e) => setCategoryFilter(e.target.value)}
+                className="w-full px-2.5 py-2 border border-slate-200/90 bg-slate-50/70 focus:bg-white rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+              >
+                <option value="">All Categories</option>
+                {categories.map((c) => (
+                  <option key={c.id} value={c.id}>{c.code} • {c.name}</option>
+                ))}
+              </select>
+            </label>
+            <div className="space-y-1">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block">Material</span>
+              <RmItemSelect
+                items={categoryFilter ? items.filter((i) => i.categoryId === categoryFilter) : items}
+                value={itemFilter}
+                onChange={setItemFilter}
+                emptyLabel="All Items"
+                className="w-full"
+              />
+            </div>
+            <label className="space-y-1">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block">Status</span>
+              <select
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value)}
+                className="w-full px-2.5 py-2 border border-slate-200/90 bg-slate-50/70 focus:bg-white rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+              >
+                {OVERALL_STATUS_OPTIONS.map((st) => (
+                  <option key={st} value={st}>
+                    {st === 'ALL' ? 'All Statuses' : RM_OVERALL_STATUS_LABEL[st] || st}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="space-y-1">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block">Auto Route</span>
+              <select
+                value={routingFilter}
+                onChange={(e) => setRoutingFilter(e.target.value)}
+                className="w-full px-2.5 py-2 border border-slate-200/90 bg-slate-50/70 focus:bg-white rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+              >
+                <option value="ALL">All Routes</option>
+                <option value="IQC">Mandatory IQC (RFMS1 / RFMS3)</option>
+                <option value="DIRECT_STORE">Direct Store (Others)</option>
+              </select>
+            </label>
+            <div className="flex items-end gap-2">
+              <label className="space-y-1 flex-1 min-w-0">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block">Purchase</span>
+                <select
+                  value={purchaseFilter}
+                  onChange={(e) => setPurchaseFilter(e.target.value)}
+                  className="w-full px-2.5 py-2 border border-slate-200/90 bg-slate-50/70 focus:bg-white rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                >
+                  <option value="ALL">All Decisions</option>
+                  <option value="PENDING">Pending Approval</option>
+                  <option value="HOLD">Purchase Hold</option>
+                  <option value="REJECTED">Rejected</option>
+                  <option value="PASS_UNDER_DEVIATION">Deviation</option>
+                </select>
+              </label>
+              {(dateFilter || monthFilter || categoryFilter || itemFilter || statusFilter !== 'ALL' || routingFilter !== 'ALL' || purchaseFilter !== 'ALL') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDateFilter('');
+                    setMonthFilter('');
+                    setCategoryFilter('');
+                    setItemFilter('');
+                    setStatusFilter('ALL');
+                    setRoutingFilter('ALL');
+                    setPurchaseFilter('ALL');
+                  }}
+                  className="px-3 py-2 rounded-xl border border-rose-200 bg-rose-50 text-rose-700 font-bold hover:bg-rose-100 cursor-pointer shrink-0"
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Main Listing Table — Crisp ERP Grid (Job Cards Style) */}
+        <div className="bg-white border border-slate-300 rounded-lg overflow-hidden shadow-xs">
+          <div className="px-3.5 py-2 border-b border-slate-300 bg-slate-50 flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <FileText className="w-3.5 h-3.5 text-slate-600" />
+              <span className="text-[11px] font-bold uppercase tracking-wide text-slate-700">Gate Entry Register</span>
+            </div>
+            <span className="text-[11px] font-mono font-bold text-slate-500">
+              {entries.length} Record{entries.length === 1 ? '' : 's'}
+            </span>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-[11px] border-collapse">
+              <thead>
+                <tr className="bg-slate-100 border-b border-slate-300 text-[11px] font-bold text-slate-700">
+                  <th className="py-2.5 px-3 border-r border-slate-300 whitespace-nowrap min-w-[122px]">Entry No.</th>
+                  <th className="py-2.5 px-3 border-r border-slate-300 whitespace-nowrap min-w-[118px]">Date &amp; Time</th>
+                  <th className="py-2.5 px-3 border-r border-slate-300 min-w-[155px]">Supplier / Vendor</th>
+                  <th className="py-2.5 px-3 border-r border-slate-300 min-w-[130px]">Transport / By</th>
+                  <th className="py-2.5 px-3 border-r border-slate-300 whitespace-nowrap min-w-[92px]">Item Code</th>
+                  <th className="py-2.5 px-3 border-r border-slate-300 min-w-[210px]">Material Name</th>
+                  <th className="py-2.5 px-3 border-r border-slate-300 whitespace-nowrap text-center min-w-[60px]">Cat</th>
+                  <th className="py-2.5 px-3 border-r border-slate-300 whitespace-nowrap text-right min-w-[68px]">Recv</th>
+                  <th className="py-2.5 px-3 border-r border-slate-300 whitespace-nowrap text-right min-w-[64px]">Ver</th>
+                  <th className="py-2.5 px-3 border-r border-slate-300 whitespace-nowrap text-center min-w-[52px]">Unit</th>
+                  <th className="py-2.5 px-3 border-r border-slate-300 whitespace-nowrap text-center min-w-[82px]">Route</th>
+                  <th className="py-2.5 px-3 border-r border-slate-300 whitespace-nowrap text-center min-w-[92px]">Docs</th>
+                  <th className="py-2.5 px-3 border-r border-slate-300 whitespace-nowrap text-center min-w-[112px]">Status</th>
+                  <th className="py-2.5 px-3 text-center whitespace-nowrap min-w-[155px]">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200">
+                {entries.map((en) => {
+                  const lines: any[] = en.items?.length ? en.items : [null];
+                  const hasPostedStock = lines.some(
                     (li) =>
-                      li.directStockPosted ||
-                      ['APPROVED', 'REJECTED', 'HOLD'].includes(li.iqcStatus) ||
-                      ['HOLD', 'REJECTED', 'PASS_UNDER_DEVIATION'].includes(li.purchaseApprovalStatus),
+                      li &&
+                      (li.directStockPosted ||
+                        ['APPROVED', 'REJECTED', 'HOLD'].includes(li.iqcStatus) ||
+                        ['HOLD', 'REJECTED', 'PASS_UNDER_DEVIATION'].includes(li.purchaseApprovalStatus)),
                   );
-                return (
-                  <tr key={en.id} className="hover:bg-slate-50/70 align-top">
-                    <td className="py-3 px-3 whitespace-nowrap">
-                      <div className="font-mono font-bold text-slate-900">{en.entryNo}</div>
-                      <div className="text-[10px] text-slate-500">{formatDateTime(en.createdAt)}</div>
-                      <div className="mt-1 inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded-full">
-                        <CheckCircle2 className="w-3 h-3" /> Security ✓
-                      </div>
-                      {en.invoiceUrl && (
-                        <div className="mt-1">
-                          <a href={resolveRmUploadUrl(en.invoiceUrl)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 text-[10px] text-blue-600 font-semibold hover:underline">
-                            Invoice {en.invoiceNo ? `(${en.invoiceNo})` : ''} <ExternalLink className="w-3 h-3" />
-                          </a>
-                        </div>
-                      )}
-                    </td>
+                  const canDelete = isRmSuperAdmin(role);
 
-                    <td className="py-3 px-3 min-w-[190px]">
-                      <div className="font-semibold text-slate-900">{en.companyName || en.supplier?.name}</div>
-                      {en.supplier?.name && en.companyName && en.companyName !== en.supplier.name && (
-                        <div className="text-[10px] text-slate-500">Vendor: {en.supplier.name}</div>
-                      )}
-                      <div className="mt-1 text-[11px] text-slate-600 flex items-center gap-1">
-                        <Truck className="w-3 h-3 text-slate-400 shrink-0" />
-                        <span>{en.transportMode || '—'}{en.vehicleNumber ? ` • ${en.vehicleNumber}` : ''}</span>
-                      </div>
-                      <div className="text-[10px] text-slate-500">Delivered by: {en.deliveredBy || en.broughtBy || '—'}</div>
-                    </td>
+                  return lines.map((li, lineIdx) => {
+                    const isFirst = lineIdx === 0;
+                    const rowSpan = lines.length;
+                    const needIqc = li?.routingType === 'IQC';
+                    const canVerifyLine =
+                      li &&
+                      canRmVerifyStore(role) &&
+                      !li.directStockPosted &&
+                      ['NOT_READY', 'PENDING'].includes(li.iqcStatus) &&
+                      !['HOLD', 'REJECTED', 'PASS_UNDER_DEVIATION'].includes(li.purchaseApprovalStatus);
+                    const canApproveLine =
+                      li &&
+                      canRmPurchaseApprove(role) &&
+                      ['PENDING', 'HOLD'].includes(li.purchaseApprovalStatus) &&
+                      !li.directStockPosted;
+                    const verMismatch = li && li.storeVerifiedQty != null && Math.abs(li.storeVerifiedQty - li.receivedQty) > 0.001;
 
-                    <td className="py-3 px-3 min-w-[440px]">
-                      <div className="space-y-2">
-                        {lines.map((li) => {
-                          const needIqc = li.routingType === 'IQC';
-                          const canVerifyLine =
-                            canRmVerifyStore(role) &&
-                            !li.directStockPosted &&
-                            ['NOT_READY', 'PENDING'].includes(li.iqcStatus) &&
-                            !['HOLD', 'REJECTED', 'PASS_UNDER_DEVIATION'].includes(li.purchaseApprovalStatus);
-                          const canApproveLine =
-                            canRmPurchaseApprove(role) &&
-                            ['PENDING', 'HOLD'].includes(li.purchaseApprovalStatus) &&
-                            !li.directStockPosted;
-                          return (
-                            <div
-                              key={li.id}
-                              className="border border-slate-200 rounded-lg p-2 bg-white flex flex-wrap items-center justify-between gap-2"
-                            >
-                              <div className="min-w-0 flex-1">
-                                <div className="flex flex-wrap items-center gap-1.5">
-                                  <span className="font-mono font-bold text-slate-900">{li.item?.itemCode}</span>
-                                  <span className="font-medium text-slate-800 truncate max-w-[260px]">{li.item?.itemName}</span>
-                                  <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold border ${RM_STATUS_BADGE[li.routingType] || ''}`}>
-                                    {needIqc ? '→ IQC' : '→ DIRECT STORE'}
-                                  </span>
-                                  <span className={`px-1.5 py-0.5 rounded-full text-[9px] font-bold border ${RM_STATUS_BADGE[li.overallStatus] || ''}`}>
-                                    {RM_OVERALL_STATUS_LABEL[li.overallStatus] || li.overallStatus}
-                                  </span>
-                                </div>
-                                <div className="text-[10px] text-slate-500 mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                                  <span className="font-mono">
-                                    Recv: <strong>{formatQty(li.receivedQty, li.item?.uom)}</strong>
-                                    {li.storeVerifiedQty != null && (
-                                      <> • Ver: <strong className={Math.abs(li.storeVerifiedQty - li.receivedQty) > 0.001 ? 'text-rose-600' : 'text-emerald-700'}>{formatQty(li.storeVerifiedQty)}</strong></>
-                                    )}
-                                  </span>
-                                  <span>{li.item?.category?.code}</span>
-                                  {li.hasDamage && <span className="text-rose-600 font-semibold">• Damage</span>}
-                                  {li.hasPoorPackaging && <span className="text-orange-600 font-semibold">• Poor Pkg</span>}
-                                  {li.poInvoiceMatch === false && <span className="text-rose-600 font-semibold">• PO Mismatch</span>}
-                                  {li.purchaseApprovalStatus === 'PENDING' && (
-                                    <span className="text-orange-700 font-bold">• Awaiting Purchase Approval</span>
-                                  )}
-                                  {li.iqcStatus === 'PENDING' && <span className="text-violet-700 font-semibold">• IQC Pending</span>}
-                                  {li.directStockPosted && <span className="text-sky-700 font-semibold">• In Live Stock</span>}
-                                  {(li.photoUrls || []).length > 0 && (
-                                    <a href={resolveRmUploadUrl(li.photoUrls[0])} target="_blank" rel="noreferrer" className="text-blue-600 hover:underline inline-flex items-center gap-0.5">
-                                      Photo <ExternalLink className="w-2.5 h-2.5" />
-                                    </a>
-                                  )}
-                                </div>
+                    return (
+                      <tr
+                        key={li ? li.id : en.id}
+                        className={`hover:bg-blue-50/40 transition-colors ${isFirst ? 'border-t border-slate-300' : ''}`}
+                      >
+                        {isFirst && (
+                          <>
+                            <td rowSpan={rowSpan} className="py-2 px-3 border-r border-slate-200 align-top whitespace-nowrap bg-slate-50/40">
+                              <div className="font-mono font-bold text-slate-900">{en.entryNo}</div>
+                              <div className="text-[9.5px] font-semibold text-emerald-700 mt-0.5">Security ✓</div>
+                            </td>
+                            <td rowSpan={rowSpan} className="py-2 px-3 border-r border-slate-200 align-top whitespace-nowrap text-slate-600 font-medium">
+                              {formatDateTime(en.createdAt)}
+                            </td>
+                            <td rowSpan={rowSpan} className="py-2 px-3 border-r border-slate-200 align-top">
+                              <div className="font-bold text-slate-900 leading-tight">{en.companyName || en.supplier?.name || '—'}</div>
+                              {en.supplier?.name && en.companyName && en.companyName !== en.supplier.name && (
+                                <div className="text-[10px] text-slate-500 mt-0.5">{en.supplier.name}</div>
+                              )}
+                            </td>
+                            <td rowSpan={rowSpan} className="py-2 px-3 border-r border-slate-200 align-top">
+                              <div className="text-slate-700 font-medium flex items-center gap-1">
+                                <Truck className="w-3 h-3 text-slate-400 shrink-0" />
+                                <span className="truncate">{en.transportMode || '—'}</span>
                               </div>
-                              <div className="flex items-center gap-1.5 shrink-0">
-                                {canVerifyLine && (
-                                  <button
-                                    type="button"
-                                    onClick={() => openVerifyModal(en, li)}
-                                    className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-900 text-white text-[10px] font-semibold hover:bg-slate-800 cursor-pointer"
-                                  >
-                                    <ShieldCheck className="w-3 h-3" />
-                                    {li.storeStatus === 'PENDING' ? 'Store Verify' : 'Re-Verify'}
-                                  </button>
-                                )}
-                                {canApproveLine && (
-                                  <button
-                                    type="button"
-                                    onClick={() => openApprovalModal(en, li)}
-                                    className="inline-flex items-center gap-1 px-2 py-1 rounded bg-amber-600 text-white text-[10px] font-semibold hover:bg-amber-700 cursor-pointer"
-                                  >
-                                    <Scale className="w-3 h-3" />
-                                    {li.purchaseApprovalStatus === 'HOLD' ? 'Update Hold' : 'Purchase Decision'}
-                                  </button>
-                                )}
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </td>
-
-                    <td className="py-3 px-3 text-center whitespace-nowrap">
-                      <span className={`inline-flex px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${RM_STATUS_BADGE[en.overallStatus] || ''}`}>
-                        {RM_OVERALL_STATUS_LABEL[en.overallStatus] || en.overallStatus}
-                      </span>
-                      {en.pendingPurchaseCount > 0 && (
-                        <div className="text-[10px] font-semibold text-orange-700 mt-1">
-                          {en.pendingPurchaseCount} Purchase Pending
-                        </div>
-                      )}
-                    </td>
-
-                    <td className="py-3 px-3 text-right whitespace-nowrap">
-                      <div className="inline-flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => openDetailModal(en.id)}
-                          className="inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-200 text-slate-700 hover:bg-slate-100 text-[10px] font-semibold cursor-pointer"
-                          title="View full record & history"
-                        >
-                          <Eye className="w-3 h-3" /> Full Record
-                        </button>
-                        {canDelete && (
-                          <button
-                            type="button"
-                            onClick={() => handleDelete(en.id, en.entryNo)}
-                            className="p-1.5 rounded border border-rose-200 text-rose-600 hover:bg-rose-50 cursor-pointer"
-                            title="Delete Gate Entry (Admin only)"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                              {en.vehicleNumber && <div className="text-[10px] font-mono text-slate-500 mt-0.5">{en.vehicleNumber}</div>}
+                              <div className="text-[10px] text-slate-500 mt-0.5">By: <span className="font-semibold text-slate-700">{en.deliveredBy || en.broughtBy || '—'}</span></div>
+                            </td>
+                          </>
                         )}
-                      </div>
+
+                        <td className="py-2 px-3 border-r border-slate-200 font-mono font-bold text-slate-800 whitespace-nowrap align-middle">
+                          {li?.item?.itemCode || '—'}
+                        </td>
+                        <td className="py-2 px-3 border-r border-slate-200 align-middle">
+                          <div className="font-semibold text-slate-900 leading-tight">{li?.item?.itemName || '—'}</div>
+                          {li && (li.hasDamage || li.hasPoorPackaging || li.poInvoiceMatch === false || li.purchaseApprovalStatus === 'PENDING' || li.iqcStatus === 'PENDING' || li.directStockPosted) && (
+                            <div className="mt-0.5 flex flex-wrap gap-1 text-[9.5px] font-bold">
+                              {li.hasDamage && <span className="text-rose-600">Damage</span>}
+                              {li.hasPoorPackaging && <span className="text-orange-600">Poor Pkg</span>}
+                              {li.poInvoiceMatch === false && <span className="text-rose-600">PO Mismatch</span>}
+                              {li.purchaseApprovalStatus === 'PENDING' && <span className="text-orange-700">Awaiting Purchase</span>}
+                              {li.iqcStatus === 'PENDING' && <span className="text-blue-700">IQC Pending</span>}
+                              {li.directStockPosted && <span className="text-emerald-700">In Live Stock</span>}
+                            </div>
+                          )}
+                        </td>
+                        <td className="py-2 px-2 border-r border-slate-200 text-center font-mono font-semibold text-slate-600 whitespace-nowrap align-middle">
+                          {li?.item?.category?.code || '—'}
+                        </td>
+                        <td className="py-2 px-3 border-r border-slate-200 text-right font-mono font-bold text-slate-900 whitespace-nowrap align-middle">
+                          {li ? formatQty(li.receivedQty) : '—'}
+                        </td>
+                        <td className={`py-2 px-3 border-r border-slate-200 text-right font-mono font-bold whitespace-nowrap align-middle ${verMismatch ? 'text-rose-600' : li?.storeVerifiedQty != null ? 'text-emerald-700' : 'text-slate-400'}`}>
+                          {li?.storeVerifiedQty != null ? formatQty(li.storeVerifiedQty) : '—'}
+                        </td>
+                        <td className="py-2 px-2 border-r border-slate-200 text-center font-mono font-semibold text-slate-600 whitespace-nowrap align-middle">
+                          {li?.item?.uom || '—'}
+                        </td>
+                        <td className="py-2 px-2 border-r border-slate-200 text-center whitespace-nowrap align-middle">
+                          {li ? (
+                            <span className={`inline-flex px-1.5 py-0.5 rounded text-[10px] font-bold border ${needIqc ? 'bg-blue-50 text-blue-700 border-blue-200' : 'bg-teal-50 text-teal-700 border-teal-200'}`}>
+                              {needIqc ? 'IQC' : 'Direct'}
+                            </span>
+                          ) : '—'}
+                        </td>
+                        <td className="py-2 px-2 border-r border-slate-200 text-center whitespace-nowrap align-middle">
+                          <div className="inline-flex items-center gap-1.5 text-[10px] font-bold">
+                            {isFirst && en.invoiceUrl && (
+                              <a
+                                href={resolveRmUploadUrl(en.invoiceUrl)}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="text-blue-600 hover:underline inline-flex items-center gap-0.5"
+                                title={en.invoiceNo ? `Invoice: ${en.invoiceNo}` : 'Open Invoice'}
+                              >
+                                Inv <ExternalLink className="w-2.5 h-2.5" />
+                              </a>
+                            )}
+                            {li && (li.photoUrls || []).length > 0 && (
+                              <a
+                                href={resolveRmUploadUrl(li.photoUrls[0])}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="text-teal-700 hover:underline inline-flex items-center gap-0.5"
+                                title="Open Material Photo"
+                              >
+                                Photo <ExternalLink className="w-2.5 h-2.5" />
+                              </a>
+                            )}
+                            {!(isFirst && en.invoiceUrl) && !(li && (li.photoUrls || []).length > 0) && (
+                              <span className="text-slate-300">—</span>
+                            )}
+                          </div>
+                        </td>
+                        <td className="py-2 px-2 border-r border-slate-200 text-center whitespace-nowrap align-middle">
+                          <span className={`inline-flex px-2 py-0.5 rounded text-[10px] font-bold border ${RM_STATUS_BADGE[li?.overallStatus || en.overallStatus] || ''}`}>
+                            {RM_OVERALL_STATUS_LABEL[li?.overallStatus || en.overallStatus] || li?.overallStatus || en.overallStatus}
+                          </span>
+                        </td>
+                        <td className="py-2 px-2 text-center whitespace-nowrap align-middle">
+                          <div className="inline-flex items-center gap-1">
+                            {canVerifyLine && (
+                              <button
+                                type="button"
+                                onClick={() => openVerifyModal(en, li)}
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded bg-[#0f172a] text-white text-[10px] font-bold hover:bg-blue-700 cursor-pointer"
+                                title={li.storeStatus === 'PENDING' ? 'Store Verify' : 'Re-Verify'}
+                              >
+                                <ShieldCheck className="w-3 h-3" /> Verify
+                              </button>
+                            )}
+                            {canApproveLine && (
+                              <button
+                                type="button"
+                                onClick={() => openApprovalModal(en, li)}
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded bg-amber-600 text-white text-[10px] font-bold hover:bg-amber-700 cursor-pointer"
+                                title="Purchase Decision"
+                              >
+                                <Scale className="w-3 h-3" /> Decide
+                              </button>
+                            )}
+                            {isFirst && (
+                              <button
+                                type="button"
+                                onClick={() => openDetailModal(en.id)}
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-300 bg-white text-slate-700 hover:bg-slate-900 hover:text-white hover:border-slate-900 text-[10px] font-bold transition-colors cursor-pointer"
+                                title="View full record & history"
+                              >
+                                <Eye className="w-3 h-3" /> View
+                              </button>
+                            )}
+                            {isFirst && canDelete && (
+                              <button
+                                type="button"
+                                onClick={() => handleDelete(en.id, en.entryNo, hasPostedStock)}
+                                className="p-1 rounded border border-rose-200 bg-rose-50 text-rose-600 hover:bg-rose-600 hover:text-white transition-colors cursor-pointer"
+                                title={hasPostedStock ? 'Admin Delete & Reverse Stock' : 'Delete Gate Entry (Admin only)'}
+                              >
+                                <Trash2 className="w-3 h-3" />
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  });
+                })}
+                {!isLoading && entries.length === 0 && (
+                  <tr>
+                    <td colSpan={14} className="py-12 text-center text-slate-400 font-medium">
+                      No Gate Entry records found matching current filters.
                     </td>
                   </tr>
-                );
-              })}
-              {!isLoading && entries.length === 0 && (
-                <tr>
-                  <td colSpan={5} className="py-12 text-center text-slate-400">
-                    No Gate Entry records found matching current filters.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
-      </div>
 
       {/* ── MODAL 1: New Multi-Material Gate Entry (Security ID Only) ── */}
       {showCreate && (
@@ -875,8 +1050,8 @@ export default function RmGateEntryPage() {
             )}
 
             {/* Order Type Selection (Module 10) */}
-            <div className="bg-indigo-50/50 border border-indigo-200 rounded-xl p-3.5 space-y-3 text-xs">
-              <div className="text-[11px] font-bold uppercase tracking-wide text-indigo-900">Purchase Order / PI Reference</div>
+            <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-3 text-xs">
+              <div className="text-[11px] font-bold uppercase tracking-wide text-slate-800">Purchase Order / PI Reference</div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <label className="space-y-1">
                   <span className="font-semibold text-slate-700">Order Type *</span>
@@ -900,7 +1075,7 @@ export default function RmGateEntryPage() {
                 </label>
                 {headerForm.orderType !== 'WITHOUT_PO_PI' && (
                   <label className="space-y-1">
-                    <span className="font-semibold text-indigo-900">
+                    <span className="font-semibold text-slate-800">
                       Select {headerForm.orderType === 'WITH_PO' ? 'PO Number' : 'PI Number'} *
                     </span>
                     <select
@@ -925,7 +1100,7 @@ export default function RmGateEntryPage() {
                           );
                         }
                       }}
-                      className="w-full px-3 py-2 border border-indigo-300 rounded-lg bg-white"
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
                     >
                       <option value="">Select open {headerForm.orderType === 'WITH_PO' ? 'PO' : 'PI'}...</option>
                       {openPoPiList
@@ -1041,7 +1216,7 @@ export default function RmGateEntryPage() {
                         <span className="font-mono font-bold text-slate-700">Material #{idx + 1}</span>
                         {selectedItem && (
                           <>
-                            <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold border ${needIqc ? 'bg-violet-50 text-violet-700 border-violet-200' : 'bg-sky-50 text-sky-700 border-sky-200'}`}>
+                            <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold border ${needIqc ? 'bg-blue-50 text-blue-700 border-blue-200' : 'bg-teal-50 text-teal-700 border-teal-200'}`}>
                               {needIqc ? 'Auto-Route: Mandatory IQC' : 'Auto-Route: Direct Store'}
                             </span>
                             {expiryRequired && (
@@ -1257,7 +1432,7 @@ export default function RmGateEntryPage() {
               <div>
                 Security Received Qty: <strong className="font-mono">{formatQty(verifyTarget.line.receivedQty, verifyTarget.line.item?.uom)}</strong>
               </div>
-              <span className={`px-2 py-0.5 rounded text-[10px] font-bold border ${itemNeedsIqc(verifyTarget.line.item) ? 'bg-violet-50 text-violet-700 border-violet-200' : 'bg-sky-50 text-sky-700 border-sky-200'}`}>
+              <span className={`px-2 py-0.5 rounded text-[10px] font-bold border ${itemNeedsIqc(verifyTarget.line.item) ? 'bg-blue-50 text-blue-700 border-blue-200' : 'bg-teal-50 text-teal-700 border-teal-200'}`}>
                 {itemNeedsIqc(verifyTarget.line.item) ? 'Auto-Route: Mandatory IQC' : 'Auto-Route: Direct Store'}
               </span>
             </div>
@@ -1453,7 +1628,7 @@ export default function RmGateEntryPage() {
                 verifyWillRaiseIssue
                   ? 'bg-orange-50 border-orange-200 text-orange-800'
                   : itemNeedsIqc(verifyTarget.line.item)
-                    ? 'bg-violet-50 border-violet-200 text-violet-800'
+                    ? 'bg-blue-50 border-blue-200 text-blue-800'
                     : 'bg-sky-50 border-sky-200 text-sky-800'
               }`}>
                 {verifyWillRaiseIssue
@@ -1530,7 +1705,7 @@ export default function RmGateEntryPage() {
                 {([
                   { key: 'HOLD', label: 'Hold', desc: 'Moves to Hold Stock', cls: 'border-amber-400 bg-amber-50 text-amber-900' },
                   { key: 'REJECTED', label: 'Rejection Approved', desc: 'Moves to Rejected Stock', cls: 'border-rose-400 bg-rose-50 text-rose-900' },
-                  { key: 'PASS_UNDER_DEVIATION', label: 'Pass Under Deviation', desc: itemNeedsIqc(approvalTarget.line.item) ? 'Routes to IQC w/ tag' : 'Posts Direct Store w/ tag', cls: 'border-indigo-400 bg-indigo-50 text-indigo-900' },
+                  { key: 'PASS_UNDER_DEVIATION', label: 'Pass Under Deviation', desc: itemNeedsIqc(approvalTarget.line.item) ? 'Routes to IQC w/ tag' : 'Posts Direct Store w/ tag', cls: 'border-teal-400 bg-teal-50 text-teal-900' },
                 ] as const).map((opt) => (
                   <button
                     key={opt.key}
@@ -1755,6 +1930,7 @@ export default function RmGateEntryPage() {
           </div>
         </div>
       )}
+      </div>
     </div>
   );
 }

@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState, useCallback } from 'react';
-import { CalendarPlus, Check, X } from 'lucide-react';
+import { CalendarPlus, Check, Trash2, X } from 'lucide-react';
 import {
   canRmEditIqc,
   canRmManageMasters,
@@ -104,6 +104,18 @@ export default function RmShelfLifePage() {
     }
   };
 
+  const handleDeleteExtension = async (ex: any) => {
+    const note = ex.status === 'APPROVED' ? '\nOriginal expiry date (and any restored expired stock if unconsumed) will be reverted.' : '';
+    if (!confirm(`Delete Expiry Extension ${ex.requestNo}?${note}`)) return;
+    setError('');
+    try {
+      await fetchApi(`/rm-store/expiry-extensions/${ex.id}`, { method: 'DELETE' });
+      loadData();
+    } catch (err: any) {
+      setError(err?.message || 'Delete failed');
+    }
+  };
+
   const canRequestExt = canRmManageMasters(role) || canRmEditIqc(role);
   const rows = tab === 'expired' ? data.expired : tab === 'near' ? data.nearExpiry : data.healthy;
 
@@ -171,7 +183,7 @@ export default function RmShelfLifePage() {
                         <button
                           type="button"
                           onClick={() => { setExtBatch(b); setExtForm({ ...EMPTY_EXT, requestedByName: localStorage.getItem('userName') || '' }); setModalError(''); }}
-                          className="inline-flex items-center gap-1 px-2 py-1 rounded border border-indigo-200 bg-indigo-50 text-indigo-800 text-[11px] font-semibold hover:bg-indigo-100 cursor-pointer"
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded border border-blue-200 bg-blue-50 text-blue-800 text-[11px] font-semibold hover:bg-blue-100 cursor-pointer"
                         >
                           <CalendarPlus className="w-3 h-3" /> Extend
                         </button>
@@ -228,6 +240,16 @@ export default function RmShelfLifePage() {
                           <button type="button" onClick={() => decideExtension(ex.id, 'APPROVED')} className="inline-flex items-center gap-0.5 px-2 py-1 rounded bg-emerald-600 text-white text-[10px] font-semibold cursor-pointer"><Check className="w-3 h-3" /> Approve</button>
                           <button type="button" onClick={() => decideExtension(ex.id, 'REJECTED')} className="px-2 py-1 rounded bg-rose-600 text-white text-[10px] font-semibold cursor-pointer">Reject</button>
                         </>
+                      )}
+                      {isRmSuperAdmin(role) && (
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteExtension(ex)}
+                          className="inline-flex items-center p-1 rounded border border-rose-200 text-rose-600 hover:bg-rose-50 cursor-pointer align-middle"
+                          title="Delete Expiry Extension (Admin only)"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
                       )}
                     </td>
                   </tr>

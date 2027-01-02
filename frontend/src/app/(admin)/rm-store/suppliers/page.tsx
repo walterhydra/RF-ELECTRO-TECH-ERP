@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState, useCallback } from 'react';
-import { Award, Ban, CheckCircle2, Download, Edit2, ExternalLink, Eye, FileText, Plus, Settings, Unlock, X } from 'lucide-react';
+import { Award, Ban, CheckCircle2, Download, Edit2, ExternalLink, Eye, FileText, Plus, Settings, Trash2, Unlock, X } from 'lucide-react';
 import {
   canRmManageMasters,
   canRmPurchaseApprove,
@@ -309,6 +309,19 @@ export default function RmSuppliersPage() {
     );
   };
 
+  const handleDeleteSupplier = async (sup: any) => {
+    if (!confirm(`Delete supplier "${sup.supplierCode} — ${sup.name}"?\n(Only allowed if supplier has zero Gate Entries, Purchase Requests, Preferred Items, or Rejections. Otherwise use Block.)`)) return;
+    setError('');
+    setSuccessMsg('');
+    try {
+      const res: any = await fetchApi(`/rm-store/suppliers/${sup.id}`, { method: 'DELETE' });
+      setSuccessMsg(res?.message || `Deleted supplier ${sup.supplierCode}`);
+      loadData();
+    } catch (err: any) {
+      setError(err?.message || 'Delete failed');
+    }
+  };
+
   const escapeHtml = (val: any) =>
     String(val ?? '')
       .replace(/&/g, '&amp;')
@@ -333,22 +346,29 @@ export default function RmSuppliersPage() {
   };
 
   const handlePrintSingleReportPdf = (rp: any) => {
-    const sup = rp.supplier || rows.find((s) => s.id === rp.supplierId) || {};
+    const sup = { ...(rows.find((s) => s.id === rp.supplierId) || {}), ...(rp.supplier || {}) };
     const score = Number(rp.totalScore || 0);
     const g = getGrade(score);
-    const breakdown = rp.scoreBreakdown || {};
+    let breakdown: Record<string, any> = {};
+    try {
+      breakdown = typeof rp.parameterScoresJson === 'string'
+        ? JSON.parse(rp.parameterScoresJson || '{}')
+        : (rp.parameterScoresJson || rp.scoreBreakdown || {});
+    } catch {
+      breakdown = {};
+    }
     const weightFor = (k: string, fallback: number) => {
-      const cfg = scoreConfigs.find((c) => c.paramKey === k);
+      const cfg = scoreConfigs.find((c) => String(c.paramKey || '').toLowerCase() === k.toLowerCase());
       return Number(cfg?.weightPct ?? fallback);
     };
     const paramRows = [
-      { label: '1. Lot Acceptance Rate', metric: `${rp.lotAcceptanceRate ?? 0}% (${rp.lotsAccepted ?? 0} of ${rp.lotsReceived ?? 0} lots accepted)`, weight: weightFor('LOT_ACCEPTANCE_RATE', 25), scored: breakdown.lotAcceptanceScore ?? breakdown.LOT_ACCEPTANCE_RATE ?? '—' },
-      { label: '2. Rejection Percentage', metric: `${rp.rejectionPct ?? 0}% (Rejected: ${rp.rejectedQty ?? 0} / Received: ${rp.receivedQty ?? 0})`, weight: weightFor('REJECTION_PCT', 20), scored: breakdown.rejectionScore ?? breakdown.REJECTION_PCT ?? '—' },
-      { label: '3. ISO & IATF Certification', metric: `ISO: ${rp.hasIsoValid ? 'Valid' : 'Missing / Expired'} • IATF: ${rp.hasIatfValid ? 'Valid' : 'Missing / Expired'}`, weight: weightFor('ISO_IATF_CERT', 10), scored: breakdown.certScore ?? breakdown.ISO_IATF_CERT ?? '—' },
-      { label: '4. Field Failure / Process Disruption', metric: `${rp.fieldFailuresCount ?? 0} issue(s) recorded`, weight: weightFor('FIELD_FAILURE', 15), scored: breakdown.fieldFailureScore ?? breakdown.FIELD_FAILURE ?? '—' },
-      { label: '5. Short Supply Quantity', metric: `${rp.shortSupplyPct ?? 0}% (Short Qty: ${rp.shortQty ?? 0})`, weight: weightFor('SHORT_QTY', 10), scored: breakdown.shortQtyScore ?? breakdown.SHORT_QTY ?? '—' },
-      { label: '6. CAPA Response Rate (If Issue)', metric: `${rp.responseRatePct ?? 100}% (${rp.responsesReceived ?? 0} / ${rp.issuesRaised ?? 0} responded)`, weight: weightFor('RESPONSE_RATE', 10), scored: breakdown.responseRateScore ?? breakdown.RESPONSE_RATE ?? '—' },
-      { label: '7. MTC Report Submission', metric: `${rp.mtcCompliancePct ?? 100}% (${rp.mtcSubmitted ?? 0} / ${rp.mtcRequired ?? 0} submitted)`, weight: weightFor('MTC_SUBMISSION', 10), scored: breakdown.mtcScore ?? breakdown.MTC_SUBMISSION ?? '—' },
+      { label: '1. Lot Acceptance Rate', metric: `${rp.lotAcceptanceRate ?? 0}% (${rp.lotsAccepted ?? 0} of ${rp.lotsReceived ?? 0} lots accepted)`, weight: weightFor('lot_acceptance_rate', 25), scored: breakdown.lot_acceptance_rate ?? '—' },
+      { label: '2. Rejection Percentage', metric: `${rp.rejectionPct ?? 0}% (Rejected: ${rp.qtyRejected ?? 0} / Received: ${rp.qtyReceived ?? 0})`, weight: weightFor('rejection_pct', 20), scored: breakdown.rejection_pct ?? '—' },
+      { label: '3. ISO & IATF Certification', metric: `ISO: ${rp.hasIsoValid ? 'Valid' : 'Missing / Expired'} • IATF: ${rp.hasIatfValid ? 'Valid' : 'Missing / Expired'}`, weight: weightFor('iso_iatf_cert', 10), scored: breakdown.iso_iatf_cert ?? '—' },
+      { label: '4. Field Failure / Process Disruption', metric: `${rp.fieldFailuresCount ?? 0} issue(s) recorded`, weight: weightFor('field_failure', 15), scored: breakdown.field_failure ?? '—' },
+      { label: '5. Short Supply Quantity', metric: `${rp.shortSupplyPct ?? 0}% (Short Qty: ${rp.shortQty ?? 0} / Ordered: ${rp.qtyOrdered ?? 0})`, weight: weightFor('short_quantity', 10), scored: breakdown.short_quantity ?? '—' },
+      { label: '6. CAPA Response Rate (If Issue)', metric: `${rp.responseRatePct ?? 100}% (${rp.responsesReceived ?? 0} / ${rp.issuesRaised ?? 0} responded)`, weight: weightFor('response_rate', 10), scored: breakdown.response_rate ?? '—' },
+      { label: '7. MTC Report Submission', metric: `${rp.mtcCompliancePct ?? 100}% (${rp.mtcSubmitted ?? 0} / ${rp.deliveriesApplicable ?? 0} submitted)`, weight: weightFor('mtc_submission', 10), scored: breakdown.mtc_submission ?? '—' },
     ];
 
     const html = `<!DOCTYPE html>
@@ -778,6 +798,16 @@ export default function RmSuppliersPage() {
                       {isRmSuperAdmin(role) && s.approvalStatus === 'BSUP' && (
                         <button type="button" onClick={() => handleUnblock(s)} className="inline-flex items-center gap-1 px-2 py-1 rounded bg-emerald-700 text-white text-[10px] font-semibold cursor-pointer">
                           <Unlock className="w-3 h-3" /> Unblock
+                        </button>
+                      )}
+                      {isRmSuperAdmin(role) && (
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteSupplier(s)}
+                          className="p-1.5 rounded border border-rose-200 text-rose-600 hover:bg-rose-50 cursor-pointer"
+                          title="Delete unused supplier (Admin only)"
+                        >
+                          <Trash2 className="w-3 h-3" />
                         </button>
                       )}
                     </td>

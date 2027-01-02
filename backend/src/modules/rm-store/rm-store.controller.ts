@@ -111,6 +111,12 @@ export class RmStoreController {
     return this.service.updateSupplier(assertUuid(id, 'Supplier'), body, req.user);
   }
 
+  @Delete('suppliers/:id')
+  @ApiOperation({ summary: 'Delete unused RM Supplier (Admin only; blocked if history exists)' })
+  deleteSupplier(@Param('id') id: string, @Request() req: any) {
+    return this.extService.deleteSupplier(assertUuid(id, 'Supplier'), req.user);
+  }
+
   // Items (A)
   @Get('items/taxonomy')
   @ApiOperation({ summary: 'Get RFMS Sub Category 1 & 2 taxonomy for structured item codes' })
@@ -192,6 +198,12 @@ export class RmStoreController {
   @Post('documents')
   uploadDocument(@Body() body: any, @Request() req: any) {
     return this.service.uploadDocument(body, req.user);
+  }
+
+  @Delete('documents/:id')
+  @ApiOperation({ summary: 'Delete SOP/TDS/MSDS document version (Admin only)' })
+  deleteDocument(@Param('id') id: string, @Request() req: any) {
+    return this.extService.deleteDocument(assertUuid(id, 'Document'), req.user);
   }
 
   // Gate Entry, Store Verification, Purchase Approval & Unified History (2)
@@ -382,6 +394,12 @@ export class RmStoreController {
     return this.service.createIssue(body, req.user);
   }
 
+  @Delete('issues/:id')
+  @ApiOperation({ summary: 'Delete Material Issue and restore LIVE stock (Admin only)' })
+  deleteIssue(@Param('id') id: string, @Request() req: any) {
+    return this.extService.deleteIssue(assertUuid(id, 'Material Issue'), req.user);
+  }
+
   @Get('returns')
   listReturns(
     @Query('itemId') itemId?: string,
@@ -395,6 +413,12 @@ export class RmStoreController {
   @Post('returns')
   createReturn(@Body() body: any, @Request() req: any) {
     return this.service.createReturn(body, req.user);
+  }
+
+  @Delete('returns/:id')
+  @ApiOperation({ summary: 'Delete Material Return and reverse LIVE stock (Admin only)' })
+  deleteReturn(@Param('id') id: string, @Request() req: any) {
+    return this.extService.deleteReturn(assertUuid(id, 'Material Return'), req.user);
   }
 
   // Shelf Life (6 / Module 5)
@@ -416,6 +440,12 @@ export class RmStoreController {
   @Patch('expiry-extensions/:id/decision')
   decideExpiryExtension(@Param('id') id: string, @Body() body: any, @Request() req: any) {
     return this.extService.decideExpiryExtension(assertUuid(id, 'Expiry Extension'), body, req.user);
+  }
+
+  @Delete('expiry-extensions/:id')
+  @ApiOperation({ summary: 'Delete Expiry Extension request and revert if approved (Admin only)' })
+  deleteExpiryExtension(@Param('id') id: string, @Request() req: any) {
+    return this.extService.deleteExpiryExtension(assertUuid(id, 'Expiry Extension'), req.user);
   }
 
   // Scrap (7 / Module 6)
@@ -473,6 +503,12 @@ export class RmStoreController {
     return this.service.updateScrapStatus(assertUuid(id, 'Scrap'), body, req.user);
   }
 
+  @Delete('scraps/:id')
+  @ApiOperation({ summary: 'Delete Scrap record and restore stock if applicable (Admin only)' })
+  deleteScrap(@Param('id') id: string, @Request() req: any) {
+    return this.extService.deleteScrap(assertUuid(id, 'Scrap'), req.user);
+  }
+
   // Purchase Requests (E / Module 10 & 11)
   @Get('purchase-requests/open-po-pi')
   getOpenPoPiList(@Query('type') type?: string) {
@@ -525,6 +561,12 @@ export class RmStoreController {
   @Patch('purchase-requests/:id/status')
   updatePurchaseRequestStatus(@Param('id') id: string, @Body() body: any, @Request() req: any) {
     return this.service.updatePurchaseRequestStatus(assertUuid(id, 'Purchase Request'), body, req.user);
+  }
+
+  @Delete('purchase-requests/:id')
+  @ApiOperation({ summary: 'Delete Purchase Request if not linked to Gate Entries (Admin only)' })
+  deletePurchaseRequest(@Param('id') id: string, @Request() req: any) {
+    return this.extService.deletePurchaseRequest(assertUuid(id, 'Purchase Request'), req.user);
   }
 
   // Consumption Monitoring (D)

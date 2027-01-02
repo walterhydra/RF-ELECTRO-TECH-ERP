@@ -9,6 +9,7 @@ import { NotificationType } from '@prisma/client';
 import * as QRCode from 'qrcode';
 import { PrismaService } from '../../prisma/prisma.service';
 import {
+  assertUuid,
   buildDateFilter,
   calcDaysRemaining,
   calcPendingDuration,
@@ -368,6 +369,7 @@ export class RmStoreService {
               createdById: fallbackUserId!,
             },
           });
+          await this.checkAndTriggerMinStockPr(tx, fresh.itemId, fallbackUserId!, newLive);
           movedCount += 1;
         });
 
@@ -2630,23 +2632,131 @@ export class RmStoreService {
     if (!canDeleteGateEntry(user)) {
       throw new ForbiddenException('Only Admin (SUPER_ADMIN) can delete Gate Entries.');
     }
-    const entry = await this.prisma.rmGateEntry.findUnique({
-      where: { id },
-      include: {
-        items: { select: { directStockPosted: true, purchaseApprovalStatus: true } },
-        _count: { select: { batches: true, iqcLogs: true } },
-      },
+    return this.prisma.$transaction(async (tx) => {
+      const entry = await tx.rmGateEntry.findUnique({
+        where: { id },
+        include: {
+          items: { select: { id: true, itemId: true, receivedQty: true, directStockPosted: true, purchaseApprovalStatus: true } },
+          batches: true,
+          _count: { select: { batches: true, iqcLogs: true } },
+        },
+      });
+      if (!entry) throw new NotFoundException('Gate Entry not found');
+
+      const batchIds = entry.batches.map((b) => b.id);
+      const lineIds = entry.items.map((i) => i.id);
+
+      // Guard downstream records referencing this Gate Entry's batches or lines
+      const [issueCount, returnCount, scrapCount, extCount, iprCount] = await Promise.all([
+        batchIds.length ? tx.rmMaterialIssue.count({ where: { batchId: { in: batchIds } } }) : Promise.resolve(0),
+        batchIds.length ? tx.rmMaterialReturn.count({ where: { batchId: { in: batchIds } } }) : Promise.resolve(0),
+        batchIds.length ? tx.rmScrapRecord.count({ where: { batchId: { in: batchIds } } }) : Promise.resolve(0),
+        batchIds.length ? tx.rmExpiryExtensionRequest.count({ where: { batchId: { in: batchIds } } }) : Promise.resolve(0),
+        batchIds.length || lineIds.length
+          ? tx.rmInProcessRejection.count({
+              where: {
+                OR: [
+                  ...(batchIds.length ? [{ batchId: { in: batchIds } }] : []),
+                  ...(lineIds.length ? [{ gateEntryItemId: { in: lineIds } }] : []),
+                ],
+              },
+            })
+          : Promise.resolve(0),
+      ]);
+
+      const blockers: string[] = [];
+      if (issueCount > 0) blockers.push(`${issueCount} Material Issue(s)`);
+      if (returnCount > 0) blockers.push(`${returnCount} Material Return(s)`);
+      if (scrapCount > 0) blockers.push(`${scrapCount} Scrap Record(s)`);
+      if (extCount > 0) blockers.push(`${extCount} Expiry Extension(s)`);
+      if (iprCount > 0) blockers.push(`${iprCount} In-Process Rejection(s)`);
+      if (blockers.length > 0) {
+        throw new BadRequestException(
+          `Cannot delete Gate Entry ${entry.entryNo} because its batch is linked to: ${blockers.join(', ')}. Delete those linked records first.`,
+        );
+      }
+
+      // Safely reverse stock bucket quantities for every batch created by this Gate Entry
+      if (entry.batches.length > 0) {
+        for (const batch of entry.batches) {
+          if ((batch.scrapQty || 0) > 0) {
+            throw new BadRequestException(
+              `Cannot delete Gate Entry ${entry.entryNo}: batch ${batch.batchNo} has ${batch.scrapQty} qty already moved to Scrap.`,
+            );
+          }
+          const bucket = await tx.rmStockBucket.findUnique({ where: { itemId: batch.itemId } });
+          if (bucket) {
+            const avail = Number(batch.availableQty || 0);
+            const hold = Number(batch.holdQty || 0);
+            const rej = Number(batch.rejectedQty || 0);
+            const exp = Number(batch.expiredQty || 0);
+            if (
+              bucket.liveQty + 0.0001 < avail ||
+              bucket.holdQty + 0.0001 < hold ||
+              bucket.rejectedQty + 0.0001 < rej ||
+              bucket.expiredQty + 0.0001 < exp
+            ) {
+              throw new BadRequestException(
+                `Cannot delete Gate Entry ${entry.entryNo}: stock for batch ${batch.batchNo} has already been adjusted or consumed below batch qty. Revert corrections first.`,
+              );
+            }
+            await tx.rmStockBucket.update({
+              where: { id: bucket.id },
+              data: {
+                liveQty: round2(Math.max(0, bucket.liveQty - avail)),
+                holdQty: round2(Math.max(0, bucket.holdQty - hold)),
+                rejectedQty: round2(Math.max(0, bucket.rejectedQty - rej)),
+                expiredQty: round2(Math.max(0, bucket.expiredQty - exp)),
+              },
+            });
+          }
+        }
+
+        // Remove linked stock transactions, IQC logs, and batches cleanly
+        await tx.rmStockTransaction.deleteMany({
+          where: {
+            OR: [
+              { batchId: { in: batchIds } },
+              { sourceRef: entry.entryNo },
+            ],
+          },
+        });
+        await tx.rmIqcLog.deleteMany({ where: { gateEntryId: entry.id } });
+        await tx.rmBatch.deleteMany({ where: { id: { in: batchIds } } });
+      } else if (entry._count.iqcLogs > 0) {
+        await tx.rmStockTransaction.deleteMany({ where: { sourceRef: entry.entryNo } });
+        await tx.rmIqcLog.deleteMany({ where: { gateEntryId: entry.id } });
+      }
+
+      // Revert PO / PI linked Purchase Request receivedQty & status atomically
+      if (entry.purchaseRequestId) {
+        const pr = await tx.rmPurchaseRequest.findUnique({ where: { id: entry.purchaseRequestId } });
+        if (pr) {
+          const revertQty = round2(
+            entry.items
+              .filter((li) => !pr.itemId || li.itemId === pr.itemId)
+              .reduce((s, li) => s + Number(li.receivedQty || 0), 0),
+          );
+          const nextReceived = round2(Math.max(0, Number(pr.receivedQty || 0) - revertQty));
+          const fallbackOpenStatus = pr.poNo ? 'PO_GENERATED' : pr.piNo ? 'PI_RECEIVED' : 'UNDER_PROCESS';
+          const nextStatus = nextReceived > 0 ? 'PARTIALLY_RECEIVED' : fallbackOpenStatus;
+          await tx.rmPurchaseRequest.update({
+            where: { id: pr.id },
+            data: {
+              receivedQty: nextReceived,
+              status: nextStatus,
+              completedAt: null,
+            },
+          });
+        }
+      }
+
+      await tx.rmGateEntry.delete({ where: { id } });
+      return {
+        success: true,
+        message: `Gate Entry ${entry.entryNo} deleted${entry.batches.length ? ' and batch stock reversed' : ''}${entry.purchaseRequestId ? ' + PO/PI qty restored' : ''}.`,
+      };
     });
-    if (!entry) throw new NotFoundException('Gate Entry not found');
-    const anyPosted =
-      entry._count.batches > 0 ||
-      entry._count.iqcLogs > 0 ||
-      entry.items.some((i) => i.directStockPosted || ['HOLD', 'REJECTED', 'PASS_UNDER_DEVIATION'].includes(i.purchaseApprovalStatus));
-    if (anyPosted) {
-      throw new BadRequestException('Cannot delete a Gate Entry after Purchase stock movement, Direct Store posting, or IQC stock posting.');
-    }
-    await this.prisma.rmGateEntry.delete({ where: { id } });
-    return { success: true, message: `Gate Entry ${entry.entryNo} deleted.` };
   }
 
   // ── IQC Inspection (Step 3 — Mandatory for RFMS1 & RFMS3 only) ───────────
@@ -3202,8 +3312,7 @@ export class RmStoreService {
     if (!canIssueReturn(user)) {
       throw new ForbiddenException('Only Store Team (STORE_KEEPER / STORE_DISPATCH) or Super Admin can record stock corrections.');
     }
-    const itemId = String(body?.itemId || '').trim();
-    if (!itemId) throw new BadRequestException('Please select a material item.');
+    const itemId = assertUuid(body?.itemId, 'Item');
 
     const bucketName = String(body?.bucket || 'LIVE').trim().toUpperCase();
     const bucketFieldMap: Record<string, string> = {
@@ -3244,7 +3353,7 @@ export class RmStoreService {
       throw new BadRequestException('Correction reason is mandatory (explain why stock increased or decreased).');
     }
 
-    const batchId = body?.batchId ? String(body.batchId).trim() : null;
+    const batchId = body?.batchId ? assertUuid(String(body.batchId).trim(), 'Batch') : null;
 
     return this.prisma.$transaction(async (tx) => {
       const item = await tx.rmItem.findUnique({ where: { id: itemId } });
@@ -3298,9 +3407,19 @@ export class RmStoreService {
 
       if (selectedBatch) {
         const bField = batchFieldMap[bucketName];
+        const statusUpdate: Record<string, any> = {};
+        if (bucketName === 'LIVE') {
+          const daysLeft = calcDaysRemaining(selectedBatch.expiryDate);
+          const isExp = daysLeft !== null && daysLeft < 0;
+          if (newRefQty <= 0 && selectedBatch.status === 'LIVE') {
+            statusUpdate.status = 'DEPLETED';
+          } else if (newRefQty > 0 && !isExp && selectedBatch.status === 'DEPLETED') {
+            statusUpdate.status = 'LIVE';
+          }
+        }
         await tx.rmBatch.update({
           where: { id: selectedBatch.id },
-          data: { [bField]: newRefQty },
+          data: { [bField]: newRefQty, ...statusUpdate },
         });
       }
 
@@ -3332,6 +3451,10 @@ export class RmStoreService {
           createdBy: { select: { name: true, email: true } },
         },
       });
+
+      if (bucketName === 'LIVE' && delta < 0) {
+        await this.checkAndTriggerMinStockPr(tx, itemId, user.id, newBucketQty);
+      }
 
       return {
         message: `Stock corrected successfully (${oldBucketQty} → ${newBucketQty} ${item.uom}).`,
@@ -3825,6 +3948,10 @@ export class RmStoreService {
           createdById: user.id,
         },
       });
+
+      if (sourceBucket === 'LIVE') {
+        await this.checkAndTriggerMinStockPr(tx, item.id, user.id, nextSource);
+      }
 
       return scrap;
     });

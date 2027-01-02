@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState, useCallback } from 'react';
-import { Download, ExternalLink, Plus, X } from 'lucide-react';
+import { Download, ExternalLink, Plus, Trash2, X } from 'lucide-react';
 import { rmFetchJson as fetchApi } from '@/components/rm-store/rm-utils';
 import { RmStoreHeader } from '@/components/rm-store/RmStoreHeader';
 import { RmItemSelect } from '@/components/rm-store/RmItemSelect';
@@ -70,6 +70,17 @@ export default function RmDocumentsPage() {
       setModalError(err?.message || 'Upload failed');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleDeleteDoc = async (doc: any) => {
+    if (!confirm(`Delete "${doc.title}" (${doc.version})?\n(If this is the latest approved version, the previous version will automatically become active.)`)) return;
+    setError('');
+    try {
+      await fetchApi(`/rm-store/documents/${doc.id}`, { method: 'DELETE' });
+      loadData();
+    } catch (err: any) {
+      setError(err?.message || 'Delete failed');
     }
   };
 
@@ -142,6 +153,16 @@ export default function RmDocumentsPage() {
                   <td className="py-3 px-3 text-right whitespace-nowrap space-x-2">
                     <a href={resolveRmUploadUrl(d.fileUrl)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-blue-600 font-semibold hover:underline"><ExternalLink className="w-3.5 h-3.5" /> View</a>
                     <a href={resolveRmUploadUrl(d.fileUrl)} download={d.fileName} className="inline-flex items-center gap-1 text-emerald-700 font-semibold hover:underline"><Download className="w-3.5 h-3.5" /> Download</a>
+                    {isRmSuperAdmin(role) && (
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteDoc(d)}
+                        className="inline-flex items-center p-1 rounded border border-rose-200 text-rose-600 hover:bg-rose-50 cursor-pointer align-middle"
+                        title="Delete document version (Admin only)"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                      </button>
+                    )}
                   </td>
                 </tr>
               ))}

@@ -61,11 +61,25 @@ export default function RmConsumptionPage() {
 
       {error && <div className="bg-rose-50 border border-rose-200 text-rose-800 px-4 py-2 rounded-lg text-xs font-semibold">{error}</div>}
 
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="bg-white border border-slate-200 rounded-xl p-4"><div className="text-[11px] text-slate-500 font-semibold">Total Issued Qty</div><div className="text-lg font-bold font-mono mt-1">{formatQty(t.totalIssuedQty)}</div></div>
-        <div className="bg-white border border-slate-200 rounded-xl p-4"><div className="text-[11px] text-slate-500 font-semibold">Total Returned Qty</div><div className="text-lg font-bold font-mono text-emerald-700 mt-1">{formatQty(t.totalReturnedQty)}</div></div>
-        <div className="bg-white border border-slate-200 rounded-xl p-4"><div className="text-[11px] text-slate-500 font-semibold">Net Actual Consumed</div><div className="text-lg font-bold font-mono mt-1">{formatQty(t.totalActualQty)}</div></div>
-        <div className="bg-white border border-slate-200 rounded-xl p-4"><div className="text-[11px] text-slate-500 font-semibold">Consumption Value</div><div className="text-lg font-bold font-mono text-slate-900 mt-1">{formatCurrency(t.totalValue)}</div></div>
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+        {[
+          { label: 'Total Issued Qty', hint: 'Issued to floor', val: formatQty(t.totalIssuedQty), bar: 'bg-blue-600', dot: 'bg-blue-600', valCls: 'text-slate-900' },
+          { label: 'Total Returned Qty', hint: 'Returned to store', val: formatQty(t.totalReturnedQty), bar: 'bg-emerald-500', dot: 'bg-emerald-500', valCls: 'text-emerald-700' },
+          { label: 'Net Actual Consumed', hint: 'Issued − returned', val: formatQty(t.totalActualQty), bar: 'bg-teal-500', dot: 'bg-teal-500', valCls: 'text-slate-900' },
+          { label: 'Consumption Value', hint: 'Weighted avg cost', val: formatCurrency(t.totalValue), bar: 'bg-slate-700', dot: 'bg-slate-700', valCls: 'text-slate-900' },
+        ].map((k) => (
+          <div key={k.label} className="relative overflow-hidden bg-white rounded-lg border border-slate-200 px-3.5 py-3 pl-4">
+            <span aria-hidden="true" className={`absolute left-0 top-0 bottom-0 w-[3px] ${k.bar}`} />
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${k.dot}`} />
+              <span className="text-[10.5px] font-bold uppercase tracking-wide text-slate-600 truncate">{k.label}</span>
+            </div>
+            <div className="mt-1 flex items-baseline justify-between gap-2">
+              <span className={`text-[19px] font-mono font-extrabold tabular-nums leading-none ${k.valCls}`}>{k.val}</span>
+              <span className="text-[10px] font-medium text-slate-400 truncate">{k.hint}</span>
+            </div>
+          </div>
+        ))}
       </div>
 
       {deptSummary.length > 0 && (

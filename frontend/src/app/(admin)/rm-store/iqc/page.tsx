@@ -356,7 +356,7 @@ export default function RmIqcPage() {
                           </a>
                         )}
                         {r.mtcReportUrl && (
-                          <a href={resolveRmUploadUrl(r.mtcReportUrl)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 text-indigo-600 hover:underline">
+                          <a href={resolveRmUploadUrl(r.mtcReportUrl)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 text-teal-700 hover:underline">
                             MTC Cert <ExternalLink className="w-3 h-3" />
                           </a>
                         )}
@@ -544,7 +544,7 @@ export default function RmIqcPage() {
                 <input type="file" accept="image/*,.pdf" onChange={async (e) => { const f = e.target.files?.[0]; if (!f) return; try { setReportFile({ data: await fileToBase64(f), fileName: f.name }); } catch { setModalError('Failed to read inspection report.'); } }} className="w-full text-[11px]" />
               </label>
               <label className="space-y-1">
-                <span className="font-semibold text-indigo-700">MTC Report Attachment</span>
+                <span className="font-semibold text-teal-700">MTC Report Attachment</span>
                 <input type="file" accept="image/*,.pdf" onChange={async (e) => { const f = e.target.files?.[0]; if (!f) return; try { setMtcFile({ data: await fileToBase64(f), fileName: f.name }); } catch { setModalError('Failed to read MTC file.'); } }} className="w-full text-[11px]" />
               </label>
             </div>
@@ -577,7 +577,7 @@ export default function RmIqcPage() {
                 <input type="file" accept="image/*,.pdf" onChange={async (e) => { const f = e.target.files?.[0]; if (!f) return; try { setAdminEditReportFile({ data: await fileToBase64(f), fileName: f.name }); } catch { setModalError('Failed to read inspection report.'); } }} className="w-full text-[10px]" />
               </label>
               <label className="space-y-1">
-                <span className="font-semibold text-indigo-700">Replace / Attach MTC</span>
+                <span className="font-semibold text-teal-700">Replace / Attach MTC</span>
                 <input type="file" accept="image/*,.pdf" onChange={async (e) => { const f = e.target.files?.[0]; if (!f) return; try { setAdminEditMtcFile({ data: await fileToBase64(f), fileName: f.name }); } catch { setModalError('Failed to read MTC file.'); } }} className="w-full text-[10px]" />
               </label>
             </div>
