@@ -156,6 +156,10 @@ export class PortalService {
   }
 
   async getOrderDetails(customerId: string, orderId: string) {
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(orderId || '').trim());
+    if (!isUuid) {
+      throw new NotFoundException('Order not found');
+    }
     const order = await this.prisma.customerPO.findUnique({
       where: { id: orderId },
       include: {
@@ -191,17 +195,56 @@ export class PortalService {
   }
 
   async getTraceability(customerId: string, orderId: string) {
-    // First, confirm ownership
-    const order = await this.prisma.customerPO.findUnique({
-      where: { id: orderId },
-      include: { jobCards: true }
-    });
+    const cleanRef = String(orderId || '').trim();
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(cleanRef);
 
-    if (!order || order.customerId !== customerId) {
-      throw new NotFoundException('Order not found');
+    // Support lookup by CustomerPO UUID, PO Number, or Job Card Number without throwing Postgres UUID errors
+    let order: any = null;
+    let matchedJobCard: any = null;
+
+    if (isUuid) {
+      order = await this.prisma.customerPO.findUnique({
+        where: { id: cleanRef },
+        include: { jobCards: true },
+      });
+      if (order && order.customerId !== customerId) {
+        order = null;
+      }
     }
 
-    const jobCardIds = order.jobCards.map(jc => jc.id);
+    if (!order) {
+      order = await this.prisma.customerPO.findFirst({
+        where: {
+          customerId,
+          poNo: { equals: cleanRef, mode: 'insensitive' },
+        },
+        include: { jobCards: true },
+      });
+    }
+
+    if (!order) {
+      const jc = await this.prisma.jobCard.findFirst({
+        where: {
+          OR: [
+            { jobCardNo: { equals: cleanRef, mode: 'insensitive' } },
+            ...(isUuid ? [{ id: cleanRef }] : []),
+          ],
+          customerPO: { customerId },
+        },
+        include: { customerPO: { include: { jobCards: true } } },
+      });
+      if (jc && jc.customerPO) {
+        matchedJobCard = jc;
+        order = jc.customerPO;
+      }
+    }
+
+    if (!order || order.customerId !== customerId) {
+      throw new NotFoundException('Order or Job Card not found');
+    }
+
+    const jobCardIds = matchedJobCard ? [matchedJobCard.id] : order.jobCards.map((jc: any) => jc.id);
+    const primaryJobCard = matchedJobCard || order.jobCards[0] || null;
 
     // Fetch the logs and MASK the internal rejection remarks and user info
     const logs = await this.prisma.stageMovementLog.findMany({
@@ -259,8 +302,11 @@ export class PortalService {
     });
 
     return {
-      orderId,
+      orderId: order.id,
       poNo: order.poNo,
+      jobCardNo: primaryJobCard?.jobCardNo || order.poNo,
+      status: primaryJobCard?.status || order.status,
+      launchedAt: primaryJobCard?.launchedAt || primaryJobCard?.createdAt || null,
       logs: maskedLogs
     };
   }

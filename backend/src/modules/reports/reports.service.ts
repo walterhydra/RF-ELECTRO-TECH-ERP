@@ -297,6 +297,12 @@ export class ReportsService {
             jobCardNo: true,
             category: true,
             rfePartCode: true,
+            totalQty: true,
+            totalPcbQty: true,
+            custPnlQty: true,
+            prodPnlQty: true,
+            custPnlAreaSqm: true,
+            prodPnlAreaSqm: true,
             processFlowMaster: { select: { name: true, category: true } },
             product: { select: { name: true, specCardNo: true } },
           },
@@ -316,7 +322,9 @@ export class ReportsService {
         stageName.replace(/^\d+[\.\s\-]+/, '').slice(0, 6).toUpperCase() ||
         'STG';
       const qtyVal = Number(card.totalPcbQty || card.qty || 0);
-      const areaVal = Number(card.custPnlAreaSqm || card.prodPnlAreaSqm || 0);
+      const areaVal = Number(
+        card.custPnlAreaSqm || card.prodPnlAreaSqm || this.scaleQtyToSqm(card.jobCard, qtyVal) || 0,
+      );
 
       if (!wipByStage[stageName]) {
         wipByStage[stageName] = {
@@ -551,6 +559,12 @@ export class ReportsService {
             jobCardNo: true,
             category: true,
             rfePartCode: true,
+            totalQty: true,
+            totalPcbQty: true,
+            custPnlQty: true,
+            prodPnlQty: true,
+            custPnlAreaSqm: true,
+            prodPnlAreaSqm: true,
             processFlowMaster: { select: { name: true, category: true } },
             product: { select: { name: true, specCardNo: true } },
           },
@@ -682,7 +696,14 @@ export class ReportsService {
         poNo: o.poNo,
         customer: o.customer?.companyName || '',
         product: o.product?.name || '',
-        orderQty: o.orderQty ?? 0,
+        orderQtyPcb: o.orderQty ?? 0,
+        orderAreaSqm: Number(o.orderAreaSqm ?? 0).toFixed(2),
+        wipPcbQty: o.wipPcbQty ?? 0,
+        wipSqm: Number(o.wipSqm ?? 0).toFixed(2),
+        pendingPcbQty: o.pendingPcbQty ?? 0,
+        pendingSqm: Number(o.pendingSqm ?? 0).toFixed(2),
+        completedPcbQty: o.completedPcbQty ?? 0,
+        completedSqm: Number(o.completedSqm ?? 0).toFixed(2),
         poDate: o.poDate instanceof Date ? o.poDate.toISOString().split('T')[0] : o.poDate || '',
         expectedDeliveryDate:
           o.expectedDeliveryDate instanceof Date
@@ -698,6 +719,9 @@ export class ReportsService {
         customer: j.customerPO?.customer?.companyName || '',
         product: j.product?.name || '',
         totalPcbQty: j.totalPcbQty ?? j.totalQty ?? 0,
+        areaSqm: Number(j.areaSqm ?? this.getCanonicalAreaSqm(j)).toFixed(2),
+        rejectedPcbQty: j.rejectedPcbQty ?? 0,
+        rejectedSqm: Number(j.rejectedSqm ?? 0).toFixed(3),
         status: j.status || '',
         subLotsCount: Array.isArray(j.subJobCards) ? j.subJobCards.length : 0,
       }));
@@ -708,7 +732,8 @@ export class ReportsService {
         jobCardNo: d.jobCard?.jobCardNo || '',
         customer: d.jobCard?.customerPO?.customer?.companyName || '',
         product: d.jobCard?.product?.name || '',
-        dispatchedQty: d.dispatchedQty ?? 0,
+        dispatchedQtyPcb: d.dispatchedQty ?? 0,
+        dispatchedSqm: Number(d.dispatchedSqm ?? 0).toFixed(2),
         deliveryStatus: d.deliveryStatus || '',
         createdAt: d.createdAt instanceof Date ? d.createdAt.toISOString() : d.createdAt || '',
       }));
@@ -965,6 +990,41 @@ export class ReportsService {
       : rawUpcomingDispatches
     ).slice(0, 5);
 
+    // Real On-Time Delivery % from completed/dispatched cards with targetDate
+    const rawCompletedForOtd = await this.prisma.jobCard.findMany({
+      where: {
+        status: { in: ['COMPLETED', 'READY_FOR_DISPATCH', 'DISPATCHED', 'DELIVERED'] },
+        targetDate: { not: null },
+      },
+      select: {
+        targetDate: true,
+        completedAt: true,
+        updatedAt: true,
+        category: true,
+        rfePartCode: true,
+        processFlowMaster: { select: { name: true, category: true } },
+        product: { select: { specCardNo: true } },
+        dispatches: { select: { createdAt: true }, orderBy: { createdAt: 'desc' }, take: 1 },
+      },
+    }).catch(() => []);
+    const completedForOtd = filterCategory
+      ? rawCompletedForOtd.filter((jc) => resolveEffectiveJobCategory(jc) === filterCategory)
+      : rawCompletedForOtd;
+    let onTimeCount = 0;
+    for (const jc of completedForOtd) {
+      if (!jc.targetDate) continue;
+      const doneAt = jc.dispatches?.[0]?.createdAt || jc.completedAt || jc.updatedAt;
+      const targetEnd = new Date(jc.targetDate);
+      targetEnd.setUTCHours(23, 59, 59, 999);
+      if (doneAt && new Date(doneAt).getTime() <= targetEnd.getTime()) {
+        onTimeCount++;
+      }
+    }
+    const onTimeDeliveryPercent =
+      completedForOtd.length > 0
+        ? `${((onTimeCount / completedForOtd.length) * 100).toFixed(1)}%`
+        : '—';
+
     return {
       totalWipQty,
       totalWipSqm,
@@ -975,7 +1035,7 @@ export class ReportsService {
       activeJobCardsCount: activeJobCards.length,
       launchedTodayCount: launchedToday,
       rejectionRatePercent: rejectionRate,
-      onTimeDeliveryPercent: '98.4%',
+      onTimeDeliveryPercent,
       stageLoadSummary: stageLoadSummary.length > 0 ? stageLoadSummary : null,
       top3WipStages,
       top5RejectionCards,
@@ -990,14 +1050,19 @@ export class ReportsService {
   async getDailyMovementWipReport(dateStr?: string, overdelayedDaysParam = 3, category?: string) {
     const filterCategory =
       category && category.toUpperCase() !== 'ALL' ? normalizeCategory(category) : null;
-    const targetDate = dateStr ? new Date(dateStr) : new Date();
-    const startOfDay = new Date(targetDate);
-    startOfDay.setHours(0, 0, 0, 0);
-    const endOfDay = new Date(targetDate);
-    endOfDay.setHours(23, 59, 59, 999);
+    // Use IST (+05:30) day boundaries so overnight shop-floor entries match the right Indian date even on UTC servers
+    const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
+    const rawNow = new Date();
+    const istNow = new Date(rawNow.getTime() + IST_OFFSET_MS);
+    const defaultDateStr = `${istNow.getUTCFullYear()}-${String(istNow.getUTCMonth() + 1).padStart(2, '0')}-${String(istNow.getUTCDate()).padStart(2, '0')}`;
+    const validDateStr = dateStr && /^\d{4}-\d{2}-\d{2}$/.test(dateStr.trim()) ? dateStr.trim() : defaultDateStr;
+    const [y, m, d] = validDateStr.split('-').map(Number);
+    const startOfDay = new Date(Date.UTC(y, m - 1, d, 0, 0, 0, 0) - IST_OFFSET_MS);
+    const endOfDay = new Date(Date.UTC(y, m - 1, d, 23, 59, 59, 999) - IST_OFFSET_MS);
 
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
+    const today = new Date(
+      Date.UTC(istNow.getUTCFullYear(), istNow.getUTCMonth(), istNow.getUTCDate(), 0, 0, 0, 0) - IST_OFFSET_MS,
+    );
 
     const overdelayedThreshold = new Date(today);
     const overdelayDays = Number(overdelayedDaysParam) || 3;
@@ -1020,6 +1085,12 @@ export class ReportsService {
             jobCardNo: true,
             category: true,
             rfePartCode: true,
+            totalQty: true,
+            totalPcbQty: true,
+            custPnlQty: true,
+            prodPnlQty: true,
+            custPnlAreaSqm: true,
+            prodPnlAreaSqm: true,
             processFlowMaster: { select: { name: true, category: true } },
             product: { select: { specCardNo: true } },
           },
@@ -1035,7 +1106,20 @@ export class ReportsService {
       const totalJobs = new Set(lotsAtStage.map((l) => l.jobCardId)).size;
       const totalPcbQty = lotsAtStage.reduce((acc, l) => acc + Number(l.totalPcbQty || l.qty || 0), 0);
       const totalPnlQty = lotsAtStage.reduce((acc, l) => acc + (l.prodPnlQty || l.qty || 0), 0);
-      const totalSqm = Number(lotsAtStage.reduce((acc, l) => acc + (l.custPnlAreaSqm || l.prodPnlAreaSqm || 0), 0).toFixed(2));
+      const totalSqm = Number(
+        lotsAtStage
+          .reduce(
+            (acc, l) =>
+              acc +
+              Number(
+                l.custPnlAreaSqm ||
+                  l.prodPnlAreaSqm ||
+                  this.scaleQtyToSqm(l.jobCard, Number(l.totalPcbQty || l.qty || 0)),
+              ),
+            0,
+          )
+          .toFixed(2),
+      );
       const currentWipSqm = totalSqm;
 
       return {
@@ -1454,6 +1538,7 @@ export class ReportsService {
 
     // 5. Aggregate Active WIP & Stage Allocation
     let totalPendingWipSqm = 0;
+    let totalPendingWipPcb = 0;
     const activeJobsList: any[] = [];
     const heldJobsList: any[] = [];
     const stageWipMap: Record<string, { running: number; waiting: number; hold: number; todaySqm: number }> = {};
@@ -1488,11 +1573,13 @@ export class ReportsService {
       // Check if job card has sub cards
       if (jc.subJobCards && jc.subJobCards.length > 0) {
         let jcActiveSubArea = 0;
+        let jcActiveSubPcb = 0;
         jc.subJobCards.forEach((sub: any) => {
           const subStatus = String(sub.status || '').toUpperCase();
           if (NON_WIP_SUB_STATUSES.has(subStatus)) return;
 
           const subPcb = Number(sub.totalPcbQty || sub.qty || 0);
+          jcActiveSubPcb += subPcb;
           const subArea = (cardArea > 0 && masterPcb > 0 && subPcb > 0)
             ? Math.min(cardArea, (subPcb / masterPcb) * cardArea)
             : Number(sub.custPnlAreaSqm || sub.prodPnlAreaSqm || (cardArea / (jc.subJobCards.length || 1)));
@@ -1529,8 +1616,10 @@ export class ReportsService {
           activeJobsList.push(sub);
         });
         totalPendingWipSqm += jcActiveSubArea;
+        totalPendingWipPcb += jcActiveSubPcb;
       } else {
         totalPendingWipSqm += cardArea;
+        totalPendingWipPcb += masterPcb;
         // Single top-level JobCard mapped to First Stage
         const stageKey = firstStageId;
         if (!stageWipMap[stageKey]) {
@@ -1694,10 +1783,9 @@ export class ReportsService {
     const totalMonthProductionSqm = Number(monthLaunchedSqm.toFixed(1));
     const totalMonthProductionPcb = monthLaunchedCards.reduce((acc, jc) => acc + getMasterPcbQty(jc), 0);
 
-    // JobCard-level PCB & SQM breakdown for Pending Launch, Active WIP, and Completed
+    // JobCard-level PCB & SQM breakdown for Pending Launch and Completed (WIP PCB matches active sub-lots above)
     let totalPendingLaunchPcb = 0;
     let totalPendingLaunchSqm = 0;
-    let totalPendingWipPcb = 0;
     let totalCompletedPcb = 0;
     let totalCompletedSqm = 0;
     for (const jc of allJobCards as any[]) {
@@ -1711,8 +1799,6 @@ export class ReportsService {
       } else if (['CREATED', 'NOT_LAUNCHED', 'UNLAUNCHED', 'PENDING_LAUNCH'].includes(st)) {
         totalPendingLaunchPcb += cardPcb;
         totalPendingLaunchSqm += cardArea;
-      } else {
-        totalPendingWipPcb += cardPcb;
       }
     }
     const monthDispatchedPcb = (monthDispatches as any[]).reduce((acc, d) => acc + Number(d.dispatchedQty || 0), 0);

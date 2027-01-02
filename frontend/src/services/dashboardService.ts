@@ -325,6 +325,7 @@ function alignSDashboardToFlow(data: LiveDashboardData, flow?: string): LiveDash
       shortCode: tableRow?.shortCode || displayName.toUpperCase().replace(/\s+/g, '').slice(0, 8),
       color,
       todayProductionSqm,
+      todayProductionPcb: tableRow?.todayProductionPcb ?? 0,
       targetSqm,
       achievementPercent,
       runningJobs: tableRow?.runningJobs ?? 0,

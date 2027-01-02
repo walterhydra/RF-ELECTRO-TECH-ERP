@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Patch, Body, Param, Query, UseGuards, Request, UseInterceptors, UploadedFile, BadRequestException } from '@nestjs/common';
+import { Controller, Get, Post, Patch, Delete, Body, Param, Query, UseGuards, Request, UseInterceptors, UploadedFile, BadRequestException } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { DispatchesService } from './dispatches.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -86,5 +86,12 @@ export class DispatchesController {
   getDispatchById(@Param('id') id: string, @Query('category') category?: string, @Request() req?: any) {
     const reqCategory = resolveRequestCategory(category, req);
     return this.dispatchesService.getDispatchById(id, reqCategory || undefined);
+  }
+
+  @Delete(':id')
+  @RequirePermissions('production.manage', 'sales.po.manage')
+  deleteDispatch(@Param('id') id: string, @Query('category') category?: string, @Request() req?: any) {
+    const reqCategory = resolveRequestCategory(category, req);
+    return this.dispatchesService.deleteDispatch(id, req?.user, reqCategory || undefined);
   }
 }

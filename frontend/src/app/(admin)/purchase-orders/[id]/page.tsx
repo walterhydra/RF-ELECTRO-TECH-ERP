@@ -23,8 +23,6 @@ import {
 } from 'lucide-react';
 import { getApiBaseUrl, getAuthHeaders } from '@/lib/utils';
 
-const API = getApiBaseUrl();
-
 interface CustomerPO {
   id: string;
   poNo: string;
@@ -78,7 +76,7 @@ export default function CustomerPODetailPage() {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch(`${API}/customer-pos/${id}`, { headers: getAuthHeaders() });
+      const res = await fetch(`${getApiBaseUrl()}/customer-pos/${encodeURIComponent(id)}`, { headers: getAuthHeaders() });
       if (!res.ok) throw new Error(`Purchase Order not found (${res.status})`);
       const data = await res.json();
       setPo(data);
@@ -102,7 +100,7 @@ export default function CustomerPODetailPage() {
     if (!po) return;
     setGenerating(true);
     try {
-      const res = await fetch(`${API}/job-cards/generate`, {
+      const res = await fetch(`${getApiBaseUrl()}/job-cards/generate`, {
         method: 'POST',
         headers: getAuthHeaders(),
         body: JSON.stringify({ customerPoId: po.id }),

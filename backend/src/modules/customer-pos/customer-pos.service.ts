@@ -22,8 +22,9 @@ export class CustomerPosService {
       throw new BadRequestException('poNo, customerId, productId, orderQty, and poDate are required');
     }
 
-    if (Number(dto.orderQty) <= 0) {
-      throw new BadRequestException('Order quantity must be greater than 0');
+    const parsedOrderQty = Number(dto.orderQty);
+    if (!Number.isFinite(parsedOrderQty) || parsedOrderQty <= 0) {
+      throw new BadRequestException('Order quantity must be a positive number greater than 0');
     }
 
     const existingPo = await this.prisma.customerPO.findUnique({
@@ -214,8 +215,20 @@ export class CustomerPosService {
     }
 
     const data: any = {};
-    if (dto.orderQty !== undefined) data.orderQty = Number(dto.orderQty);
-    if (dto.expectedDeliveryDate !== undefined) data.expectedDeliveryDate = new Date(dto.expectedDeliveryDate);
+    if (dto.orderQty !== undefined) {
+      const parsedQty = Number(dto.orderQty);
+      if (!Number.isFinite(parsedQty) || parsedQty <= 0) {
+        throw new BadRequestException('Order quantity must be a positive number greater than 0');
+      }
+      data.orderQty = parsedQty;
+    }
+    if (dto.expectedDeliveryDate !== undefined) {
+      const parsedEdd = new Date(dto.expectedDeliveryDate);
+      if (isNaN(parsedEdd.getTime())) {
+        throw new BadRequestException('Invalid expectedDeliveryDate provided');
+      }
+      data.expectedDeliveryDate = parsedEdd;
+    }
     if (dto.status !== undefined) data.status = dto.status;
     if (dto.attachmentUrl !== undefined) data.attachmentUrl = dto.attachmentUrl || null;
     if (dto.notes !== undefined) data.notes = dto.notes || null;

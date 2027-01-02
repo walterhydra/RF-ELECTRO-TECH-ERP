@@ -239,14 +239,14 @@ export default function JobMovementUpdatePage() {
 
   const inFlightMovements = React.useRef<Map<string, { stageIdx: number; stageName: string; timestamp: number }>>(new Map());
 
-  const fetchMovementJobs = React.useCallback(() => {
+  const fetchMovementJobs = React.useCallback((forceFresh = false) => {
     const storedStage = typeof window !== 'undefined' ? localStorage.getItem('assignedStage') || assignedStage : assignedStage;
     const activeCat = getActiveCategoryOrNull();
     const qsParams = new URLSearchParams();
     if (storedStage && storedStage.toUpperCase() !== 'ALL') qsParams.set('stage', storedStage);
     if (activeCat) qsParams.set('category', activeCat);
     const stageQuery = qsParams.toString() ? `?${qsParams.toString()}` : '';
-    fetchApi(`/job-cards${stageQuery}`)
+    return fetchApi(`/job-cards${stageQuery}`)
       .then((res) => (res.ok ? res.json() : []))
       .then((data) => {
         if (Array.isArray(data)) {
@@ -290,33 +290,26 @@ export default function JobMovementUpdatePage() {
                   custPnlAreaSqm: subAreaSqm,
                   currentStageIndex: stageIdx,
                   currentStageName: flowStages[stageIdx] || rawStage,
-                  status: (sub.status === 'CREATED' || sub.status === 'PENDING_LAUNCH' || sub.status === 'NOT_LAUNCHED' || j.status === 'CREATED' || j.status === 'NOT_LAUNCHED') ? 'UNLAUNCHED' : sub.status,
+                  status: (() => {
+                    const pStatus = String(j.status || '').toUpperCase();
+                    const sStatus = String(sub.status || '').toUpperCase();
+                    if (pStatus === 'DELIVERED' || pStatus === 'DISPATCHED' || pStatus === 'READY_FOR_DISPATCH' || pStatus === 'COMPLETED') {
+                      return 'COMPLETED' as const;
+                    }
+                    if (sStatus === 'COMPLETED' || sStatus === 'REJECTED_SCRAP') {
+                      return 'COMPLETED' as const;
+                    }
+                    if (sStatus === 'CREATED' || sStatus === 'PENDING_LAUNCH' || sStatus === 'NOT_LAUNCHED' || pStatus === 'CREATED' || pStatus === 'NOT_LAUNCHED' || pStatus === 'UNLAUNCHED') {
+                      return 'UNLAUNCHED' as const;
+                    }
+                    return 'IN_PROGRESS' as const;
+                  })(),
                   createdAt: j.createdAt,
                 };
               });
 
-              // Consolidate sub-lots of the same job card at the same stage
-              const stageMap = new Map<string, JobCard>();
-              mappedSubs.forEach((item) => {
-                const groupKey = `${item.currentStageIndex}-${item.status}`;
-                const existing = stageMap.get(groupKey);
-                if (existing) {
-                  const combinedQty = (existing.totalPcbQty || 0) + (item.totalPcbQty || 0);
-                  const combinedArea = Number(((existing.custPnlAreaSqm || 0) + (item.custPnlAreaSqm || 0)).toFixed(2));
-                  stageMap.set(groupKey, {
-                    ...existing,
-                    totalPcbQty: combinedQty,
-                    custPnlQty: combinedQty,
-                    prodPnlQty: Math.ceil(combinedQty / 4),
-                    custPnlAreaSqm: combinedArea,
-                    prodPnlAreaSqm: combinedArea,
-                  });
-                } else {
-                  stageMap.set(groupKey, item);
-                }
-              });
-
-              return Array.from(stageMap.values());
+              // Keep each split lot distinct so moving a lot always sends its exact ID and quantity
+              return mappedSubs;
             }
 
             const rawStage = j.currentStageName || j.currentStage?.name || flowStages[0] || PF01_STAGES[0];
@@ -352,7 +345,7 @@ export default function JobMovementUpdatePage() {
           });
 
           setJobs((prev) => {
-            if (prev.length === 0) {
+            if (forceFresh || prev.length === 0) {
               saveJobCardsToStorage(mapped);
               return mapped;
             }
@@ -404,7 +397,12 @@ export default function JobMovementUpdatePage() {
                 : (serverCard.currentStageIndex !== undefined ? serverCard.currentStageIndex : PF01_STAGES.indexOf(serverCard.currentStageName));
 
               const isLocalFurther = localStageIdx > serverStageIdx;
-              const isLocalCompleted = localCard.status === 'COMPLETED' && serverCard.status !== 'COMPLETED';
+              const serverIsFinalized =
+                serverCard.status === 'COMPLETED' ||
+                (serverCard.status as string) === 'READY_FOR_DISPATCH' ||
+                (serverCard.status as string) === 'DISPATCHED' ||
+                (serverCard.status as string) === 'DELIVERED';
+              const isLocalCompleted = localCard.status === 'COMPLETED' && !serverIsFinalized;
 
               if (isLocalFurther || isLocalCompleted || hasInFlight) {
                 return {
@@ -471,9 +469,11 @@ export default function JobMovementUpdatePage() {
   };
 
   const isOverdue = (targetDateStr: string) => {
+    if (!targetDateStr || targetDateStr === '—') return false;
     const today = new Date();
     today.setHours(0, 0, 0, 0);
     const target = new Date(targetDateStr);
+    if (isNaN(target.getTime())) return false;
     return target < today;
   };
 
@@ -544,7 +544,7 @@ export default function JobMovementUpdatePage() {
     }
 
     const currentPcbQty = selectedJob.totalPcbQty || 0;
-    const currentSqmArea = selectedJob.prodPnlAreaSqm || 0;
+    const currentSqmArea = selectedJob.custPnlAreaSqm || selectedJob.prodPnlAreaSqm || 0;
     const sqmPerPcb = currentPcbQty > 0 ? currentSqmArea / currentPcbQty : 0;
 
     const parsedRejection = typeof rejectedPcbQtyInput === 'number' ? rejectedPcbQtyInput : parseInt(String(rejectedPcbQtyInput), 10) || 0;
@@ -650,24 +650,24 @@ export default function JobMovementUpdatePage() {
         if (res.ok) {
           inFlightMovements.current.delete(jobId);
           inFlightMovements.current.delete(jobCardNo);
-          await fetchMovementJobs();
+          await fetchMovementJobs(true);
         } else {
           inFlightMovements.current.delete(jobId);
           inFlightMovements.current.delete(jobCardNo);
           const errData = await res.json().catch(() => ({}));
           showToastMsg(`Error: ${errData?.message || `Stage move failed (${res.status})`}`);
-          await fetchMovementJobs();
+          await fetchMovementJobs(true);
         }
       } catch (e: any) {
         inFlightMovements.current.delete(jobId);
         inFlightMovements.current.delete(jobCardNo);
         showToastMsg(`Error: ${e?.message || 'Network error while moving stage'}`);
-        await fetchMovementJobs();
+        await fetchMovementJobs(true);
       }
     })();
   };
 
-  const handleJobDispatch = (jobId: string) => {
+  const handleJobDispatch = async (jobId: string) => {
     const targetJob = jobs.find((j) => j.id === jobId);
     if (!targetJob) return;
     if (getCardCategory(targetJob) !== activeCategory) {
@@ -679,51 +679,86 @@ export default function JobMovementUpdatePage() {
       return;
     }
 
-    // 1. INSTANT OPTIMISTIC UI & LOCAL STORAGE UPDATE (0ms)
-    let updatedList: JobCard[] = [];
-    setJobs((prev) => {
-      updatedList = prev.map((j) => (j.id === jobId ? { ...j, status: 'COMPLETED' } : j));
-      saveJobCardsToStorage(updatedList);
-      return updatedList;
+    const jobFlowStages = getFlowStagesForJob(targetJob);
+    const dispCat = getCardCategory(targetJob);
+    const currentIdx = (dispCat === 'S' || dispCat === 'M')
+      ? resolveStageIndexInFlow(jobFlowStages, targetJob.currentStageName, targetJob.currentStageIndex)
+      : (targetJob.currentStageIndex >= 0 ? targetJob.currentStageIndex : jobFlowStages.indexOf(targetJob.currentStageName));
+    const isAtFinalStage = currentIdx >= Math.max(0, jobFlowStages.length - 1);
+    const isDirectComplete = !isAtFinalStage;
+
+    if (isDirectComplete) {
+      const confirmed = window.confirm(
+        `Job Card #${targetJob.jobCardNo} is currently at "${targetJob.currentStageName}".\n\nSkip remaining stages and mark this lot COMPLETED & Ready for Dispatch?`,
+      );
+      if (!confirmed) return;
+    }
+
+    if (inFlightMovements.current.has(jobId)) return;
+    inFlightMovements.current.set(jobId, {
+      stageIdx: Math.max(0, jobFlowStages.length - 1),
+      stageName: jobFlowStages[jobFlowStages.length - 1] || targetJob.currentStageName,
+      timestamp: Date.now(),
     });
 
-    showToastMsg(`🚚 Job ${targetJob.jobCardNo} successfully Dispatched & Marked Completed!`);
-    setSelectedJob(null);
+    // Await real server confirmation before marking COMPLETED or showing success toast
+    try {
+      const { userId: storedUserId, userEmail: storedUserEmail, userName: storedUserName } = getActiveAuthContext();
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 15000);
+      const rejectQty = Math.max(0, Number(rejectedPcbQtyInput) || 0);
+      const effectiveRemark =
+        rejectQty > 0
+          ? `${rejectionReasonInput || 'Final stage rejection'}${remarksText ? ` • ${remarksText}` : ''}`
+          : (remarksText || (isDirectComplete
+            ? `Direct completion & Ready for Dispatch from "${targetJob.currentStageName}"`
+            : 'Direct Job Dispatch from Packing stage'));
 
-    // 2. BACKGROUND SYNC WITH ENCODED ID, PROPER TIMEOUT & REJECTION FORWARDING
-    (async () => {
-      try {
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 15000);
-        const rejectQty = Math.max(0, Number(rejectedPcbQtyInput) || 0);
-        const effectiveRemark =
-          rejectQty > 0
-            ? `${rejectionReasonInput || 'Final stage rejection'}${remarksText ? ` • ${remarksText}` : ''}`
-            : (remarksText || 'Direct Job Dispatch from Packing stage');
-
-        const res = await fetchApi(`/job-cards/${encodeURIComponent(jobId)}/move-stage`, {
-          method: 'POST',
-          body: JSON.stringify({
-            expectedCategory: activeCategory,
-            jobCardNo: targetJob.jobCardNo,
-            rejectPcbQty: rejectQty,
-            remarkType: rejectQty > 0 ? 'REJECTION' : 'FULL_MOVEMENT',
-            remark: effectiveRemark,
-          }),
-          signal: controller.signal,
-        });
-        clearTimeout(timeoutId);
-        if (!res.ok) {
-          const errData = await res.json().catch(() => ({}));
-          showToastMsg(`Error: ${errData?.message || `Dispatch failed (${res.status})`}`);
-          fetchMovementJobs();
-        }
-        await fetchMovementJobs();
-      } catch (e: any) {
-        showToastMsg(`Error: ${e?.message || 'Network error while dispatching'}`);
-        await fetchMovementJobs();
+      const payload: any = {
+        expectedCategory: activeCategory,
+        cardId: jobId,
+        subJobCardNo: (targetJob as any).subJobCardNo || targetJob.jobCardNo,
+        jobCardNo: targetJob.jobCardNo,
+        rejectPcbQty: rejectQty,
+        remarkType: rejectQty > 0 ? 'REJECTION' : (isDirectComplete ? 'JOB_COMPLETED_DIRECT' : 'FULL_MOVEMENT'),
+        remark: effectiveRemark,
+        userId: storedUserId,
+        userEmail: storedUserEmail,
+        userName: storedUserName,
+      };
+      if (rejectQty === 0) {
+        payload.status = 'COMPLETED';
+        payload.allowDirectComplete = isDirectComplete;
       }
-    })();
+
+      const res = await fetchApi(`/job-cards/${encodeURIComponent(jobId)}/move-stage`, {
+        method: 'POST',
+        body: JSON.stringify(payload),
+        signal: controller.signal,
+      });
+      clearTimeout(timeoutId);
+      inFlightMovements.current.delete(jobId);
+
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        showToastMsg(`Error: ${errData?.message || `Dispatch failed (${res.status})`}`);
+        await fetchMovementJobs(true);
+        return;
+      }
+
+      setJobs((prev) => {
+        const updatedList: JobCard[] = prev.map((j) => (j.id === jobId ? { ...j, status: 'COMPLETED' } : j));
+        saveJobCardsToStorage(updatedList);
+        return updatedList;
+      });
+      setSelectedJob(null);
+      showToastMsg(`🚚 Job ${targetJob.jobCardNo} successfully Dispatched & Marked Completed!`);
+      await fetchMovementJobs(true);
+    } catch (e: any) {
+      inFlightMovements.current.delete(jobId);
+      showToastMsg(`Error: ${e?.message || 'Network error while dispatching'}`);
+      await fetchMovementJobs(true);
+    }
   };
 
   const [pendingWorkReason, setPendingWorkReason] = useState<string>('Drilling & Hole Check Pending');
@@ -753,7 +788,7 @@ export default function JobMovementUpdatePage() {
       return;
     }
 
-    const totalArea = selectedJob.prodPnlAreaSqm || 0;
+    const totalArea = selectedJob.custPnlAreaSqm || selectedJob.prodPnlAreaSqm || 0;
     const sqmPerPcb = maxPcbQty > 0 ? totalArea / maxPcbQty : 0;
     const sqmMoved = Number((parsedMoveQty * sqmPerPcb).toFixed(2));
     const remPcb = Math.max(0, maxPcbQty - parsedMoveQty);
@@ -856,12 +891,12 @@ export default function JobMovementUpdatePage() {
           const errData = await res.json().catch(() => ({}));
           showToastMsg(`Error: ${errData?.message || `Partial movement failed (${res.status})`}`);
         }
-        await fetchMovementJobs();
+        await fetchMovementJobs(true);
       } catch (e: any) {
         inFlightMovements.current.delete(movedTempId);
         inFlightMovements.current.delete(movedSubNo);
         showToastMsg(`Error: ${e?.message || 'Network error during partial movement'}`);
-        await fetchMovementJobs();
+        await fetchMovementJobs(true);
       }
     })();
   };
@@ -886,7 +921,11 @@ export default function JobMovementUpdatePage() {
       (j.status as string) === 'CREATED' ||
       (j.status as string) === 'PENDING_LAUNCH' ||
       (j.status as string) === 'NOT_LAUNCHED';
-    const isCompleted = j.status === 'COMPLETED';
+    const isCompleted =
+      j.status === 'COMPLETED' ||
+      (j.status as string) === 'READY_FOR_DISPATCH' ||
+      (j.status as string) === 'DISPATCHED' ||
+      (j.status as string) === 'DELIVERED';
 
     if (assignedStage && assignedStage.toUpperCase() !== 'ALL') {
       const assignedSlug = normalizeStageSlug(assignedStage);
@@ -913,11 +952,11 @@ export default function JobMovementUpdatePage() {
     }
     const q = searchQuery.toLowerCase();
     return (
-      j.jobCardNo.toLowerCase().includes(q) ||
-      j.customerPartNo.toLowerCase().includes(q) ||
-      j.rfePartCode.toLowerCase().includes(q) ||
-      j.customerCode.toLowerCase().includes(q) ||
-      j.currentStageName.toLowerCase().includes(q)
+      (j.jobCardNo || '').toLowerCase().includes(q) ||
+      (j.customerPartNo || '').toLowerCase().includes(q) ||
+      (j.rfePartCode || '').toLowerCase().includes(q) ||
+      (j.customerCode || '').toLowerCase().includes(q) ||
+      (j.currentStageName || '').toLowerCase().includes(q)
     );
   });
   const [barcodeInput, setBarcodeInput] = useState('');
@@ -932,11 +971,11 @@ export default function JobMovementUpdatePage() {
     // Search across ALL jobs first so we can explicitly detect and report D/S/M category mismatches!
     // Prefer exact jobCardNo / id match first to prevent short prefixes hitting wrong cards
     let allMatches = jobs.filter(
-      (j) => j.jobCardNo.toLowerCase() === lower || j.id.toLowerCase() === lower,
+      (j) => (j.jobCardNo || '').toLowerCase() === lower || (j.id || '').toLowerCase() === lower,
     );
     if (allMatches.length === 0) {
       allMatches = jobs.filter(
-        (j) => j.jobCardNo.toLowerCase().startsWith(`${lower}-`),
+        (j) => (j.jobCardNo || '').toLowerCase().startsWith(`${lower}-`),
       );
     }
 

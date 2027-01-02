@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Put, Patch, Delete, Param, Body, Query, UseGuards, Req } from '@nestjs/common';
+import { Controller, Get, Post, Put, Patch, Delete, Param, Body, Query, UseGuards, Req, NotFoundException } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
 import { JobCardsService } from './job-cards.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -256,7 +256,15 @@ export class JobCardsController {
     const user = this.resolveUser(req);
     const reqCategory = resolveRequestCategory(category, req);
     if (reqCategory) {
-      const card = await this.jobCardsService.findOne(id);
+      let card: any = null;
+      try {
+        card = await this.jobCardsService.findOne(id);
+      } catch (err) {
+        // Allow idempotent deletion when card was already removed on another device
+        if (!(err instanceof NotFoundException)) {
+          throw err;
+        }
+      }
       if (card) assertCategoryMatches(reqCategory, card);
     }
     return this.jobCardsService.deleteJobCard(id, user);

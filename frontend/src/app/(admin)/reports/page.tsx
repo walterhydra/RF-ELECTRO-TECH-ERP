@@ -239,9 +239,15 @@ export default function ReportsPage() {
             trend: `${Number(liveDash.kpis?.monthProductionPcb || 0).toLocaleString()} PCBs (Month)`,
             isPositive: true,
           };
+          const orderPcb = Array.isArray(ordersList)
+            ? ordersList.reduce((s: number, o: any) => s + Number(o.orderQty || 0), 0)
+            : 0;
+          const orderSqm = Array.isArray(ordersList)
+            ? ordersList.reduce((s: number, o: any) => s + Number(o.orderAreaSqm || 0), 0)
+            : 0;
           statsMap['orders'] = {
             stat: `${Array.isArray(ordersList) ? ordersList.length : 0} POs`,
-            trend: 'Live POs',
+            trend: `${orderPcb.toLocaleString()} PCBs • ${orderSqm.toFixed(1)} Sqm`,
             isPositive: true,
           };
           statsMap['dispatch'] = {
@@ -251,9 +257,10 @@ export default function ReportsPage() {
           };
         }
         if (deptTimeReport?.summaryKpis) {
+          const deptPcb = Number(liveDash?.kpis?.monthProductionPcb || 0);
           statsMap['department-analysis'] = {
             stat: `${deptTimeReport.summaryKpis.monthlyUniqueJobSqm ?? deptTimeReport.summaryKpis.monthlyTotalSqm ?? 0} SQM`,
-            trend: `${deptTimeReport.summaryKpis.todayPeakStageSqm ?? 0} Today Peak`,
+            trend: `${deptPcb > 0 ? `${deptPcb.toLocaleString()} PCBs • ` : ''}${deptTimeReport.summaryKpis.todayPeakStageSqm ?? 0} Today`,
             isPositive: true,
           };
         }
@@ -326,10 +333,11 @@ export default function ReportsPage() {
                 const inputSqm = metrics.receivedSqm || metrics.processedSqm;
                 const outputSqm = metrics.processedSqm;
                 const scrapSqm = metrics.rejectedSqm;
+                const hasData = input > 0 || output > 0 || scrap > 0;
                 const yieldPct =
-                  input > 0 && output > 0
+                  hasData && input > 0
                     ? Math.max(0, Math.min(100, Math.round(((output - scrap) / input) * 100)))
-                    : 100;
+                    : null;
                 return {
                   id: s.id || s.name,
                   code: s.code || s.name.slice(0, 3).toUpperCase(),
@@ -341,7 +349,7 @@ export default function ReportsPage() {
                   outputSqm,
                   scrapSqm,
                   yield: yieldPct,
-                  status: yieldPct >= 95 ? 'OPTIMAL' : 'REVIEW',
+                  status: yieldPct === null ? 'NO DATA' : yieldPct >= 95 ? 'OPTIMAL' : 'REVIEW',
                 };
               })
           );
@@ -644,16 +652,20 @@ export default function ReportsPage() {
                     <div className="flex items-center gap-2">
                       <div className="w-24 h-2 bg-slate-100 rounded-full overflow-hidden">
                         <div
-                          className={`h-full rounded-full ${stg.yield >= 99 ? 'bg-emerald-500' : stg.yield >= 98 ? 'bg-blue-500' : 'bg-amber-500'}`}
-                          style={{ width: `${stg.yield}%` }}
+                          className={`h-full rounded-full ${stg.yield === null ? 'bg-slate-200' : stg.yield >= 99 ? 'bg-emerald-500' : stg.yield >= 98 ? 'bg-blue-500' : 'bg-amber-500'}`}
+                          style={{ width: `${stg.yield ?? 0}%` }}
                         />
                       </div>
-                      <span className="font-mono font-bold text-slate-900">{stg.yield}%</span>
+                      <span className="font-mono font-bold text-slate-900">{stg.yield === null ? '—' : `${stg.yield}%`}</span>
                     </div>
                   </td>
                   <td className="py-3 px-4 text-right">
                     <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
-                      stg.status === 'OPTIMAL' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-800 border border-amber-200'
+                      stg.status === 'OPTIMAL'
+                        ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                        : stg.status === 'NO DATA'
+                          ? 'bg-slate-100 text-slate-500 border border-slate-200'
+                          : 'bg-amber-50 text-amber-800 border border-amber-200'
                     }`}>
                       {stg.status}
                     </span>

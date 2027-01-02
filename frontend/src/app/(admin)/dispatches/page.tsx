@@ -35,7 +35,8 @@ import {
   Copy,
   Check,
   BellRing,
-  Send
+  Send,
+  Trash2
 } from "lucide-react";
 import { format } from "date-fns";
 
@@ -128,7 +129,18 @@ export default function DispatchesPage() {
   }, []);
   const [loading, setLoading] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
-  const [statusFilter, setStatusFilter] = useState<"ALL" | "DISPATCHED" | "DELIVERED" | "FAILED">("ALL");
+  const [statusFilter, setStatusFilter] = useState<"ALL" | "READY" | "DISPATCHED" | "DELIVERED" | "FAILED">("ALL");
+  const [showAllReady, setShowAllReady] = useState(false);
+  const [isSuperAdmin, setIsSuperAdmin] = useState(false);
+  const [deletingDispatchId, setDeletingDispatchId] = useState<string | null>(null);
+  const [deletingJobCardId, setDeletingJobCardId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const role = String(localStorage.getItem('userRole') || '').toUpperCase();
+      setIsSuperAdmin(role.includes('SUPER') || role.includes('MASTER') || role.includes('ADMIN'));
+    }
+  }, []);
 
   const [isDispatchModalOpen, setIsDispatchModalOpen] = useState(false);
   const [isDeliveryModalOpen, setIsDeliveryModalOpen] = useState(false);
@@ -344,9 +356,18 @@ export default function DispatchesPage() {
       }
       if (Array.isArray(jobData)) {
         setJobCards(
-          jobData.filter(
-            (jc: any) => jc.status === "COMPLETED" || jc.status === "READY_FOR_DISPATCH",
-          ),
+          jobData.filter((jc: any) => {
+            if (jc.status === "COMPLETED" || jc.status === "READY_FOR_DISPATCH") return true;
+            if (jc.status === "DISPATCHED") {
+              const already = (jc.dispatches || []).reduce((s: number, d: any) => s + Number(d.dispatchedQty || 0), 0);
+              const base = Number(jc.totalPcbQty || jc.custPnlQty || jc.totalQty || 0);
+              const rej = Number(jc.rejectedPcbQty || 0);
+              return base - rej - already > 0;
+            }
+            if (jc.status === "DELIVERED") return false;
+            if (Array.isArray(jc.subJobCards) && jc.subJobCards.some((s: any) => s.status === "COMPLETED")) return true;
+            return false;
+          }),
         );
       }
     } catch (err) {
@@ -359,7 +380,8 @@ export default function DispatchesPage() {
   const handleCreateDispatch = async (e: React.FormEvent) => {
     e.preventDefault();
     const targetCard = jobCards.find((jc: any) => jc.id === dispatchForm.jobCardId);
-    if (targetCard && getCardCategory(targetCard) !== activeCategory) {
+    const targetCat = targetCard ? getCardCategory(targetCard) : activeCategory;
+    if (targetCard && targetCat !== activeCategory) {
       setErrorMsg(CATEGORY_MISMATCH_ERROR);
       return;
     }
@@ -368,8 +390,12 @@ export default function DispatchesPage() {
         method: "POST",
         body: JSON.stringify({
           ...dispatchForm,
-          expectedCategory: activeCategory,
-          category: activeCategory,
+          destination: String(dispatchForm.destination || "").trim(),
+          trackingLrNo: String(dispatchForm.trackingLrNo || "").trim().toUpperCase(),
+          courierName: String(dispatchForm.courierName || "").trim(),
+          vehicleNo: String(dispatchForm.vehicleNo || "").trim().toUpperCase(),
+          expectedCategory: targetCat,
+          category: targetCat,
           dispatchedQty: Number(dispatchForm.dispatchedQty),
         }),
       });
@@ -392,7 +418,7 @@ export default function DispatchesPage() {
     if (!selectedDispatch) return;
     setIsSubmittingDelivery(true);
     try {
-      const res = await fetchApi(`/dispatches/${selectedDispatch.id}/confirm-delivery`, {
+      const res = await fetchApi(`/dispatches/${encodeURIComponent(selectedDispatch.id)}/confirm-delivery`, {
         method: "PATCH",
         body: JSON.stringify({ ...deliveryForm, expectedCategory: activeCategory }),
       });
@@ -429,12 +455,115 @@ export default function DispatchesPage() {
     }
   };
 
+  const handleDeleteDispatch = async (dispatch: any) => {
+    if (!dispatch?.id || deletingDispatchId === dispatch.id) return;
+    const confirmed = window.confirm(
+      `Delete Dispatch Gate Pass "${dispatch.dispatchNo}"?\n\nParent Job Card "${dispatch.jobCard?.jobCardNo || '—'}" will automatically move back to Ready to Dispatch if no other gate pass remains.`,
+    );
+    if (!confirmed) return;
+
+    setDeletingDispatchId(dispatch.id);
+    setErrorMsg('');
+    setSuccessMsg('');
+    try {
+      const res = await fetchApi(
+        `/dispatches/${encodeURIComponent(dispatch.id)}?category=${encodeURIComponent(activeCategory)}`,
+        { method: 'DELETE' },
+      );
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        setErrorMsg(errData?.message || `Failed to delete dispatch (${res.status})`);
+        return;
+      }
+      setSuccessMsg(`Dispatch ${dispatch.dispatchNo} deleted successfully.`);
+      await fetchData();
+    } catch (error: any) {
+      setErrorMsg(error?.message || 'Network error while deleting dispatch.');
+    } finally {
+      setDeletingDispatchId(null);
+    }
+  };
+
+  const handleDeleteReadyJobCard = async (jc: any) => {
+    if (!jc?.id || deletingJobCardId === jc.id) return;
+    const confirmed = window.confirm(
+      `Permanently delete Job Card "${jc.jobCardNo}"?\n\nThis will delete its sub-lots, movement history, and linked dispatches. This action cannot be undone.`,
+    );
+    if (!confirmed) return;
+
+    setDeletingJobCardId(jc.id);
+    setErrorMsg('');
+    setSuccessMsg('');
+    try {
+      const res = await fetchApi(
+        `/job-cards/${encodeURIComponent(jc.id)}?category=${encodeURIComponent(activeCategory)}`,
+        { method: 'DELETE' },
+      );
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        setErrorMsg(errData?.message || `Failed to delete Job Card (${res.status})`);
+        return;
+      }
+      setSuccessMsg(`Job Card ${jc.jobCardNo} deleted successfully.`);
+      await fetchData();
+    } catch (error: any) {
+      setErrorMsg(error?.message || 'Network error while deleting Job Card.');
+    } finally {
+      setDeletingJobCardId(null);
+    }
+  };
+
   const categoryDispatches = dispatches.filter((d) => {
     const cat = d.jobCard ? getCardCategory(d.jobCard) : ((d.category as JobCategory) || 'D');
     return cat === activeCategory;
   });
 
   const categoryReadyJobCards = jobCards.filter((jc) => getCardCategory(jc) === activeCategory);
+
+  const getJobCardGoodRemaining = (jc: any) => {
+    const alreadyDispatched = (jc?.dispatches || []).reduce(
+      (s: number, d: any) => s + Number(d.dispatchedQty || 0),
+      0,
+    );
+    const base = Number(jc?.totalPcbQty || jc?.custPnlQty || jc?.totalQty || 0);
+    const rej = Number(jc?.rejectedPcbQty || 0);
+    return Math.max(0, base - rej - alreadyDispatched);
+  };
+
+  const applyJobCardToDispatchForm = (selectedJc: any, openModal = false) => {
+    const goodQty = selectedJc ? getJobCardGoodRemaining(selectedJc) : '';
+    const dest =
+      selectedJc?.customerPO?.customer?.shippingAddress ||
+      selectedJc?.customerPO?.customer?.address ||
+      (selectedJc?.customerPO?.customer?.companyName ? `${selectedJc.customerPO.customer.companyName} - Store` : '') ||
+      (selectedJc?.customerCode ? `${selectedJc.customerCode} - Store` : '');
+    const custPhone = selectedJc?.customerPO?.customer?.phone || '';
+    setDispatchForm((prev) => ({
+      ...prev,
+      jobCardId: selectedJc?.id || '',
+      dispatchedQty: goodQty ? String(goodQty) : prev.dispatchedQty,
+      destination: dest || prev.destination,
+      contactNumber: custPhone || prev.contactNumber,
+    }));
+    if (openModal) {
+      setErrorMsg('');
+      setIsDispatchModalOpen(true);
+    }
+  };
+
+  const filteredReadyJobCards = categoryReadyJobCards.filter((jc: any) => {
+    const q = searchTerm.toLowerCase().trim();
+    if (!q) return true;
+    return (
+      String(jc.jobCardNo || '').toLowerCase().includes(q) ||
+      String(jc.rfePartCode || '').toLowerCase().includes(q) ||
+      String(jc.customerPartNo || '').toLowerCase().includes(q) ||
+      String(jc.customerCode || jc.customerPO?.customer?.companyName || '').toLowerCase().includes(q) ||
+      String(jc.product?.name || '').toLowerCase().includes(q)
+    );
+  });
+
+  const visibleReadyJobCards = showAllReady ? filteredReadyJobCards : filteredReadyJobCards.slice(0, 50);
 
   const failedCount = categoryDispatches.filter((d) => d.deliveryStatus === "FAILED").length;
 
@@ -633,6 +762,7 @@ export default function DispatchesPage() {
         <div className="flex flex-wrap items-center gap-1.5">
           {[
             { key: "ALL" as const, label: `All (${totalDispatches})`, activeCls: "bg-slate-900 text-white border-slate-900" },
+            { key: "READY" as const, label: `Ready to Dispatch (${categoryReadyJobCards.length})`, activeCls: "bg-blue-600 text-white border-blue-600" },
             { key: "DISPATCHED" as const, label: `Dispatched (${inTransitCount})`, activeCls: "bg-amber-600 text-white border-amber-600" },
             { key: "DELIVERED" as const, label: `Delivered (${deliveredCount})`, activeCls: "bg-emerald-600 text-white border-emerald-600" },
             { key: "FAILED" as const, label: `Failed (${failedCount})`, activeCls: "bg-rose-600 text-white border-rose-600" },
@@ -653,11 +783,14 @@ export default function DispatchesPage() {
         </div>
 
         <span className="text-xs text-slate-500 font-mono hidden xl:inline shrink-0">
-          {filteredDispatches.length} of {categoryDispatches.length}
+          {statusFilter === "READY"
+            ? `${filteredReadyJobCards.length} of ${categoryReadyJobCards.length} Ready`
+            : `${filteredDispatches.length} of ${categoryDispatches.length}`}
         </span>
       </div>
 
-      {/* Main Dispatches Table */}
+      {/* Main Dispatches Table (Gate Passes Sent) */}
+      {statusFilter !== "READY" && (
       <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-sm">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
@@ -842,6 +975,18 @@ export default function DispatchesPage() {
                         );
                       })()}
 
+                      {isSuperAdmin && (
+                        <button
+                          type="button"
+                          disabled={deletingDispatchId === dispatch.id}
+                          onClick={() => handleDeleteDispatch(dispatch)}
+                          className="px-2 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-xl transition-all inline-flex items-center gap-1 text-xs font-bold shadow-2xs cursor-pointer shrink-0 disabled:opacity-50"
+                          title={`Delete Gate Pass ${dispatch.dispatchNo}`}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+
                     </div>
                   </td>
 
@@ -860,6 +1005,114 @@ export default function DispatchesPage() {
           </table>
         </div>
       </div>
+      )}
+
+      {/* Packing / Completed Job Cards Ready to Dispatch */}
+      {(statusFilter === "READY" || statusFilter === "ALL") && (
+        <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-sm">
+          <div className="px-5 py-3.5 border-b border-slate-200 bg-blue-50/70 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-bold text-slate-900">
+                Packing &amp; Completed Job Cards — Ready to Dispatch ({filteredReadyJobCards.length})
+              </h2>
+              <p className="text-[11px] text-slate-500">
+                Completed {activeCategory} Number job cards waiting for Gate Pass / Dispatch challan creation.
+              </p>
+            </div>
+            {filteredReadyJobCards.length > 50 && (
+              <button
+                type="button"
+                onClick={() => setShowAllReady((prev) => !prev)}
+                className="px-3 py-1.5 rounded-lg text-[11px] font-bold bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 cursor-pointer"
+              >
+                {showAllReady ? "Show First 50" : `Show All (${filteredReadyJobCards.length})`}
+              </button>
+            )}
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-mono uppercase tracking-wider text-slate-500">
+                  <th className="py-3 px-4 whitespace-nowrap">Job Card #</th>
+                  <th className="py-3 px-4">Customer &amp; Part</th>
+                  <th className="py-3 px-4 whitespace-nowrap">Stage / Status</th>
+                  <th className="py-3 px-4 text-right whitespace-nowrap">Good Qty (PCB / SQM)</th>
+                  <th className="py-3 px-4 whitespace-nowrap">Completed</th>
+                  <th className="py-3 px-4 text-right whitespace-nowrap">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 text-xs">
+                {visibleReadyJobCards.map((jc: any) => {
+                  const remGood = getJobCardGoodRemaining(jc);
+                  const baseQty = Number(jc.totalPcbQty || jc.custPnlQty || jc.totalQty || 0);
+                  const areaSqm = Number(jc.custPnlAreaSqm || jc.prodPnlAreaSqm || 0);
+                  const remSqm = baseQty > 0 && areaSqm > 0 ? (areaSqm * remGood) / baseQty : areaSqm;
+                  const custName = jc.customerPO?.customer?.companyName || jc.customerCode || "—";
+                  const partLabel = jc.customerPartNo || jc.product?.name || "—";
+                  const completedDate = jc.completedAt ? new Date(jc.completedAt) : null;
+                  return (
+                    <tr key={jc.id} className="hover:bg-blue-50/40 transition-colors">
+                      <td className="py-3 px-4 whitespace-nowrap">
+                        <div className="font-mono font-bold text-slate-900">{jc.jobCardNo}</div>
+                        <div className="text-[10px] font-mono text-slate-500">{jc.rfePartCode || "—"}</div>
+                      </td>
+                      <td className="py-3 px-4">
+                        <div className="font-semibold text-slate-900">{custName}</div>
+                        <div className="text-[11px] text-slate-500">{partLabel}</div>
+                      </td>
+                      <td className="py-3 px-4 whitespace-nowrap">
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                          {jc.currentStageName || jc.status}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 text-right font-mono whitespace-nowrap">
+                        <div className="font-bold text-slate-900">{remGood.toLocaleString()} pcs</div>
+                        <div className="text-[10px] text-slate-500">{remSqm.toFixed(2)} Sqm</div>
+                      </td>
+                      <td className="py-3 px-4 whitespace-nowrap text-slate-600 text-[11px]">
+                        {completedDate && !isNaN(completedDate.getTime())
+                          ? completedDate.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" })
+                          : "—"}
+                      </td>
+                      <td className="py-3 px-4 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => applyJobCardToDispatchForm(jc, true)}
+                            className="px-3 py-1.5 bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold rounded-lg text-[11px] inline-flex items-center gap-1.5 transition-all cursor-pointer shadow-2xs"
+                          >
+                            <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
+                            <span>{Array.isArray(jc.dispatches) && jc.dispatches.length > 0 ? "Dispatch Rem." : "Dispatch"}</span>
+                          </button>
+                          {isSuperAdmin && (
+                            <button
+                              type="button"
+                              disabled={deletingJobCardId === jc.id}
+                              onClick={() => handleDeleteReadyJobCard(jc)}
+                              className="p-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg transition-all cursor-pointer shadow-2xs disabled:opacity-50"
+                              title={`Delete Job Card ${jc.jobCardNo}`}
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+                {filteredReadyJobCards.length === 0 && (
+                  <tr>
+                    <td colSpan={6} className="py-10 text-center text-slate-400">
+                      <Package className="w-7 h-7 text-slate-300 mx-auto mb-1.5" />
+                      <p className="text-xs font-medium">No completed job cards waiting for dispatch.</p>
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       {/* Modal 1: Create Dispatch */}
       {isDispatchModalOpen && (
@@ -891,16 +1144,7 @@ export default function DispatchesPage() {
                   value={dispatchForm.jobCardId}
                   onChange={(e) => {
                     const selectedJc = categoryReadyJobCards.find((jc: any) => jc.id === e.target.value);
-                    const goodQty = selectedJc ? Math.max(0, (selectedJc.totalPcbQty || selectedJc.totalQty || 0) - (selectedJc.rejectedPcbQty || 0)) : '';
-                    const dest = selectedJc?.customerPO?.customer?.address || '';
-                    const custPhone = selectedJc?.customerPO?.customer?.phone || '';
-                    setDispatchForm({
-                      ...dispatchForm,
-                      jobCardId: e.target.value,
-                      dispatchedQty: goodQty ? String(goodQty) : dispatchForm.dispatchedQty,
-                      destination: dest || dispatchForm.destination,
-                      contactNumber: custPhone || dispatchForm.contactNumber,
-                    });
+                    applyJobCardToDispatchForm(selectedJc);
                   }}
                   className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 focus:bg-white focus:outline-none focus:border-amber-500 font-medium"
                 >

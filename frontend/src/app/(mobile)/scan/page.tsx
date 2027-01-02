@@ -7,8 +7,6 @@ import { getApiBaseUrl, getAuthHeaders } from '@/lib/utils';
 import { JOB_CATEGORY_META, JobCategory } from '@/lib/job-category';
 import { getActiveCategoryOrNull } from '@/lib/active-module';
 
-const API = getApiBaseUrl();
-
 export default function MobileScanPage() {
   const router = useRouter();
   const [lockedCategory, setLockedCategory] = useState<JobCategory | null>(null);
@@ -48,7 +46,7 @@ export default function MobileScanPage() {
       }
 
       const effectiveCat = lockedCategory || activeCategory;
-      const res = await fetch(`${API}/sub-job-cards/qr-lookup/${encodeURIComponent(cleanVal)}?category=${effectiveCat}`, { headers });
+      const res = await fetch(`${getApiBaseUrl()}/sub-job-cards/qr-lookup/${encodeURIComponent(cleanVal)}?category=${effectiveCat}`, { headers });
 
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));
@@ -71,7 +69,7 @@ export default function MobileScanPage() {
 
       if (targetId) {
         setTimeout(() => {
-          router.push(`/stage-update/${targetId}?category=${lockedCategory || activeCategory}`);
+          router.push(`/stage-update/${encodeURIComponent(targetId)}?category=${lockedCategory || activeCategory}`);
         }, 600);
       }
     } catch (err: any) {

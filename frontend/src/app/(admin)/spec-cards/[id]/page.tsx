@@ -20,8 +20,6 @@ import {
 } from 'lucide-react';
 import { getApiBaseUrl, getAuthHeaders } from '@/lib/utils';
 
-const API = getApiBaseUrl();
-
 interface ProductSpec {
   id: string;
   specCardNo: string;
@@ -80,7 +78,7 @@ export default function SpecCardDetailPage() {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch(`${API}/products/${id}`, { headers: getAuthHeaders() });
+      const res = await fetch(`${getApiBaseUrl()}/products/${encodeURIComponent(id)}`, { headers: getAuthHeaders() });
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));
         throw new Error(errData?.message || `Product Spec Card not found (${res.status})`);

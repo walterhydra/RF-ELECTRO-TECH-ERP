@@ -852,7 +852,7 @@ export default function JobCardsPage() {
   const [photoLightbox, setPhotoLightbox] = useState<string | null>(null);
   const [podLightbox, setPodLightbox] = useState<string | null>(null);
   const [isCameraScannerOpen, setIsCameraScannerOpen] = useState(false);
-  const [unitPcbAreaSqm, setUnitPcbAreaSqm] = useState<number>(0.28125);
+  const [unitPcbAreaSqm, setUnitPcbAreaSqm] = useState<number>(0);
 
   // Server Connection Diagnostic State
   const [serverConnectionState, setServerConnectionState] = useState<{
@@ -1135,6 +1135,9 @@ export default function JobCardsPage() {
       if (backendDeleteSuccess) {
         showToast('Job Card deleted successfully!', 'success');
       } else {
+        // Immediately restore card visibility on refetch if server deletion failed
+        idsToRemember.forEach((delId) => recentlyDeletedIds.current.delete(delId));
+        forceFreshOnNextPoll.current = true;
         showToast(backendDeleteError || 'Delete failed on server. Refreshing list...', 'error');
       }
       // Refetch from backend to confirm multi-device sync state
@@ -1193,10 +1196,10 @@ export default function JobCardsPage() {
     customSplits: [],
     layers: 2,
     thicknessMm: 1.6,
-    copperWeight: '',
-    surfaceFinish: '',
-    solderMask: '',
-    materialType: '',
+    copperWeight: '0.5oz',
+    surfaceFinish: 'HASL Lead-Free',
+    solderMask: 'Green',
+    materialType: 'FR-4',
   });
 
   const handleOpenCreateModal = () => {
@@ -1206,6 +1209,9 @@ export default function JobCardsPage() {
     );
     const defaultFlowName = catFlows[0]?.name || JOB_CATEGORY_META[targetCat].defaultFlow;
     setEditingCardId(null);
+    setExistingCardAlert(null);
+    setHighlightedCardNo(null);
+    setUnitPcbAreaSqm(0);
     // Find next unused sequential number to prevent collision with existing cards
     const existingNos = new Set(jobCards.map((j) => (j.jobCardNo || '').trim()));
     let maxNum = 1000;
@@ -1249,18 +1255,24 @@ export default function JobCardsPage() {
       customSplits: [],
       layers: 2,
       thicknessMm: 1.6,
-      copperWeight: '',
-      surfaceFinish: '',
-      solderMask: '',
-      materialType: '',
+      copperWeight: '0.5oz',
+      surfaceFinish: 'HASL Lead-Free',
+      solderMask: 'Green',
+      materialType: 'FR-4',
     });
     setShowGenerateModal(true);
   };
 
   const handleOpenEditModal = (card: JobCard) => {
     const cardCat = getCardCategory(card);
-    setEditingCardId(card.id);
-    const launchDateStr = card.launchedAt ? card.launchedAt.split('T')[0] : new Date().toISOString().split('T')[0];
+    setExistingCardAlert(null);
+    setHighlightedCardNo(null);
+    setEditingCardId(card.parentJobCardId || card.id);
+    const cardQty = Number(card.totalPcbQty || card.custPnlQty || 0);
+    const cardArea = Number(card.custPnlAreaSqm || card.prodPnlAreaSqm || 0);
+    setUnitPcbAreaSqm(cardQty > 0 && cardArea > 0 ? cardArea / cardQty : 0);
+    const launchDateStr = card.launchedAt ? String(card.launchedAt).split('T')[0] : new Date().toISOString().split('T')[0];
+    const targetDateStr = card.targetDate ? String(card.targetDate).split('T')[0] : '';
     const parsedDims = parsePcbSizeDimensions(card.product?.pcbSize);
     setLaunchForm({
       category: cardCat,
@@ -1269,7 +1281,7 @@ export default function JobCardsPage() {
       customerPartNo: (card.customerPartNo || '').toUpperCase(),
       rfePartCode: (card.rfePartCode || '').toUpperCase(),
       customerCode: (card.customerCode || '').toUpperCase(),
-      targetDate: card.targetDate || '',
+      targetDate: targetDateStr,
       launchDate: launchDateStr,
       priority: card.priority || 'NORMAL',
       prodPnlQty: card.prodPnlQty || 0,
@@ -1288,10 +1300,10 @@ export default function JobCardsPage() {
         : [{ subNo: `${card.jobCardNo}-1`, qty: card.totalPcbQty || 0 }],
       layers: card.product?.layers || 2,
       thicknessMm: Number(card.product?.thicknessMm) || 1.6,
-      copperWeight: card.product?.copperWeight || card.product?.copper || '',
-      surfaceFinish: card.product?.surfaceFinish || '',
-      solderMask: card.product?.solderMask || '',
-      materialType: card.product?.materialType || '',
+      copperWeight: (card.product?.copperWeight || card.product?.copper || '0.5oz').replace(/^—$/, '0.5oz'),
+      surfaceFinish: (card.product?.surfaceFinish || 'HASL Lead-Free').replace(/^—$/, 'HASL Lead-Free'),
+      solderMask: (card.product?.solderMask || 'Green').replace(/^—$/, 'Green'),
+      materialType: (card.product?.materialType || 'FR-4').replace(/^—$/, 'FR-4'),
     });
     setShowGenerateModal(true);
   };
@@ -1391,10 +1403,21 @@ export default function JobCardsPage() {
 
                 const jStatusRaw = String(j.status || '').toUpperCase();
                 const subStatusRaw = String(sub.status || '').toUpperCase();
-                const isParentLaunched = jStatusRaw === 'IN_PROGRESS' || jStatusRaw === 'COMPLETED';
+                const isParentDoneOrDispatch =
+                  jStatusRaw === 'COMPLETED' ||
+                  jStatusRaw === 'READY_FOR_DISPATCH' ||
+                  jStatusRaw === 'DISPATCHED' ||
+                  jStatusRaw === 'DELIVERED';
+                const isParentLaunched = jStatusRaw === 'IN_PROGRESS' || isParentDoneOrDispatch;
 
                 let subStatusNorm = 'IN_PROGRESS';
-                if (jStatusRaw === 'COMPLETED' || subStatusRaw === 'COMPLETED') {
+                if (jStatusRaw === 'DELIVERED') {
+                  subStatusNorm = 'DELIVERED';
+                } else if (jStatusRaw === 'DISPATCHED') {
+                  subStatusNorm = 'DISPATCHED';
+                } else if (jStatusRaw === 'READY_FOR_DISPATCH') {
+                  subStatusNorm = 'READY_FOR_DISPATCH';
+                } else if (jStatusRaw === 'COMPLETED' || subStatusRaw === 'COMPLETED' || subStatusRaw === 'REJECTED_SCRAP') {
                   subStatusNorm = 'COMPLETED';
                 } else if (isParentLaunched || subStatusRaw === 'IN_STAGE' || subStatusRaw === 'IN_PROGRESS') {
                   subStatusNorm = 'IN_PROGRESS';
@@ -1503,7 +1526,14 @@ export default function JobCardsPage() {
             let jStatusNorm = (jStatusRaw === 'CREATED' || jStatusRaw === 'PENDING_LAUNCH' || jStatusRaw === 'UNLAUNCHED') ? 'UNLAUNCHED' : (j.status || 'IN_PROGRESS');
 
             const maxStageIdx = Math.max(0, flowStages.length - 1);
-            if (jStatusNorm === 'COMPLETED' || stageIdx >= maxStageIdx) {
+            const isParentFinalStatus =
+              jStatusNorm === 'COMPLETED' ||
+              jStatusNorm === 'READY_FOR_DISPATCH' ||
+              jStatusNorm === 'DISPATCHED' ||
+              jStatusNorm === 'DELIVERED';
+            if (isParentFinalStatus) {
+              stageIdx = maxStageIdx;
+            } else if (stageIdx >= maxStageIdx) {
               stageIdx = Math.min(stageIdx, maxStageIdx);
             }
 
@@ -1588,10 +1618,12 @@ export default function JobCardsPage() {
             // If server now has 2 or more sub-cards for a job, clean up temporary in-flight optimistic lot
             filtered.forEach((m) => {
               const baseJc = m.jobCardNo.replace(/-[A-Z]$/, '');
-              const matchingServerCards = filtered.filter((c) => c.jobCardNo.startsWith(baseJc));
+              const matchingServerCards = filtered.filter(
+                (c) => c.jobCardNo === baseJc || c.jobCardNo.startsWith(`${baseJc}-`),
+              );
               if (matchingServerCards.length > 1) {
                 inFlightMovements.current.forEach((_, k) => {
-                  if (k.startsWith(baseJc)) inFlightMovements.current.delete(k);
+                  if (k === baseJc || k.startsWith(`${baseJc}-`)) inFlightMovements.current.delete(k);
                 });
               }
             });
@@ -1635,8 +1667,13 @@ export default function JobCardsPage() {
               // to prevent the 2-second bounce-back / flickering while the backend write is committing.
               const isLocalFurther = localStageIdx > serverStageIdx;
 
-              // 2. If local card was completed, keep COMPLETED
-              const isLocalCompleted = localCard.status === 'COMPLETED' && serverCard.status !== 'COMPLETED';
+              // 2. If local card was completed, keep COMPLETED ONLY if server hasn't already progressed it to READY_FOR_DISPATCH / DISPATCHED / DELIVERED
+              const serverIsFinalized =
+                serverCard.status === 'COMPLETED' ||
+                serverCard.status === 'READY_FOR_DISPATCH' ||
+                serverCard.status === 'DISPATCHED' ||
+                serverCard.status === 'DELIVERED';
+              const isLocalCompleted = localCard.status === 'COMPLETED' && !serverIsFinalized;
 
               // 3. If local card was launched, keep IN_PROGRESS
               const isLocalLaunched = localCard.status === 'IN_PROGRESS' && (serverCard.status === 'UNLAUNCHED' || serverCard.status === 'CREATED');
@@ -1796,7 +1833,7 @@ export default function JobCardsPage() {
       const baseUrl = getApiBaseUrl();
       const headers: Record<string, string> = getAuthHeaders();
 
-      const res = await fetch(`${baseUrl}/job-cards/${encodeURIComponent(cleanInput)}`, { credentials: 'omit', headers });
+      const res = await fetch(`${baseUrl}/job-cards/${encodeURIComponent(cleanInput)}`, { credentials: 'include', headers });
       if (res.ok) {
         const remoteData = await res.json();
         if (remoteData && remoteData.id) {
@@ -1807,6 +1844,12 @@ export default function JobCardsPage() {
             return;
           }
           const remoteFlowStages = getFlowStagesForJob(remoteData);
+          const remoteRejectedPcb = Number(
+            remoteData.rejectedPcbQty ??
+            (Array.isArray(remoteData.subJobCards)
+              ? remoteData.subJobCards.reduce((sum: number, s: any) => sum + Number(s?.qtyRejected || 0), 0)
+              : 0)
+          ) || 0;
           const mappedJob: JobCard = {
             id: remoteData.id,
             jobCardNo: remoteData.jobCardNo,
@@ -1818,20 +1861,20 @@ export default function JobCardsPage() {
             customerCode: remoteData.customerCode || remoteData.customerPO?.customer?.code || '',
             targetDate: remoteData.targetDate ? remoteData.targetDate.split('T')[0] : '',
             priority: remoteData.priority || 'NORMAL',
-            prodPnlQty: remoteData.prodPnlQty || 40,
-            custPnlQty: remoteData.custPnlQty || 80,
-            totalPcbQty: remoteData.totalPcbQty || 0,
-            prodPnlAreaSqm: remoteData.prodPnlAreaSqm || 50,
-            custPnlAreaSqm: remoteData.custPnlAreaSqm || 0,
+            prodPnlQty: Number(remoteData.prodPnlQty || 0),
+            custPnlQty: Number(remoteData.custPnlQty || 0),
+            totalPcbQty: Number(remoteData.totalPcbQty || remoteData.totalQty || 0),
+            prodPnlAreaSqm: Number(remoteData.prodPnlAreaSqm || remoteData.custPnlAreaSqm || 0),
+            custPnlAreaSqm: Number(remoteData.custPnlAreaSqm || remoteData.prodPnlAreaSqm || 0),
             jobFlowSelection: remoteData.processFlowMaster?.name || JOB_CATEGORY_META[remoteCat].defaultFlow,
             currentStageIndex: (remoteCat === 'S' || remoteCat === 'M')
               ? resolveStageIndexInFlow(remoteFlowStages, remoteData.subJobCards?.[0]?.currentStage?.name || remoteFlowStages[0])
               : 0,
             currentStageName: remoteData.subJobCards?.[0]?.currentStage?.name || remoteFlowStages[0] || PF01_STAGES[0],
-            totalQty: remoteData.totalQty || remoteData.totalPcbQty || 0,
+            totalQty: Number(remoteData.totalQty || remoteData.totalPcbQty || 0),
             status: remoteData.status || 'IN_PROGRESS',
             photoUrl: remoteData.photoUrl || '',
-            rejectedPcbQty: 0,
+            rejectedPcbQty: remoteRejectedPcb,
             createdAt: remoteData.createdAt || new Date().toISOString(),
             qrCodeValue: remoteData.qrCodeValue || `RFE-JC-${remoteData.jobCardNo}`,
             subJobCards: remoteData.subJobCards || [],
@@ -1992,12 +2035,17 @@ export default function JobCardsPage() {
   const [isSubmittingDispatch, setIsSubmittingDispatch] = useState(false);
 
   const handleOpenDispatchModal = (job: JobCard) => {
-    if (getCardCategory(job) !== activeCategory) {
+    const jobCat = getCardCategory(job);
+    if (jobCat !== activeCategory) {
       showToast(CATEGORY_MISMATCH_ERROR, 'error');
       return;
     }
     setDispatchTargetJob(job);
-    const goodQty = Math.max(0, (job.totalPcbQty || 0) - (job.rejectedPcbQty || 0));
+    const alreadyDispatched = (job.dispatches || []).reduce(
+      (sum: number, d: any) => sum + Number(d.dispatchedQty || 0),
+      0,
+    );
+    const goodQty = Math.max(0, (job.totalPcbQty || 0) - (job.rejectedPcbQty || 0) - alreadyDispatched);
     const customerLabel = job.customerPO?.customer?.companyName || job.customerCode || '';
     const dest =
       job.customerPO?.customer?.shippingAddress ||
@@ -2021,20 +2069,33 @@ export default function JobCardsPage() {
   const handleCreateDispatch = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!dispatchTargetJob) return;
+    const qtyToDispatch = Number(dispatchForm.dispatchedQty);
+    if (!Number.isFinite(qtyToDispatch) || qtyToDispatch <= 0) {
+      showToast('Please enter a valid dispatched quantity greater than 0.', 'error');
+      return;
+    }
+    if (!String(dispatchForm.destination || '').trim()) {
+      showToast('Please enter a destination / delivery address.', 'error');
+      return;
+    }
     setIsSubmittingDispatch(true);
     try {
       const headers: Record<string, string> = getAuthHeaders();
-
       const targetId = dispatchTargetJob.parentJobCardId || dispatchTargetJob.id;
+      const targetCat = getCardCategory(dispatchTargetJob);
       const res = await fetch(`${getApiBaseUrl()}/dispatches`, {
         method: 'POST',
         headers,
         body: JSON.stringify({
           ...dispatchForm,
           jobCardId: targetId,
-          expectedCategory: activeCategory,
-          category: activeCategory,
-          dispatchedQty: Number(dispatchForm.dispatchedQty),
+          expectedCategory: targetCat,
+          category: targetCat,
+          destination: String(dispatchForm.destination || '').trim(),
+          trackingLrNo: String(dispatchForm.trackingLrNo || '').trim().toUpperCase(),
+          courierName: String(dispatchForm.courierName || '').trim(),
+          vehicleNo: String(dispatchForm.vehicleNo || '').trim().toUpperCase(),
+          dispatchedQty: qtyToDispatch,
         }),
       });
 
@@ -2042,6 +2103,7 @@ export default function JobCardsPage() {
         showToast(`🚚 Gate Pass created & Job Card ${dispatchTargetJob.jobCardNo} marked as Dispatched!`, 'success');
         setIsDispatchModalOpen(false);
         setDispatchTargetJob(null);
+        forceFreshOnNextPoll.current = true;
         await fetchBackendJobCards();
       } else {
         const errData = await res.json().catch(() => ({}));
@@ -2103,12 +2165,12 @@ export default function JobCardsPage() {
 
   const handleUpdateDelivery = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedDispatchForDelivery) return;
+    if (!selectedDispatchForDelivery?.id) return;
     setIsSubmittingDelivery(true);
     try {
       const headers: Record<string, string> = getAuthHeaders();
 
-      const res = await fetch(`${getApiBaseUrl()}/dispatches/${selectedDispatchForDelivery.id}/confirm-delivery`, {
+      const res = await fetch(`${getApiBaseUrl()}/dispatches/${encodeURIComponent(selectedDispatchForDelivery.id)}/confirm-delivery`, {
         method: 'PATCH',
         headers,
         body: JSON.stringify({ ...deliveryForm, expectedCategory: activeCategory }),
@@ -2118,6 +2180,7 @@ export default function JobCardsPage() {
         showToast(`✅ Delivery confirmed for Dispatch ${selectedDispatchForDelivery.dispatchNo || 'Record'}!`, 'success');
         setIsDeliveryModalOpen(false);
         setSelectedDispatchForDelivery(null);
+        forceFreshOnNextPoll.current = true;
         await fetchBackendJobCards();
       } else {
         const errData = await res.json().catch(() => ({}));
@@ -2196,6 +2259,7 @@ export default function JobCardsPage() {
         const headers: Record<string, string> = {
           'Content-Type': 'application/json',
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          ...(activeCategory ? { 'X-Active-Category': activeCategory } : {}),
         };
         const launchPayload = JSON.stringify({
           expectedCategory: activeCategory,
@@ -2310,11 +2374,28 @@ export default function JobCardsPage() {
     const stageOneName = selectedFlowStages[0] || PF01_STAGES[0];
 
     const authCtx = getActiveAuthContext();
-    const jcNo = (launchForm.jobCardNo || `26-27-${Math.floor(1000 + Math.random() * 9000)}`).trim().toUpperCase();
+    const jcNo = (launchForm.jobCardNo || '').trim().toUpperCase();
     const upperCustomerPartNo = (launchForm.customerPartNo || '').trim().toUpperCase();
     const upperRfePartCode = (launchForm.rfePartCode || '').trim().toUpperCase();
     const upperCustomerCode = (launchForm.customerCode || '').trim().toUpperCase();
     const totalPcb = Number(launchForm.totalPcbQty) || 0;
+
+    if (!jcNo) {
+      showToast('Please enter a valid Job Card No.', 'error');
+      return;
+    }
+    if (!upperCustomerCode) {
+      showToast('Please enter Customer Code.', 'error');
+      return;
+    }
+    if (!upperCustomerPartNo) {
+      showToast('Please enter Customer Part No.', 'error');
+      return;
+    }
+    if (!Number.isFinite(totalPcb) || totalPcb <= 0) {
+      showToast('Please enter a valid Total Quantity (PCBs) greater than 0.', 'error');
+      return;
+    }
     const lenMm = Number(launchForm.lengthMm) || 0;
     const widMm = Number(launchForm.widthMm) || 0;
     const areaPerPcb = lenMm > 0 && widMm > 0 ? (lenMm * widMm) / 1_000_000 : 0;
@@ -2323,7 +2404,11 @@ export default function JobCardsPage() {
         ? Number((areaPerPcb * totalPcb).toFixed(2))
         : Number(launchForm.custPnlAreaSqm) || Number(launchForm.prodPnlAreaSqm) || 0;
     const pcbSizeStr = lenMm > 0 && widMm > 0 ? `${lenMm} X ${widMm} MM` : '';
-    const launchIsoDate = launchForm.launchDate ? new Date(launchForm.launchDate).toISOString() : new Date().toISOString();
+    const parsedLaunchDate = launchForm.launchDate ? new Date(launchForm.launchDate) : null;
+    const launchIsoDate =
+      parsedLaunchDate && !isNaN(parsedLaunchDate.getTime())
+        ? parsedLaunchDate.toISOString()
+        : new Date().toISOString();
 
     // Validate pre-splits if enabled
     let subJobCardsList: SubJobCard[] = [];
@@ -2379,9 +2464,16 @@ export default function JobCardsPage() {
     }
 
     // Check if updating an existing card instead of creating duplicate
-    const existingIndex = jobCards.findIndex(
-      (j) => (editingCardId && j.id === editingCardId) || j.jobCardNo === jcNo
-    );
+    const isEditMode = Boolean(editingCardId);
+    const existingIndex = isEditMode
+      ? jobCards.findIndex(
+        (j) =>
+          j.id === editingCardId ||
+          j.parentJobCardId === editingCardId
+      )
+      : jobCards.findIndex(
+        (j) => (j.jobCardNo || '').trim().toUpperCase() === jcNo
+      );
 
     if (existingIndex !== -1) {
       const existing = jobCards[existingIndex];
@@ -2391,14 +2483,16 @@ export default function JobCardsPage() {
 
       const preservedSubCards = (launchForm.enablePreSplit && launchForm.customSplits.length > 0)
         ? subJobCardsList
-        : (existing.subJobCards && existing.subJobCards.length > 0
-          ? existing.subJobCards.map((s) => ({
-            ...s,
-            totalPcbQty: totalPcb,
-            qty: s.qty || totalPcb,
-            status: finalStatus as any,
-          }))
-          : subJobCardsList);
+        : (existing.subJobCards && existing.subJobCards.length > 1
+          ? existing.subJobCards
+          : existing.subJobCards && existing.subJobCards.length === 1
+            ? existing.subJobCards.map((s) => ({
+              ...s,
+              totalPcbQty: totalPcb,
+              qty: totalPcb,
+              status: finalStatus as any,
+            }))
+            : subJobCardsList);
 
       const updatedJobCard: JobCard = {
         ...existing,
@@ -2464,8 +2558,11 @@ export default function JobCardsPage() {
         }
 
         pinnedJobCardNo.current = jcNo;
-        setHighlightedCardNo(jcNo);
-        if (!editingCardId) {
+        if (isEditMode) {
+          setExistingCardAlert(null);
+          setHighlightedCardNo(null);
+        } else {
+          setHighlightedCardNo(jcNo);
           setExistingCardAlert(jcNo);
         }
         setStatusRadio('All');
@@ -2474,10 +2571,10 @@ export default function JobCardsPage() {
         setCurrentPage(1);
         setJobCards((prev) => {
           const rest = prev.filter((_, idx) => idx !== existingIndex);
-          return [{ ...updatedJobCard, isAlreadyExisting: !editingCardId }, ...rest];
+          return [{ ...updatedJobCard, isAlreadyExisting: !isEditMode }, ...rest];
         });
-        saveJobCardsToStorage([{ ...updatedJobCard, isAlreadyExisting: !editingCardId }, ...jobCards.filter((_, idx) => idx !== existingIndex)]);
-        if (!editingCardId) {
+        saveJobCardsToStorage([{ ...updatedJobCard, isAlreadyExisting: !isEditMode }, ...jobCards.filter((_, idx) => idx !== existingIndex)]);
+        if (!isEditMode) {
           showToast(`⚠️ Job Card #${jcNo} already exists! Showing existing card at the top.`, 'info');
         } else {
           showToast(`Job Card ${jcNo} updated successfully!`, 'success');
@@ -2830,10 +2927,17 @@ export default function JobCardsPage() {
             if (errData?.message) errorMsg = typeof errData.message === 'string' ? errData.message : JSON.stringify(errData.message);
           } catch { }
           showToast(`Stage Move Error: ${errorMsg}`, 'error');
+          forceFreshOnNextPoll.current = true;
           await fetchBackendJobCards();
         }
       } catch (err: any) {
-        console.warn('Backend stage move sync in background skipped or offline', err);
+        inFlightMovements.current.delete(cardId);
+        inFlightMovements.current.delete(subCardNo);
+        inFlightMovements.current.delete(cardNo);
+        console.warn('Backend stage move sync failed:', err);
+        showToast('Network error during stage movement. Refreshing state...', 'error');
+        forceFreshOnNextPoll.current = true;
+        await fetchBackendJobCards();
       }
     })();
   };
@@ -2857,7 +2961,7 @@ export default function JobCardsPage() {
     );
 
     const movedPcb = currentPcb - rejectPcb;
-    const unitArea = currentPcb > 0 ? currentArea / currentPcb : 0.2;
+    const unitArea = currentPcb > 0 ? currentArea / currentPcb : 0;
     const movedArea = Number((movedPcb * unitArea).toFixed(2));
     const rejectArea = Number((rejectPcb * unitArea).toFixed(2));
 
@@ -2878,26 +2982,45 @@ export default function JobCardsPage() {
         : normalizeStageIndex(selectedMovementJob.currentStageName);
 
     const nextIndex = currentIdx + 1;
-    // Already at last stage of this flow → mark COMPLETED
+    // Already at last stage of this flow → record final movement (including any rejection) & mark COMPLETED
     if (nextIndex >= selFlowStages.length) {
       const lastStageName = selFlowStages[selFlowStages.length - 1] || '20. PACKING';
       const lastStageIdx = Math.max(0, selFlowStages.length - 1);
+      const finalTargetId = selectedMovementJob.id;
+      const finalSubNo = selectedMovementJob.subJobCardNo || selectedMovementJob.jobCardNo;
+      const finalJobCardNo = selectedMovementJob.jobCardNo;
+      const finalStageName = selectedMovementJob.currentStageName;
+      inFlightMovements.current.set(finalTargetId, { stageIdx: lastStageIdx, stageName: lastStageName, timestamp: Date.now() });
       void (async () => {
         try {
           const { userId, userEmail, userName } = getActiveAuthContext();
-          const id = encodeURIComponent(selectedMovementJob.id || selectedMovementJob.subJobCardNo || selectedMovementJob.jobCardNo);
+          const id = encodeURIComponent(finalTargetId || finalSubNo || finalJobCardNo);
           const res = await fetch(`${getApiBaseUrl()}/job-cards/${id}/move-stage`, {
             method: 'POST',
             headers: getAuthHeaders(),
-            body: JSON.stringify({ status: 'COMPLETED', expectedCategory: activeCategory, jobCardNo: selectedMovementJob.jobCardNo, userId, userEmail, userName }),
+            body: JSON.stringify({
+              expectedCategory: activeCategory,
+              cardId: finalTargetId,
+              subJobCardNo: finalSubNo,
+              jobCardNo: finalJobCardNo,
+              currentStageName: finalStageName,
+              rejectPcbQty: rejectPcb,
+              remark: effectiveRemarks,
+              remarkType: rejectPcb > 0 ? 'REJECTION' : 'FULL_MOVEMENT',
+              userId,
+              userEmail,
+              userName,
+            }),
           });
+          inFlightMovements.current.delete(finalTargetId);
           if (!res.ok) {
             const errData = await res.json().catch(() => ({}));
             showToast(errData?.message || `Failed to complete Job Card (${res.status})`, 'error');
-            forceFreshOnNextPoll.current = true;
-            await fetchBackendJobCards();
           }
+          forceFreshOnNextPoll.current = true;
+          await fetchBackendJobCards();
         } catch {
+          inFlightMovements.current.delete(finalTargetId);
           showToast('Network error while completing Job Card. Refreshing...', 'error');
           forceFreshOnNextPoll.current = true;
           await fetchBackendJobCards();
@@ -2905,13 +3028,36 @@ export default function JobCardsPage() {
       })();
       setJobCards((prev) => {
         const updated: JobCard[] = prev.map((j) =>
-          j.id === selectedMovementJob.id ? { ...j, status: 'COMPLETED' as const, currentStageName: lastStageName, currentStageIndex: lastStageIdx } : j
+          j.id === finalTargetId
+            ? {
+              ...j,
+              status: 'COMPLETED' as const,
+              currentStageName: lastStageName,
+              currentStageIndex: lastStageIdx,
+              totalPcbQty: movedPcb,
+              custPnlQty: movedPcb,
+              prodPnlQty: Math.ceil(movedPcb / 4),
+              custPnlAreaSqm: movedArea,
+              prodPnlAreaSqm: movedArea,
+              rejectedPcbQty: (j.rejectedPcbQty || 0) + rejectPcb,
+              rejectedAreaSqm: Number(((j.rejectedAreaSqm || 0) + rejectArea).toFixed(2)),
+            }
+            : j
         );
         saveJobCardsToStorage(updated);
         return updated;
       });
-      showToast(`✅ Job Card ${selectedMovementJob.jobCardNo} COMPLETED — all ${selFlowStages.length} stages done!`, 'success');
+      showToast(
+        rejectPcb > 0
+          ? `✅ Job Card ${finalJobCardNo} COMPLETED (${movedPcb} passed, ${rejectPcb} rejected) — all ${selFlowStages.length} stages done!`
+          : `✅ Job Card ${finalJobCardNo} COMPLETED — all ${selFlowStages.length} stages done!`,
+        'success'
+      );
       setSelectedMovementJob(null);
+      setFullMoveRemarks('');
+      setFullMoveRejectQty(0);
+      setHasRejectionInMovement(false);
+      setFullMoveRemarkType('Clear Movement');
       return;
     }
 
@@ -3078,19 +3224,23 @@ export default function JobCardsPage() {
             if (errData?.message) errorMsg = typeof errData.message === 'string' ? errData.message : JSON.stringify(errData.message);
           } catch { }
           showToast(`Stage Move Error: ${errorMsg}`, 'error');
+          forceFreshOnNextPoll.current = true;
           await fetchBackendJobCards();
         }
       } catch (err: any) {
         inFlightMovements.current.delete(targetSubId);
         inFlightMovements.current.delete(targetSubNo);
         inFlightMovements.current.delete(jobCardNo);
-        console.warn('Backend stage move sync in background skipped or offline', err);
+        console.warn('Backend stage move sync failed:', err);
+        showToast('Network error during stage movement. Refreshing state...', 'error');
+        forceFreshOnNextPoll.current = true;
+        await fetchBackendJobCards();
       }
     })();
   };
 
-  // Mark Job Card as Completed
-  const handleMarkAsCompleted = (jobCardId: string) => {
+  // Mark Job Card as Completed (supports Direct Complete from any intermediate stage for authorized roles — awaits server confirmation!)
+  const handleMarkAsCompleted = async (jobCardId: string) => {
     const targetId = jobCardId || selectedMovementJob?.id || '';
     const targetCardNo = selectedMovementJob?.jobCardNo || '';
     const targetCardObj = selectedMovementJob || jobCards.find((j) => j.id === targetId || j.jobCardNo === targetId);
@@ -3108,60 +3258,96 @@ export default function JobCardsPage() {
     const completedIdx = Math.max(0, targetFlowStages.length - 1);
     const completedName = targetFlowStages[completedIdx] || PF01_STAGES[PF01_STAGES.length - 1];
 
-    // 1. INSTANT OPTIMISTIC UI & STORAGE UPDATE (scoped strictly to target lot!)
+    // Check if completing directly from an intermediate stage
+    let isDirectComplete = false;
+    if (targetCardObj) {
+      const currIdx = isFlowScopedComp
+        ? resolveStageIndexInFlow(targetFlowStages, targetCardObj.currentStageName, targetCardObj.currentStageIndex ?? 0)
+        : (targetCardObj.currentStageIndex !== undefined && targetCardObj.currentStageIndex >= 0
+          ? targetCardObj.currentStageIndex
+          : normalizeStageIndex(targetCardObj.currentStageName));
+      isDirectComplete = currIdx < completedIdx;
+      if (isDirectComplete) {
+        const confirmed = window.confirm(
+          `Job Card #${targetCardNo || targetCardObj.jobCardNo} is currently at "${targetCardObj.currentStageName}".\n\nDirectly skip remaining stages and mark this lot COMPLETED & Ready for Dispatch?`,
+        );
+        if (!confirmed) return;
+      }
+    }
+
+    // Prevent double-clicks while request is in flight
+    if (inFlightMovements.current.has(targetId)) return;
     inFlightMovements.current.set(targetId, { stageIdx: completedIdx, stageName: completedName, timestamp: Date.now() });
 
-    let updatedList: JobCard[] = [];
-    setJobCards((prev) => {
-      updatedList = prev.map((j) => {
-        if (j.id === targetId || (!targetId && j.jobCardNo === targetCardNo)) {
-          return {
-            ...j,
-            status: 'COMPLETED',
-            currentStageIndex: completedIdx,
-            currentStageName: completedName,
-            completedAt: new Date().toISOString(),
-            isNewlyCreated: false,
-          };
-        }
-        return j;
+    try {
+      const { userId, userEmail, userName } = getActiveAuthContext();
+      const primaryTarget = encodeURIComponent(targetId || targetCardNo);
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 15000);
+
+      const res = await fetch(`${getApiBaseUrl()}/job-cards/${primaryTarget}/move-stage`, {
+        method: 'POST',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({
+          status: 'COMPLETED',
+          allowDirectComplete: isDirectComplete,
+          expectedCategory: activeCategory,
+          jobCardNo: targetCardNo,
+          subJobCardNo: targetCardObj?.subJobCardNo || targetCardNo,
+          remark: isDirectComplete
+            ? `Direct completion & Ready for Dispatch from "${targetCardObj?.currentStageName || 'intermediate stage'}"`
+            : undefined,
+          userId,
+          userEmail,
+          userName,
+        }),
+        signal: controller.signal,
       });
-      saveJobCardsToStorage(updatedList);
-      return updatedList;
-    });
+      clearTimeout(timeoutId);
 
-    // 2. CLOSE MODAL IMMEDIATELY
-    setSelectedMovementJob(null);
-    showToast(`Job Card ${targetCardNo || targetId} marked as COMPLETED & Ready for Dispatch!`, 'success');
-
-    // 3. BACKGROUND SYNC TO BACKEND WITH ROLLBACK ON FAILURE
-    (async () => {
-      try {
-        const primaryTarget = encodeURIComponent(targetId || targetCardNo);
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 15000);
-
-        const res = await fetch(`${getApiBaseUrl()}/job-cards/${primaryTarget}/move-stage`, {
-          method: 'POST',
-          headers: getAuthHeaders(),
-          body: JSON.stringify({ status: 'COMPLETED', expectedCategory: activeCategory, jobCardNo: targetCardNo }),
-          signal: controller.signal,
-        });
-        clearTimeout(timeoutId);
-        if (!res.ok) {
-          const errData = await res.json().catch(() => ({}));
-          inFlightMovements.current.delete(targetId);
-          showToast(errData?.message || `Failed to complete Job Card (${res.status})`, 'error');
-          forceFreshOnNextPoll.current = true;
-          await fetchBackendJobCards();
-        }
-      } catch {
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
         inFlightMovements.current.delete(targetId);
-        showToast('Network error while completing Job Card. Refreshing...', 'error');
+        showToast(errData?.message || `Failed to complete Job Card (${res.status})`, 'error');
         forceFreshOnNextPoll.current = true;
         await fetchBackendJobCards();
+        return;
       }
-    })();
+
+      // Only update UI & show success AFTER server confirms completion
+      setJobCards((prev) => {
+        const updatedList: JobCard[] = prev.map((j) => {
+          if (j.id === targetId || (!targetId && j.jobCardNo === targetCardNo)) {
+            return {
+              ...j,
+              status: 'COMPLETED',
+              currentStageIndex: completedIdx,
+              currentStageName: completedName,
+              completedAt: new Date().toISOString(),
+              isNewlyCreated: false,
+            };
+          }
+          return j;
+        });
+        saveJobCardsToStorage(updatedList);
+        return updatedList;
+      });
+      setSelectedMovementJob(null);
+      inFlightMovements.current.delete(targetId);
+      showToast(
+        isDirectComplete
+          ? `Job Card ${targetCardNo || targetId} directly COMPLETED & Ready for Dispatch!`
+          : `Job Card ${targetCardNo || targetId} marked as COMPLETED & Ready for Dispatch!`,
+        'success',
+      );
+      forceFreshOnNextPoll.current = true;
+      await fetchBackendJobCards();
+    } catch {
+      inFlightMovements.current.delete(targetId);
+      showToast('Network error while completing Job Card. Please try again.', 'error');
+      forceFreshOnNextPoll.current = true;
+      await fetchBackendJobCards();
+    }
   };
 
   // Partial / Uncompleted Movement (Split)
@@ -3199,8 +3385,8 @@ export default function JobCardsPage() {
     const nextStage = partialFlowStages[nextIndex];
     const remainingPcb = masterPcb - parsedMoveQty;
     const totalArea = selectedMovementJob.custPnlAreaSqm || selectedMovementJob.prodPnlAreaSqm || 0;
-    const movedArea = Number(((parsedMoveQty * totalArea) / masterPcb).toFixed(2));
-    const remArea = Number(((remainingPcb * totalArea) / masterPcb).toFixed(2));
+    const movedArea = masterPcb > 0 ? Number(((parsedMoveQty * totalArea) / masterPcb).toFixed(2)) : 0;
+    const remArea = masterPcb > 0 ? Number(((remainingPcb * totalArea) / masterPcb).toFixed(2)) : 0;
     const effectiveReason = incompletePendingReason === 'Other / Custom Pending Reason' ? (incompleteCustomReason || 'Pending PCB Work') : incompletePendingReason;
 
     const baseJc = selectedMovementJob.jobCardNo;
@@ -3410,7 +3596,8 @@ export default function JobCardsPage() {
     const totalCustPnl = cardsToExport.reduce((sum, j) => sum + (j.custPnlQty || 0), 0);
     const totalPcb = cardsToExport.reduce((sum, j) => sum + (j.totalPcbQty || 0), 0);
     const totalRej = cardsToExport.reduce((sum, j) => sum + (j.rejectedPcbQty || 0), 0);
-    const totalSqm = cardsToExport.reduce((sum, j) => sum + (j.prodPnlAreaSqm || 0), 0);
+    const totalRejSqm = cardsToExport.reduce((sum, j) => sum + Number(j.rejectedAreaSqm || 0), 0);
+    const totalSqm = cardsToExport.reduce((sum, j) => sum + Number(j.custPnlAreaSqm || j.prodPnlAreaSqm || 0), 0);
     const scopeLabel = resolvedScope === 'ALL' ? 'ALL FLOWS (D + S + M)' : `${resolvedScope} NUMBER FLOW`;
 
     const formatDisplayDate = (dStr?: string) => {
@@ -3464,14 +3651,14 @@ export default function JobCardsPage() {
         <table>
           <!-- Report Header Banner -->
           <tr>
-            <th colspan="16" class="title-row">R.F. ELECTRO TECH ERP — PRODUCTION WIP REPORT (${scopeLabel})</th>
+            <th colspan="17" class="title-row">R.F. ELECTRO TECH ERP — PRODUCTION WIP REPORT (${scopeLabel})</th>
           </tr>
           <tr>
-            <td colspan="16" class="subtitle-row">
-              Generated Date: ${exportDateStr} &nbsp;|&nbsp; Flow Scope: ${scopeLabel} &nbsp;|&nbsp; Total Active Jobs: ${cardsToExport.length} &nbsp;|&nbsp; Total WIP Quantity: ${totalPnl} PNL (${totalPcb} PCBs) &nbsp;|&nbsp; Total Floor Area: ${totalSqm.toFixed(2)} Sqm
+            <td colspan="17" class="subtitle-row">
+              Generated Date: ${exportDateStr} &nbsp;|&nbsp; Flow Scope: ${scopeLabel} &nbsp;|&nbsp; Total Active Jobs: ${cardsToExport.length} &nbsp;|&nbsp; Total WIP Quantity: ${totalPnl} PNL (${totalPcb} PCBs) &nbsp;|&nbsp; Total Floor Area: ${totalSqm.toFixed(2)} Sqm &nbsp;|&nbsp; Rejected: ${totalRej} PCBs (${totalRejSqm.toFixed(2)} Sqm)
             </td>
           </tr>
-          <tr><td colspan="16" style="height: 10px;"></td></tr>
+          <tr><td colspan="17" style="height: 10px;"></td></tr>
 
           <!-- Column Titles -->
           <thead>
@@ -3487,6 +3674,7 @@ export default function JobCardsPage() {
               <th class="header-cell" style="width: 100px;">Cust PNL Qty</th>
               <th class="header-cell" style="width: 110px;">Total PCB Qty</th>
               <th class="header-cell" style="width: 100px;">Rej PCBs</th>
+              <th class="header-cell" style="width: 110px;">Rej Area (Sqm)</th>
               <th class="header-cell" style="width: 110px;">WIP Area (Sqm)</th>
               <th class="header-cell" style="width: 160px;">Current Process Stage</th>
               <th class="header-cell" style="width: 120px;">Job Status</th>
@@ -3540,7 +3728,8 @@ export default function JobCardsPage() {
           <td class="data-cell text-right font-mono" style="mso-number-format:'\\#\\,\\#\\#0';">${j.custPnlQty || 0}</td>
           <td class="data-cell text-right font-mono" style="mso-number-format:'\\#\\,\\#\\#0';">${j.totalPcbQty || 0}</td>
           <td class="data-cell text-right font-mono" style="mso-number-format:'\\#\\,\\#\\#0'; color: ${j.rejectedPcbQty ? '#e11d48' : '#64748b'}; font-weight: bold;">${j.rejectedPcbQty || 0}</td>
-          <td class="data-cell text-right font-mono" style="mso-number-format:'0\\.00';">${(j.prodPnlAreaSqm || 0).toFixed(2)} Sqm</td>
+          <td class="data-cell text-right font-mono" style="mso-number-format:'0\\.00'; color: ${j.rejectedAreaSqm ? '#e11d48' : '#64748b'};">${Number(j.rejectedAreaSqm || 0).toFixed(2)} Sqm</td>
+          <td class="data-cell text-right font-mono" style="mso-number-format:'0\\.00';">${Number(j.custPnlAreaSqm || j.prodPnlAreaSqm || 0).toFixed(2)} Sqm</td>
           <td class="data-cell text-center font-mono">${escHtml(stageDisplay)}</td>
           <td class="data-cell text-center">${statusBadge}</td>
           <td class="data-cell text-center font-mono">${j.subJobCards?.length || 1} Lot(s)</td>
@@ -3557,6 +3746,7 @@ export default function JobCardsPage() {
             <td class="data-cell text-right font-mono" style="font-weight: bold; background-color: #f1f5f9;">${totalCustPnl} PNL</td>
             <td class="data-cell text-right font-mono" style="font-weight: bold; background-color: #f1f5f9;">${totalPcb} PCB</td>
             <td class="data-cell text-right font-mono" style="font-weight: bold; background-color: #f1f5f9;">${totalRej} PCB</td>
+            <td class="data-cell text-right font-mono" style="font-weight: bold; background-color: #f1f5f9;">${totalRejSqm.toFixed(2)} Sqm</td>
             <td class="data-cell text-right font-mono" style="font-weight: bold; background-color: #f1f5f9;">${totalSqm.toFixed(2)} Sqm</td>
             <td colspan="4" class="data-cell text-left" style="background-color: #f1f5f9; font-size: 9pt; color: #64748b;">${cardsToExport.length} Active Master Job Cards</td>
           </tr>
@@ -3645,6 +3835,7 @@ export default function JobCardsPage() {
     const isLegacyPackStage = jcCat === 'D' && (jc.currentStage === 'PF01-PACK' || jc.currentStage === 'PACKING');
     return (
       jc.status === 'COMPLETED' ||
+      jc.status === 'READY_FOR_DISPATCH' ||
       jc.status === 'DISPATCHED' ||
       jc.status === 'DELIVERED' ||
       isLegacyPackStage ||
@@ -3707,7 +3898,7 @@ export default function JobCardsPage() {
 
   // Filtered Cards based on per-column filters, global search, and radio status
   const filteredCards = scopedCards.filter((jc) => {
-    const matchesWip = !colFilters.wipNo || jc.jobCardNo.toLowerCase().includes(colFilters.wipNo.toLowerCase());
+    const matchesWip = !colFilters.wipNo || (jc.jobCardNo || '').toLowerCase().includes(colFilters.wipNo.toLowerCase()) || (jc.subJobCardNo || '').toLowerCase().includes(colFilters.wipNo.toLowerCase());
     const matchesProduct = !colFilters.product || jc.customerPartNo?.toLowerCase().includes(colFilters.product.toLowerCase());
     const matchesCode = !colFilters.productCode || jc.rfePartCode?.toLowerCase().includes(colFilters.productCode.toLowerCase());
     const matchesCust = !colFilters.customer || jc.customerCode?.toLowerCase().includes(colFilters.customer.toLowerCase());
@@ -3731,7 +3922,7 @@ export default function JobCardsPage() {
       }
     }
 
-    const matchesPriority = !colFilters.priority || jc.priority.toLowerCase().includes(colFilters.priority.toLowerCase());
+    const matchesPriority = !colFilters.priority || (jc.priority || '').toLowerCase().includes(colFilters.priority.toLowerCase());
     const matchesPndg = !colFilters.pndg || String(jc.totalPcbQty || jc.custPnlQty || '').includes(colFilters.pndg);
     const matchesRejection = !colFilters.rejection || String(jc.rejectedPcbQty || 0).includes(colFilters.rejection);
     const matchesLaunch = !colFilters.launch || formatDateDisplay(jc.launchedAt || jc.createdAt).toLowerCase().includes(colFilters.launch.toLowerCase()) || String(jc.launchedAt || jc.createdAt || '').toLowerCase().includes(colFilters.launch.toLowerCase());
@@ -3744,7 +3935,7 @@ export default function JobCardsPage() {
 
     const matchesGlobal =
       !globalSearch ||
-      jc.jobCardNo.toLowerCase().includes(globalSearch.toLowerCase()) ||
+      (jc.jobCardNo || '').toLowerCase().includes(globalSearch.toLowerCase()) ||
       (jc.customerPartNo || '').toLowerCase().includes(globalSearch.toLowerCase()) ||
       (jc.rfePartCode || '').toLowerCase().includes(globalSearch.toLowerCase()) ||
       (jc.customerCode || '').toLowerCase().includes(globalSearch.toLowerCase()) ||
@@ -3787,7 +3978,7 @@ export default function JobCardsPage() {
   }, [scopedCards]);
   const activePnlCount = scopedCards.reduce((acc, j) => acc + (j.prodPnlQty || 0), 0);
   const activePcbCount = scopedCards.reduce((acc, j) => acc + Number(j.totalPcbQty ?? j.custPnlQty ?? (j.prodPnlQty || 0) * 4), 0);
-  const activeSqmArea = scopedCards.reduce((acc, j) => acc + (j.prodPnlAreaSqm || 0), 0);
+  const activeSqmArea = scopedCards.reduce((acc, j) => acc + Number(j.custPnlAreaSqm || j.prodPnlAreaSqm || 0), 0);
 
   const overdueCards = React.useMemo(() => scopedCards.filter(isCardOverdue), [scopedCards, isCardOverdue]);
   const overdueCount = overdueCards.length;
@@ -3970,15 +4161,12 @@ export default function JobCardsPage() {
   const readyToDispatchCards = React.useMemo(() => {
     return jobCards.filter((jc) => {
       if (getCardCategory(jc) !== activeCategory) return false;
-      const isComp =
-        jc.status === 'COMPLETED' ||
-        jc.currentStage === 'PF01-PACK' ||
-        jc.currentStage === 'PACKING';
+      const isComp = isCardCompleted(jc);
       const hasDisp = jc.dispatches && jc.dispatches.length > 0;
       const isDispOrDeliv = jc.status === 'DISPATCHED' || jc.status === 'DELIVERED';
       return isComp && !hasDisp && !isDispOrDeliv;
     });
-  }, [jobCards, activeCategory]);
+  }, [jobCards, activeCategory, isCardCompleted]);
   const readyToDispatchCount = readyToDispatchCards.length;
   const readyToDispatchPcb = React.useMemo(
     () => readyToDispatchCards.reduce((acc, jc) => acc + Number(jc.totalPcbQty ?? jc.custPnlQty ?? (jc.prodPnlQty || 0) * 4), 0),
@@ -4108,425 +4296,425 @@ export default function JobCardsPage() {
           </div>
         </div>
 
-      {/* Collapsible Dashboard Panel Body (Closed by default — opens when user clicks the top-right arrow) */}
-      {isDashboardPanelOpen && (
-      <div className="space-y-4 pt-3 border-t border-slate-100 animate-in fade-in duration-200">
-      {/* ── INDEPENDENT D / S / M CATEGORY WORKFLOW SELECTOR ── */}
-      <div className="bg-slate-50/70 border border-slate-200/90 rounded-2xl p-2.5 sm:p-3 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-        <div className="flex items-center gap-2 px-1">
-          <Workflow className="w-4 h-4 text-slate-700 shrink-0" />
-          <span className="text-xs font-extrabold text-slate-800 uppercase tracking-wider">
-            Job Card Category Workflow
-          </span>
-        </div>
-        <div className="grid grid-cols-3 sm:flex sm:items-center gap-1.5 sm:gap-2">
-          {(lockedCategory ? [lockedCategory] : (['D', 'S', 'M'] as JobCategory[])).map((cat) => {
-            const meta = JOB_CATEGORY_META[cat];
-            const isSelected = activeCategory === cat;
-            const countVal = activeSectionTab === 'COMPLETED_DISPATCH' ? categoryCounts[cat].completed : categoryCounts[cat].active;
-            return (
-              <button
-                key={cat}
-                type="button"
-                onClick={() => {
-                  setActiveCategory(cat);
-                  setCurrentPage(1);
-                }}
-                className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer border ${isSelected
-                  ? meta.activeTabClass
-                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-                  }`}
-              >
-                <span className="font-mono font-black">{cat}</span>
-                <span className="hidden sm:inline">{meta.shortLabel} Flow</span>
-                <span
-                  className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono font-black ${isSelected ? 'bg-white/20 text-white' : 'bg-slate-200 text-slate-700'
+        {/* Collapsible Dashboard Panel Body (Closed by default — opens when user clicks the top-right arrow) */}
+        {isDashboardPanelOpen && (
+          <div className="space-y-4 pt-3 border-t border-slate-100 animate-in fade-in duration-200">
+            {/* ── INDEPENDENT D / S / M CATEGORY WORKFLOW SELECTOR ── */}
+            <div className="bg-slate-50/70 border border-slate-200/90 rounded-2xl p-2.5 sm:p-3 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2 px-1">
+                <Workflow className="w-4 h-4 text-slate-700 shrink-0" />
+                <span className="text-xs font-extrabold text-slate-800 uppercase tracking-wider">
+                  Job Card Category Workflow
+                </span>
+              </div>
+              <div className="grid grid-cols-3 sm:flex sm:items-center gap-1.5 sm:gap-2">
+                {(lockedCategory ? [lockedCategory] : (['D', 'S', 'M'] as JobCategory[])).map((cat) => {
+                  const meta = JOB_CATEGORY_META[cat];
+                  const isSelected = activeCategory === cat;
+                  const countVal = activeSectionTab === 'COMPLETED_DISPATCH' ? categoryCounts[cat].completed : categoryCounts[cat].active;
+                  return (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => {
+                        setActiveCategory(cat);
+                        setCurrentPage(1);
+                      }}
+                      className={`px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer border ${isSelected
+                        ? meta.activeTabClass
+                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                        }`}
+                    >
+                      <span className="font-mono font-black">{cat}</span>
+                      <span className="hidden sm:inline">{meta.shortLabel} Flow</span>
+                      <span
+                        className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono font-black ${isSelected ? 'bg-white/20 text-white' : 'bg-slate-200 text-slate-700'
+                          }`}
+                      >
+                        {countVal}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* ── SECTION SWITCHER TABS (Clean 2-Col Segmented Control on Mobile, Inline Flex on Desktop) ── */}
+            <div className="bg-white p-2 sm:p-2.5 rounded-2xl border border-slate-200/90 shadow-2xs">
+              <div className="grid grid-cols-2 sm:flex sm:items-center gap-1.5 sm:gap-2">
+                <button
+                  onClick={() => setActiveSectionTab('PRODUCTION')}
+                  className={`w-full sm:w-auto px-2.5 sm:px-4 py-2 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 sm:gap-2 transition-all cursor-pointer ${activeSectionTab === 'PRODUCTION'
+                    ? 'bg-blue-600 text-white shadow-xs ring-2 ring-blue-600/20'
+                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200/70 border border-slate-200'
                     }`}
                 >
-                  {countVal}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* ── SECTION SWITCHER TABS (Clean 2-Col Segmented Control on Mobile, Inline Flex on Desktop) ── */}
-      <div className="bg-white p-2 sm:p-2.5 rounded-2xl border border-slate-200/90 shadow-2xs">
-        <div className="grid grid-cols-2 sm:flex sm:items-center gap-1.5 sm:gap-2">
-          <button
-            onClick={() => setActiveSectionTab('PRODUCTION')}
-            className={`w-full sm:w-auto px-2.5 sm:px-4 py-2 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 sm:gap-2 transition-all cursor-pointer ${activeSectionTab === 'PRODUCTION'
-              ? 'bg-blue-600 text-white shadow-xs ring-2 ring-blue-600/20'
-              : 'bg-slate-100 text-slate-600 hover:bg-slate-200/70 border border-slate-200'
-              }`}
-          >
-            <Factory className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-            <span className="sm:hidden">Active WIP</span>
-            <span className="hidden sm:inline">Active Production WIP</span>
-            <span
-              className={`px-1.5 sm:px-2 py-0.5 rounded-full text-[10px] font-mono font-black ${activeSectionTab === 'PRODUCTION'
-                ? 'bg-blue-800/80 text-blue-100'
-                : 'bg-slate-200 text-slate-700'
-                }`}
-            >
-              {inProgressCount}
-            </span>
-          </button>
-
-          {!isOperatorUser && (
-            <button
-              onClick={() => setActiveSectionTab('COMPLETED_DISPATCH')}
-              className={`w-full sm:w-auto px-2.5 sm:px-4 py-2 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 sm:gap-2 transition-all cursor-pointer ${activeSectionTab === 'COMPLETED_DISPATCH'
-                ? 'bg-emerald-600 text-white shadow-xs ring-2 ring-emerald-600/20'
-                : 'bg-slate-100 text-slate-600 hover:bg-slate-200/70 border border-slate-200'
-                }`}
-            >
-              <Truck className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-              <span className="sm:hidden">Dispatch Hub</span>
-              <span className="hidden sm:inline">Completed & Dispatch Hub</span>
-              <span
-                className={`px-1.5 sm:px-2 py-0.5 rounded-full text-[10px] font-mono font-black ${activeSectionTab === 'COMPLETED_DISPATCH'
-                  ? 'bg-emerald-800/80 text-emerald-100'
-                  : 'bg-slate-200 text-slate-700'
-                  }`}
-              >
-                {totalCompletedCount}
-              </span>
-            </button>
-          )}
-        </div>
-      </div>
-
-      {activeSectionTab === 'PRODUCTION' && (
-        <>
-          {/* 2. SECOND ROW SUMMARY CARDS & BARCODE SCANNER (Stage Filter Banner Removed) */}
-          <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5 sm:gap-3.5 items-stretch">
-
-            {/* Card 1: Barcode & Mobile Camera Scanner / Fast Stage Movement */}
-            <div className="col-span-2 lg:col-span-1 bg-white border border-blue-100 rounded-2xl p-3 sm:p-3.5 shadow-xs flex flex-col justify-between space-y-2 min-h-[96px] hover:border-blue-200 transition-colors">
-              <div className="flex items-center justify-between gap-1">
-                <div className="flex items-center gap-1.5 text-[11px] font-bold text-slate-700 uppercase tracking-wider shrink-0">
-                  <Scan className="w-4 h-4 text-blue-600 shrink-0" />
-                  <span>STAGE SCANNER</span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setIsCameraScannerOpen(true)}
-                  className="inline-flex items-center gap-1 px-2 py-0.5 bg-blue-50 hover:bg-blue-100 text-blue-700 font-extrabold text-[10px] rounded-lg border border-blue-200/80 transition-all cursor-pointer active:scale-95 shadow-2xs"
-                  title="Open Instant Camera Viewfinder"
-                >
-                  <Camera className="w-3 h-3 text-blue-600 shrink-0" />
-                  <span>Camera</span>
-                </button>
-              </div>
-
-              <form onSubmit={handleBarcodeSubmit} className="flex items-center gap-1.5">
-                <div className="relative flex-1 min-w-0">
-                  <input
-                    type="text"
-                    value={barcodeInput}
-                    onChange={(e) => setBarcodeInput(e.target.value)}
-                    placeholder="Scan / Enter Job No..."
-                    className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-2.5 pr-7 py-1.5 text-xs font-mono font-bold text-slate-900 focus:outline-none focus:border-blue-500 focus:bg-white placeholder-slate-400 shadow-2xs"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setIsCameraScannerOpen(true)}
-                    className="absolute right-1 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-blue-600 transition-colors cursor-pointer rounded-md hover:bg-slate-200/50"
-                    title="Open Camera Scanner"
+                  <Factory className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                  <span className="sm:hidden">Active WIP</span>
+                  <span className="hidden sm:inline">Active Production WIP</span>
+                  <span
+                    className={`px-1.5 sm:px-2 py-0.5 rounded-full text-[10px] font-mono font-black ${activeSectionTab === 'PRODUCTION'
+                      ? 'bg-blue-800/80 text-blue-100'
+                      : 'bg-slate-200 text-slate-700'
+                      }`}
                   >
-                    <Camera className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-                <button
-                  type="submit"
-                  className="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl transition-all cursor-pointer shadow-xs inline-flex items-center gap-1.5 shrink-0 active:scale-95"
-                  title="Find & Open Job Card"
-                >
-                  <Search className="w-3.5 h-3.5 text-white" />
-                  <span>Find</span>
+                    {inProgressCount}
+                  </span>
                 </button>
-              </form>
-            </div>
 
-            {/* Card 2: Active Job Cards */}
-            <div className="bg-white border border-blue-100 rounded-2xl p-3 sm:p-4 shadow-xs flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 justify-between min-h-0 sm:min-h-[96px]">
-              <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center font-bold shrink-0">
-                <Layers className="w-4 h-4 sm:w-5 sm:h-5" />
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center justify-between">
-                  <span suppressHydrationWarning className="text-[9.5px] sm:text-[10px] font-bold text-slate-500 uppercase tracking-wider truncate">
-                    {effectiveStageName ? `${effectiveStageName} ACTIVE CARDS` : 'ACTIVE JOB CARDS'}
-                  </span>
-                  <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0"></span>
-                </div>
-                <div className="text-sm sm:text-base lg:text-lg font-black text-slate-900 font-mono mt-0.5 truncate">
-                  {totalMasterCards} Master Cards
-                </div>
-                <div suppressHydrationWarning className="text-[10px] sm:text-[11px] text-blue-700 font-semibold truncate">
-                  • {inProgressCount} Active {effectiveStageName ? 'at this Stage' : 'in Prod'} ({totalSubLots} Lots)
-                </div>
-              </div>
-            </div>
-
-            {/* Card 3: Total Production PCB */}
-            <div className="bg-white border border-emerald-100 rounded-2xl p-3 sm:p-4 shadow-xs flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 justify-between min-h-0 sm:min-h-[96px]">
-              <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center font-bold shrink-0">
-                <Cpu className="w-4 h-4 sm:w-5 sm:h-5" />
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center justify-between">
-                  <span suppressHydrationWarning className="text-[9.5px] sm:text-[10px] font-bold text-slate-500 uppercase tracking-wider truncate">
-                    {effectiveStageName ? `${effectiveStageName} TOTAL PCB` : 'TOTAL PRODUCTION PCB'}
-                  </span>
-                  <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0"></span>
-                </div>
-                <div className="text-sm sm:text-base lg:text-lg font-black text-slate-900 font-mono mt-0.5 truncate">
-                  {activePcbCount.toLocaleString()} PCBs
-                </div>
-                <div suppressHydrationWarning className="text-[10px] sm:text-[11px] text-emerald-700 font-semibold truncate">
-                  • {activeSqmArea.toFixed(1)} Sqm Total ({activePendingLaunchPcb.toLocaleString()} Pending / {activePendingLaunchSqm.toFixed(1)} Sqm)
-                </div>
+                {!isOperatorUser && (
+                  <button
+                    onClick={() => setActiveSectionTab('COMPLETED_DISPATCH')}
+                    className={`w-full sm:w-auto px-2.5 sm:px-4 py-2 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 sm:gap-2 transition-all cursor-pointer ${activeSectionTab === 'COMPLETED_DISPATCH'
+                      ? 'bg-emerald-600 text-white shadow-xs ring-2 ring-emerald-600/20'
+                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200/70 border border-slate-200'
+                      }`}
+                  >
+                    <Truck className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                    <span className="sm:hidden">Dispatch Hub</span>
+                    <span className="hidden sm:inline">Completed & Dispatch Hub</span>
+                    <span
+                      className={`px-1.5 sm:px-2 py-0.5 rounded-full text-[10px] font-mono font-black ${activeSectionTab === 'COMPLETED_DISPATCH'
+                        ? 'bg-emerald-800/80 text-emerald-100'
+                        : 'bg-slate-200 text-slate-700'
+                        }`}
+                    >
+                      {totalCompletedCount}
+                    </span>
+                  </button>
+                )}
               </div>
             </div>
 
-            {/* Card 4: Overdue Job Cards (Interactive Metric) */}
-            <div
-              onClick={() => setStatusRadio(statusRadio === 'Overdue' ? 'All' : 'Overdue')}
-              className={`border rounded-2xl p-3 sm:p-4 shadow-xs flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 justify-between min-h-0 sm:min-h-[96px] cursor-pointer transition-all ${statusRadio === 'Overdue'
-                ? 'bg-rose-600 text-white border-rose-700 shadow-md ring-2 ring-rose-400'
-                : overdueCount > 0
-                  ? 'bg-rose-50/90 border-rose-200 hover:bg-rose-100/90'
-                  : 'bg-white border-slate-200 hover:border-slate-300'
-                }`}
+            {activeSectionTab === 'PRODUCTION' && (
+              <>
+                {/* 2. SECOND ROW SUMMARY CARDS & BARCODE SCANNER (Stage Filter Banner Removed) */}
+                <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5 sm:gap-3.5 items-stretch">
 
-            >
-              <div className={`w-8 h-8 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center font-bold shrink-0 ${statusRadio === 'Overdue'
-                ? 'bg-white/20 text-white'
-                : overdueCount > 0
-                  ? 'bg-rose-100 text-rose-700'
-                  : 'bg-slate-100 text-slate-500'
-                }`}>
-                <AlertCircle className="w-4 h-4 sm:w-5 sm:h-5" />
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center justify-between">
-                  <span suppressHydrationWarning className={`text-[9.5px] sm:text-[10px] font-bold uppercase tracking-wider truncate ${statusRadio === 'Overdue' ? 'text-rose-100' : overdueCount > 0 ? 'text-rose-900' : 'text-slate-500'
-                    }`}>
-                    {effectiveStageName ? `${effectiveStageName} OVERDUE` : 'OVERDUE JOB CARDS'}
-                  </span>
-                  {overdueCount > 0 && (
-                    <span className="w-2 h-2 rounded-full bg-rose-500 animate-ping shrink-0" />
-                  )}
-                </div>
-                <div className={`text-sm sm:text-base lg:text-lg font-black font-mono mt-0.5 truncate ${statusRadio === 'Overdue' ? 'text-white' : overdueCount > 0 ? 'text-rose-950' : 'text-slate-900'
-                  }`}>
-                  {overdueCount} Cards
-                </div>
-                <div className={`text-[10px] sm:text-[11px] font-semibold truncate ${statusRadio === 'Overdue' ? 'text-rose-100' : overdueCount > 0 ? 'text-rose-700' : 'text-slate-500'
-                  }`}>
-                  • {overduePcbCount.toLocaleString()} PCBs • {overdueSqmArea.toFixed(1)} Sqm Past Target
-                </div>
-              </div>
-            </div>
-
-            {/* Card 5: Total WIP Area */}
-            <div className="bg-white border border-purple-100 rounded-2xl p-3 sm:p-4 shadow-xs flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 justify-between min-h-0 sm:min-h-[96px]">
-              <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center font-bold shrink-0">
-                <Split className="w-4 h-4 sm:w-5 sm:h-5" />
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center justify-between">
-                  <span suppressHydrationWarning className="text-[9.5px] sm:text-[10px] font-bold text-slate-500 uppercase tracking-wider truncate">
-                    {effectiveStageName ? `${effectiveStageName} WIP AREA` : 'TOTAL WIP AREA'}
-                  </span>
-                  <span className="w-2 h-2 rounded-full bg-purple-500 shrink-0"></span>
-                </div>
-                <div className="text-sm sm:text-base lg:text-lg font-black text-slate-900 font-mono mt-0.5 truncate">
-                  {activeSqmArea.toFixed(1)} Sqm
-                </div>
-                <div suppressHydrationWarning className="text-[10px] sm:text-[11px] text-purple-700 font-semibold truncate">
-                  • {activePcbCount.toLocaleString()} PCBs • Rej: {activeRejectedPcb.toLocaleString()} ({activeRejectedSqm.toFixed(2)} Sqm)
-                </div>
-              </div>
-            </div>
-
-          </div>
-
-          {/* 2.5 ANALYTICS & LIVE MOVEMENT WIDGETS SECTION (Only visible to Management & Administrative Accounts, strictly hidden for stage logins) */}
-          {isMounted && isManagementOrAdmin && (
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 sm:gap-4 items-stretch font-quicksand">
-
-              {/* LEFT: Top 3 WIP Stages by SQM Area */}
-              <div className="bg-white border border-slate-200/90 rounded-2xl p-3.5 sm:p-4 shadow-xs space-y-3 flex flex-col justify-between font-quicksand">
-                <div className="flex items-center justify-between border-b border-slate-100 pb-2.5 gap-2 font-quicksand">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <div className="w-7 h-7 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center font-bold shrink-0 ring-1 ring-blue-500/20">
-                      <BarChart3 className="w-4 h-4" />
-                    </div>
-                    <div className="min-w-0">
-                      <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wide truncate font-quicksand">
-                        Top 3 WIP Stages (By Area)
-                      </h3>
-                      <p className="hidden sm:block text-[11px] text-slate-500 font-quicksand">Highest active floor volume in production</p>
-                    </div>
-                  </div>
-                  <span className="text-[11px] sm:text-xs font-bold font-quicksand text-slate-700 bg-slate-100 px-2.5 py-0.5 rounded-full border border-slate-200 whitespace-nowrap shrink-0 shadow-2xs">
-                    {top3WipStages.reduce((acc, curr) => acc + curr.areaSqm, 0).toFixed(1)} Sqm Total
-                  </span>
-                </div>
-
-                {/* Stage Progress Items */}
-                <div className="space-y-2 flex-1 flex flex-col justify-center font-quicksand">
-                  {top3WipStages.length > 0 ? (
-                    top3WipStages.map((stg, idx) => (
-                      <div
-                        key={stg.stageName}
-                        className="bg-white hover:bg-slate-50/70 p-2.5 rounded-xl border border-slate-200/80 transition-all shadow-2xs space-y-2 font-quicksand"
+                  {/* Card 1: Barcode & Mobile Camera Scanner / Fast Stage Movement */}
+                  <div className="col-span-2 lg:col-span-1 bg-white border border-blue-100 rounded-2xl p-3 sm:p-3.5 shadow-xs flex flex-col justify-between space-y-2 min-h-[96px] hover:border-blue-200 transition-colors">
+                    <div className="flex items-center justify-between gap-1">
+                      <div className="flex items-center gap-1.5 text-[11px] font-bold text-slate-700 uppercase tracking-wider shrink-0">
+                        <Scan className="w-4 h-4 text-blue-600 shrink-0" />
+                        <span>STAGE SCANNER</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setIsCameraScannerOpen(true)}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 bg-blue-50 hover:bg-blue-100 text-blue-700 font-extrabold text-[10px] rounded-lg border border-blue-200/80 transition-all cursor-pointer active:scale-95 shadow-2xs"
+                        title="Open Instant Camera Viewfinder"
                       >
-                        <div className="flex items-center justify-between text-xs gap-2 font-quicksand">
-                          <div className="flex items-center gap-2 min-w-0">
-                            <span className="text-xs font-bold font-quicksand text-slate-400 w-4 text-center shrink-0">
-                              #{idx + 1}
-                            </span>
-                            <span className="font-bold text-slate-900 font-quicksand text-xs truncate">
-                              {stg.stageName}
-                            </span>
-                            <span className="text-[10px] text-slate-400 font-quicksand shrink-0 hidden sm:inline-block">
-                              ({stg.cardCount} Cards • {stg.pcbQty} PCBs)
-                            </span>
-                          </div>
-                          <div className="flex items-center gap-2 font-quicksand text-xs shrink-0">
-                            <span className="font-bold text-slate-900">{stg.areaSqm} Sqm</span>
-                            <span className="text-[10px] font-bold text-blue-700 bg-blue-50 border border-blue-200/60 px-1.5 py-0.5 rounded-md font-quicksand">
-                              {stg.percentage}%
-                            </span>
-                          </div>
-                        </div>
-                        <div className="w-full bg-slate-100 h-1.5 rounded-full overflow-hidden flex">
-                          <div
-                            className="h-full bg-gradient-to-r from-blue-500 to-indigo-600 transition-all duration-300 rounded-full"
-                            style={{ width: `${Math.max(5, stg.percentage)}%` }}
-                          />
-                        </div>
-                      </div>
-                    ))
-                  ) : (
-                    <div className="text-center py-5 text-xs text-slate-400 font-medium bg-slate-50 rounded-lg border border-dashed border-slate-200 font-quicksand">
-                      No active WIP stages currently running
+                        <Camera className="w-3 h-3 text-blue-600 shrink-0" />
+                        <span>Camera</span>
+                      </button>
                     </div>
-                  )}
-                </div>
-              </div>
 
-              {/* RIGHT: Top 5 Rejection Job Cards (Live Movement Entries) */}
-              <div className="bg-white border border-slate-200/90 rounded-2xl p-3.5 sm:p-4 shadow-xs space-y-3 flex flex-col justify-between font-quicksand">
-                <div className="flex items-center justify-between border-b border-slate-100 pb-2.5 gap-2 font-quicksand">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <div className="w-7 h-7 rounded-lg bg-rose-50 text-rose-600 flex items-center justify-center font-bold shrink-0 ring-1 ring-rose-500/20">
-                      <ShieldAlert className="w-4 h-4" />
-                    </div>
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5">
-                        <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wide truncate font-quicksand">
-                          Top 5 Rejection Job Cards
-                        </h3>
-                        <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse shrink-0" />
+                    <form onSubmit={handleBarcodeSubmit} className="flex items-center gap-1.5">
+                      <div className="relative flex-1 min-w-0">
+                        <input
+                          type="text"
+                          value={barcodeInput}
+                          onChange={(e) => setBarcodeInput(e.target.value)}
+                          placeholder="Scan / Enter Job No..."
+                          className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-2.5 pr-7 py-1.5 text-xs font-mono font-bold text-slate-900 focus:outline-none focus:border-blue-500 focus:bg-white placeholder-slate-400 shadow-2xs"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setIsCameraScannerOpen(true)}
+                          className="absolute right-1 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-blue-600 transition-colors cursor-pointer rounded-md hover:bg-slate-200/50"
+                          title="Open Camera Scanner"
+                        >
+                          <Camera className="w-3.5 h-3.5" />
+                        </button>
                       </div>
-                      <p className="hidden sm:block text-[11px] text-slate-500 font-quicksand">Live operator defect entries during stage movement</p>
+                      <button
+                        type="submit"
+                        className="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl transition-all cursor-pointer shadow-xs inline-flex items-center gap-1.5 shrink-0 active:scale-95"
+                        title="Find & Open Job Card"
+                      >
+                        <Search className="w-3.5 h-3.5 text-white" />
+                        <span>Find</span>
+                      </button>
+                    </form>
+                  </div>
+
+                  {/* Card 2: Active Job Cards */}
+                  <div className="bg-white border border-blue-100 rounded-2xl p-3 sm:p-4 shadow-xs flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 justify-between min-h-0 sm:min-h-[96px]">
+                    <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center font-bold shrink-0">
+                      <Layers className="w-4 h-4 sm:w-5 sm:h-5" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between">
+                        <span suppressHydrationWarning className="text-[9.5px] sm:text-[10px] font-bold text-slate-500 uppercase tracking-wider truncate">
+                          {effectiveStageName ? `${effectiveStageName} ACTIVE CARDS` : 'ACTIVE JOB CARDS'}
+                        </span>
+                        <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0"></span>
+                      </div>
+                      <div className="text-sm sm:text-base lg:text-lg font-black text-slate-900 font-mono mt-0.5 truncate">
+                        {totalMasterCards} Master Cards
+                      </div>
+                      <div suppressHydrationWarning className="text-[10px] sm:text-[11px] text-blue-700 font-semibold truncate">
+                        • {inProgressCount} Active {effectiveStageName ? 'at this Stage' : 'in Prod'} ({totalSubLots} Lots)
+                      </div>
                     </div>
                   </div>
-                  <span className="text-[11px] sm:text-xs font-bold font-quicksand text-rose-700 bg-rose-50 px-2.5 py-0.5 rounded-full border border-rose-200 whitespace-nowrap shrink-0 shadow-2xs">
-                    {top5RejectedCards.reduce((acc, curr) => acc + (curr.rejectedPcbQty || 0), 0)} PCBs • {top5RejectedCards.reduce((acc, curr) => acc + Number(curr.rejectedAreaSqm || 0), 0).toFixed(2)} Sqm
-                  </span>
+
+                  {/* Card 3: Total Production PCB */}
+                  <div className="bg-white border border-emerald-100 rounded-2xl p-3 sm:p-4 shadow-xs flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 justify-between min-h-0 sm:min-h-[96px]">
+                    <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center font-bold shrink-0">
+                      <Cpu className="w-4 h-4 sm:w-5 sm:h-5" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between">
+                        <span suppressHydrationWarning className="text-[9.5px] sm:text-[10px] font-bold text-slate-500 uppercase tracking-wider truncate">
+                          {effectiveStageName ? `${effectiveStageName} TOTAL PCB` : 'TOTAL PRODUCTION PCB'}
+                        </span>
+                        <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0"></span>
+                      </div>
+                      <div className="text-sm sm:text-base lg:text-lg font-black text-slate-900 font-mono mt-0.5 truncate">
+                        {activePcbCount.toLocaleString()} PCBs
+                      </div>
+                      <div suppressHydrationWarning className="text-[10px] sm:text-[11px] text-emerald-700 font-semibold truncate">
+                        • {activeSqmArea.toFixed(1)} Sqm Total ({activePendingLaunchPcb.toLocaleString()} Pending / {activePendingLaunchSqm.toFixed(1)} Sqm)
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Card 4: Overdue Job Cards (Interactive Metric) */}
+                  <div
+                    onClick={() => setStatusRadio(statusRadio === 'Overdue' ? 'All' : 'Overdue')}
+                    className={`border rounded-2xl p-3 sm:p-4 shadow-xs flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 justify-between min-h-0 sm:min-h-[96px] cursor-pointer transition-all ${statusRadio === 'Overdue'
+                      ? 'bg-rose-600 text-white border-rose-700 shadow-md ring-2 ring-rose-400'
+                      : overdueCount > 0
+                        ? 'bg-rose-50/90 border-rose-200 hover:bg-rose-100/90'
+                        : 'bg-white border-slate-200 hover:border-slate-300'
+                      }`}
+
+                  >
+                    <div className={`w-8 h-8 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center font-bold shrink-0 ${statusRadio === 'Overdue'
+                      ? 'bg-white/20 text-white'
+                      : overdueCount > 0
+                        ? 'bg-rose-100 text-rose-700'
+                        : 'bg-slate-100 text-slate-500'
+                      }`}>
+                      <AlertCircle className="w-4 h-4 sm:w-5 sm:h-5" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between">
+                        <span suppressHydrationWarning className={`text-[9.5px] sm:text-[10px] font-bold uppercase tracking-wider truncate ${statusRadio === 'Overdue' ? 'text-rose-100' : overdueCount > 0 ? 'text-rose-900' : 'text-slate-500'
+                          }`}>
+                          {effectiveStageName ? `${effectiveStageName} OVERDUE` : 'OVERDUE JOB CARDS'}
+                        </span>
+                        {overdueCount > 0 && (
+                          <span className="w-2 h-2 rounded-full bg-rose-500 animate-ping shrink-0" />
+                        )}
+                      </div>
+                      <div className={`text-sm sm:text-base lg:text-lg font-black font-mono mt-0.5 truncate ${statusRadio === 'Overdue' ? 'text-white' : overdueCount > 0 ? 'text-rose-950' : 'text-slate-900'
+                        }`}>
+                        {overdueCount} Cards
+                      </div>
+                      <div className={`text-[10px] sm:text-[11px] font-semibold truncate ${statusRadio === 'Overdue' ? 'text-rose-100' : overdueCount > 0 ? 'text-rose-700' : 'text-slate-500'
+                        }`}>
+                        • {overduePcbCount.toLocaleString()} PCBs • {overdueSqmArea.toFixed(1)} Sqm Past Target
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Card 5: Total WIP Area */}
+                  <div className="bg-white border border-purple-100 rounded-2xl p-3 sm:p-4 shadow-xs flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 justify-between min-h-0 sm:min-h-[96px]">
+                    <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center font-bold shrink-0">
+                      <Split className="w-4 h-4 sm:w-5 sm:h-5" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between">
+                        <span suppressHydrationWarning className="text-[9.5px] sm:text-[10px] font-bold text-slate-500 uppercase tracking-wider truncate">
+                          {effectiveStageName ? `${effectiveStageName} WIP AREA` : 'TOTAL WIP AREA'}
+                        </span>
+                        <span className="w-2 h-2 rounded-full bg-purple-500 shrink-0"></span>
+                      </div>
+                      <div className="text-sm sm:text-base lg:text-lg font-black text-slate-900 font-mono mt-0.5 truncate">
+                        {activeSqmArea.toFixed(1)} Sqm
+                      </div>
+                      <div suppressHydrationWarning className="text-[10px] sm:text-[11px] text-purple-700 font-semibold truncate">
+                        • {activePcbCount.toLocaleString()} PCBs • Rej: {activeRejectedPcb.toLocaleString()} ({activeRejectedSqm.toFixed(2)} Sqm)
+                      </div>
+                    </div>
+                  </div>
+
                 </div>
 
-                {/* Rejection List */}
-                <div className="space-y-2 flex-1 font-quicksand">
-                  {top5RejectedCards.length > 0 ? (
-                    top5RejectedCards.map((jc, idx) => {
-                      const lastLog = jc.rejectionLogs?.[jc.rejectionLogs.length - 1];
-                      const rawRemark = lastLog?.remark || '';
-                      const cleanRemark = rawRemark.includes('[REJECTION]')
-                        ? rawRemark.replace(/\[REJECTION\]\s*\d*\s*PCB\(s\)?\s*marked as Clear Movement at[^)]+\)?/gi, '').trim().replace(/^—\s*|^-\s*/, '')
-                        : rawRemark;
+                {/* 2.5 ANALYTICS & LIVE MOVEMENT WIDGETS SECTION (Only visible to Management & Administrative Accounts, strictly hidden for stage logins) */}
+                {isMounted && isManagementOrAdmin && (
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 sm:gap-4 items-stretch font-quicksand">
 
-                      return (
-                        <div
-                          key={jc.id}
-                          onClick={() => fetchJobCardHistory(jc)}
-                          title="Click to view job card history"
-                          className="group relative flex items-center justify-between gap-3 bg-white hover:bg-rose-50/20 border border-slate-200/80 hover:border-rose-200 p-2.5 rounded-xl transition-all shadow-2xs hover:shadow-xs cursor-pointer font-quicksand"
-                        >
-                          <div className="flex items-center gap-2.5 min-w-0 flex-1 font-quicksand">
-                            {/* Rank Indicator */}
-                            <span className="text-xs font-bold font-quicksand text-slate-400 w-4 text-center shrink-0">
-                              #{idx + 1}
-                            </span>
-
-                            <div className="min-w-0 flex-1 font-quicksand">
-                              {/* Job Card No & Customer Details - No boxes around words */}
-                              <div className="flex items-center gap-2 min-w-0 font-quicksand">
-                                <span className="font-quicksand font-bold text-xs text-slate-900 group-hover:text-rose-600 tracking-normal">
-                                  {jc.jobCardNo}
-                                </span>
-                                {jc.customerCode && (
-                                  <span className="text-[11px] font-semibold font-quicksand text-slate-500 truncate">
-                                    • {jc.customerCode}
-                                  </span>
-                                )}
-                                {jc.customerPartNo && (
-                                  <span className="text-[10px] text-slate-400 font-quicksand truncate hidden sm:inline-block">
-                                    ({jc.customerPartNo})
-                                  </span>
-                                )}
-                              </div>
-
-                              {/* Defect Stage & Remark - Clean text without boxes */}
-                              <div className="flex items-center gap-1.5 mt-0.5 text-[11px] text-slate-500 font-quicksand">
-                                {lastLog?.stageName && (
-                                  <span className="font-quicksand font-bold text-slate-700 shrink-0">
-                                    {lastLog.stageName} •
-                                  </span>
-                                )}
-                                <span className="truncate text-slate-500 text-[11px] font-medium font-quicksand">
-                                  {cleanRemark || 'Stage Movement Rejection'}
-                                </span>
-                              </div>
-                            </div>
+                    {/* LEFT: Top 3 WIP Stages by SQM Area */}
+                    <div className="bg-white border border-slate-200/90 rounded-2xl p-3.5 sm:p-4 shadow-xs space-y-3 flex flex-col justify-between font-quicksand">
+                      <div className="flex items-center justify-between border-b border-slate-100 pb-2.5 gap-2 font-quicksand">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div className="w-7 h-7 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center font-bold shrink-0 ring-1 ring-blue-500/20">
+                            <BarChart3 className="w-4 h-4" />
                           </div>
-
-                          {/* Defect Metrics */}
-                          <div className="text-right shrink-0 font-quicksand">
-                            <div className="text-xs font-bold font-quicksand text-rose-600">
-                              {jc.rejectedPcbQty} PCBs
-                            </div>
-                            {Number(jc.rejectedAreaSqm || 0) > 0 ? (
-                              <div className="text-[10px] font-quicksand text-slate-400 font-medium">
-                                {jc.rejectedAreaSqm} Sqm
-                              </div>
-                            ) : null}
+                          <div className="min-w-0">
+                            <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wide truncate font-quicksand">
+                              Top 3 WIP Stages (By Area)
+                            </h3>
+                            <p className="hidden sm:block text-[11px] text-slate-500 font-quicksand">Highest active floor volume in production</p>
                           </div>
                         </div>
-                      );
-                    })
-                  ) : (
-                    <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 text-center text-xs text-slate-600 font-medium flex items-center justify-center gap-2 font-quicksand">
-                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                      <span>No rejections logged yet across active job cards.</span>
-                    </div>
-                  )}
-                </div>
-              </div>
+                        <span className="text-[11px] sm:text-xs font-bold font-quicksand text-slate-700 bg-slate-100 px-2.5 py-0.5 rounded-full border border-slate-200 whitespace-nowrap shrink-0 shadow-2xs">
+                          {top3WipStages.reduce((acc, curr) => acc + curr.areaSqm, 0).toFixed(1)} Sqm Total
+                        </span>
+                      </div>
 
-            </div>
-          )}
-      </>
-      )}
-      </div>
-      )}
+                      {/* Stage Progress Items */}
+                      <div className="space-y-2 flex-1 flex flex-col justify-center font-quicksand">
+                        {top3WipStages.length > 0 ? (
+                          top3WipStages.map((stg, idx) => (
+                            <div
+                              key={stg.stageName}
+                              className="bg-white hover:bg-slate-50/70 p-2.5 rounded-xl border border-slate-200/80 transition-all shadow-2xs space-y-2 font-quicksand"
+                            >
+                              <div className="flex items-center justify-between text-xs gap-2 font-quicksand">
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <span className="text-xs font-bold font-quicksand text-slate-400 w-4 text-center shrink-0">
+                                    #{idx + 1}
+                                  </span>
+                                  <span className="font-bold text-slate-900 font-quicksand text-xs truncate">
+                                    {stg.stageName}
+                                  </span>
+                                  <span className="text-[10px] text-slate-400 font-quicksand shrink-0 hidden sm:inline-block">
+                                    ({stg.cardCount} Cards • {stg.pcbQty} PCBs)
+                                  </span>
+                                </div>
+                                <div className="flex items-center gap-2 font-quicksand text-xs shrink-0">
+                                  <span className="font-bold text-slate-900">{stg.areaSqm} Sqm</span>
+                                  <span className="text-[10px] font-bold text-blue-700 bg-blue-50 border border-blue-200/60 px-1.5 py-0.5 rounded-md font-quicksand">
+                                    {stg.percentage}%
+                                  </span>
+                                </div>
+                              </div>
+                              <div className="w-full bg-slate-100 h-1.5 rounded-full overflow-hidden flex">
+                                <div
+                                  className="h-full bg-gradient-to-r from-blue-500 to-indigo-600 transition-all duration-300 rounded-full"
+                                  style={{ width: `${Math.max(5, stg.percentage)}%` }}
+                                />
+                              </div>
+                            </div>
+                          ))
+                        ) : (
+                          <div className="text-center py-5 text-xs text-slate-400 font-medium bg-slate-50 rounded-lg border border-dashed border-slate-200 font-quicksand">
+                            No active WIP stages currently running
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* RIGHT: Top 5 Rejection Job Cards (Live Movement Entries) */}
+                    <div className="bg-white border border-slate-200/90 rounded-2xl p-3.5 sm:p-4 shadow-xs space-y-3 flex flex-col justify-between font-quicksand">
+                      <div className="flex items-center justify-between border-b border-slate-100 pb-2.5 gap-2 font-quicksand">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div className="w-7 h-7 rounded-lg bg-rose-50 text-rose-600 flex items-center justify-center font-bold shrink-0 ring-1 ring-rose-500/20">
+                            <ShieldAlert className="w-4 h-4" />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wide truncate font-quicksand">
+                                Top 5 Rejection Job Cards
+                              </h3>
+                              <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse shrink-0" />
+                            </div>
+                            <p className="hidden sm:block text-[11px] text-slate-500 font-quicksand">Live operator defect entries during stage movement</p>
+                          </div>
+                        </div>
+                        <span className="text-[11px] sm:text-xs font-bold font-quicksand text-rose-700 bg-rose-50 px-2.5 py-0.5 rounded-full border border-rose-200 whitespace-nowrap shrink-0 shadow-2xs">
+                          {top5RejectedCards.reduce((acc, curr) => acc + (curr.rejectedPcbQty || 0), 0)} PCBs • {top5RejectedCards.reduce((acc, curr) => acc + Number(curr.rejectedAreaSqm || 0), 0).toFixed(2)} Sqm
+                        </span>
+                      </div>
+
+                      {/* Rejection List */}
+                      <div className="space-y-2 flex-1 font-quicksand">
+                        {top5RejectedCards.length > 0 ? (
+                          top5RejectedCards.map((jc, idx) => {
+                            const lastLog = jc.rejectionLogs?.[jc.rejectionLogs.length - 1];
+                            const rawRemark = lastLog?.remark || '';
+                            const cleanRemark = rawRemark.includes('[REJECTION]')
+                              ? rawRemark.replace(/\[REJECTION\]\s*\d*\s*PCB\(s\)?\s*marked as Clear Movement at[^)]+\)?/gi, '').trim().replace(/^—\s*|^-\s*/, '')
+                              : rawRemark;
+
+                            return (
+                              <div
+                                key={jc.id}
+                                onClick={() => fetchJobCardHistory(jc)}
+                                title="Click to view job card history"
+                                className="group relative flex items-center justify-between gap-3 bg-white hover:bg-rose-50/20 border border-slate-200/80 hover:border-rose-200 p-2.5 rounded-xl transition-all shadow-2xs hover:shadow-xs cursor-pointer font-quicksand"
+                              >
+                                <div className="flex items-center gap-2.5 min-w-0 flex-1 font-quicksand">
+                                  {/* Rank Indicator */}
+                                  <span className="text-xs font-bold font-quicksand text-slate-400 w-4 text-center shrink-0">
+                                    #{idx + 1}
+                                  </span>
+
+                                  <div className="min-w-0 flex-1 font-quicksand">
+                                    {/* Job Card No & Customer Details - No boxes around words */}
+                                    <div className="flex items-center gap-2 min-w-0 font-quicksand">
+                                      <span className="font-quicksand font-bold text-xs text-slate-900 group-hover:text-rose-600 tracking-normal">
+                                        {jc.jobCardNo}
+                                      </span>
+                                      {jc.customerCode && (
+                                        <span className="text-[11px] font-semibold font-quicksand text-slate-500 truncate">
+                                          • {jc.customerCode}
+                                        </span>
+                                      )}
+                                      {jc.customerPartNo && (
+                                        <span className="text-[10px] text-slate-400 font-quicksand truncate hidden sm:inline-block">
+                                          ({jc.customerPartNo})
+                                        </span>
+                                      )}
+                                    </div>
+
+                                    {/* Defect Stage & Remark - Clean text without boxes */}
+                                    <div className="flex items-center gap-1.5 mt-0.5 text-[11px] text-slate-500 font-quicksand">
+                                      {lastLog?.stageName && (
+                                        <span className="font-quicksand font-bold text-slate-700 shrink-0">
+                                          {lastLog.stageName} •
+                                        </span>
+                                      )}
+                                      <span className="truncate text-slate-500 text-[11px] font-medium font-quicksand">
+                                        {cleanRemark || 'Stage Movement Rejection'}
+                                      </span>
+                                    </div>
+                                  </div>
+                                </div>
+
+                                {/* Defect Metrics */}
+                                <div className="text-right shrink-0 font-quicksand">
+                                  <div className="text-xs font-bold font-quicksand text-rose-600">
+                                    {jc.rejectedPcbQty} PCBs
+                                  </div>
+                                  {Number(jc.rejectedAreaSqm || 0) > 0 ? (
+                                    <div className="text-[10px] font-quicksand text-slate-400 font-medium">
+                                      {jc.rejectedAreaSqm} Sqm
+                                    </div>
+                                  ) : null}
+                                </div>
+                              </div>
+                            );
+                          })
+                        ) : (
+                          <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 text-center text-xs text-slate-600 font-medium flex items-center justify-center gap-2 font-quicksand">
+                            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                            <span>No rejections logged yet across active job cards.</span>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        )}
       </div>
 
       {activeSectionTab === 'PRODUCTION' && (
@@ -5025,6 +5213,11 @@ export default function JobCardsPage() {
                             <span className={jc.rejectedPcbQty && jc.rejectedPcbQty > 0 ? 'text-rose-600 font-black' : 'text-slate-900 font-bold'}>
                               {jc.rejectedPcbQty || 0}
                             </span>
+                            {Number(jc.rejectedAreaSqm || 0) > 0 && (
+                              <div className="text-[9.5px] font-semibold text-rose-500">
+                                {Number(jc.rejectedAreaSqm).toFixed(2)} m²
+                              </div>
+                            )}
                           </td>
 
                           {/* Unit */}
@@ -5859,14 +6052,14 @@ export default function JobCardsPage() {
                           {/* 14. Actions */}
                           <td className="py-2.5 px-3 text-center whitespace-nowrap">
                             <div className="flex items-center justify-center gap-1.5">
-                              {!hasDispatch && (
+                              {(!hasDispatch || jc.status === 'READY_FOR_DISPATCH') && (
                                 <button
                                   onClick={() => handleOpenDispatchModal(jc)}
                                   className="px-2.5 py-1 bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold rounded-lg text-[11px] flex items-center gap-1 shadow-2xs transition-all active:scale-95 cursor-pointer border border-amber-600"
                                   title="Generate Outbound Gate Pass & Mark Dispatched"
                                 >
                                   <Send className="w-3 h-3" />
-                                  <span>Dispatch</span>
+                                  <span>{hasDispatch ? 'Dispatch Rem.' : 'Dispatch'}</span>
                                 </button>
                               )}
 
@@ -5975,7 +6168,10 @@ export default function JobCardsPage() {
                       <button
                         type="button"
                         disabled={isSubmittingLaunch}
-                        onClick={() => setShowGenerateModal(false)}
+                        onClick={() => {
+                          setShowGenerateModal(false);
+                          setEditingCardId(null);
+                        }}
                         className="w-8 h-8 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 flex items-center justify-center transition-colors cursor-pointer text-lg font-bold disabled:opacity-40 active:scale-90 shrink-0"
                         title="Close modal"
                       >
@@ -6039,7 +6235,10 @@ export default function JobCardsPage() {
                     <button
                       type="button"
                       disabled={isSubmittingLaunch}
-                      onClick={() => setShowGenerateModal(false)}
+                      onClick={() => {
+                        setShowGenerateModal(false);
+                        setEditingCardId(null);
+                      }}
                       className="w-10 h-10 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 flex items-center justify-center transition-colors cursor-pointer text-xl font-bold disabled:opacity-40 shrink-0"
                       title="Close modal"
                     >
@@ -6479,6 +6678,9 @@ export default function JobCardsPage() {
                         <option value="2oz">2.0 oz (70µm)</option>
                         <option value="3oz">3.0 oz (105µm)</option>
                         <option value="4oz">4.0 oz (140µm)</option>
+                        {launchForm.copperWeight && !['0.5oz', '1oz', '2oz', '3oz', '4oz'].includes(launchForm.copperWeight) && (
+                          <option value={launchForm.copperWeight}>{launchForm.copperWeight}</option>
+                        )}
                       </select>
                     </div>
 
@@ -6497,6 +6699,9 @@ export default function JobCardsPage() {
                         <option value="OSP">OSP</option>
                         <option value="Immersion Silver">Immersion Silver</option>
                         <option value="Immersion Tin">Immersion Tin</option>
+                        {launchForm.surfaceFinish && !['HASL Lead-Free', 'HASL Leaded', 'ENIG (Gold)', 'OSP', 'Immersion Silver', 'Immersion Tin'].includes(launchForm.surfaceFinish) && (
+                          <option value={launchForm.surfaceFinish}>{launchForm.surfaceFinish}</option>
+                        )}
                       </select>
                     </div>
 
@@ -6517,6 +6722,9 @@ export default function JobCardsPage() {
                         <option value="Matt Black">Matt Black</option>
                         <option value="White">White</option>
                         <option value="Yellow">Yellow</option>
+                        {launchForm.solderMask && !['Green', 'Matt Green', 'Blue', 'Red', 'Black', 'Matt Black', 'White', 'Yellow'].includes(launchForm.solderMask) && (
+                          <option value={launchForm.solderMask}>{launchForm.solderMask}</option>
+                        )}
                       </select>
                     </div>
 
@@ -6535,6 +6743,9 @@ export default function JobCardsPage() {
                         <option value="Copper Base">Copper Base</option>
                         <option value="Rogers (High Frequency)">Rogers High Frequency</option>
                         <option value="Polyimide">Polyimide (Flex)</option>
+                        {launchForm.materialType && !['FR-4', 'FR-4 High TG', 'Aluminum', 'Copper Base', 'Rogers (High Frequency)', 'Polyimide'].includes(launchForm.materialType) && (
+                          <option value={launchForm.materialType}>{launchForm.materialType}</option>
+                        )}
                       </select>
                     </div>
                   </div>
@@ -6853,7 +7064,12 @@ export default function JobCardsPage() {
                               <button
                                 type="button"
                                 onClick={() => {
-                                  const letter = String.fromCharCode(65 + launchForm.customSplits.length);
+                                  let n = launchForm.customSplits.length;
+                                  let letter = '';
+                                  do {
+                                    letter = String.fromCharCode(65 + (n % 26)) + letter;
+                                    n = Math.floor(n / 26) - 1;
+                                  } while (n >= 0);
                                   setLaunchForm({
                                     ...launchForm,
                                     customSplits: [
@@ -6951,7 +7167,10 @@ export default function JobCardsPage() {
                   <button
                     type="button"
                     disabled={isSubmittingLaunch}
-                    onClick={() => setShowGenerateModal(false)}
+                    onClick={() => {
+                      setShowGenerateModal(false);
+                      setEditingCardId(null);
+                    }}
                     className="flex-1 sm:flex-none justify-center px-4 py-2.5 sm:px-5 sm:py-2.5 rounded-md border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 font-bold text-xs sm:text-sm transition-colors cursor-pointer disabled:opacity-40 text-center"
                   >
                     Cancel
@@ -7523,21 +7742,33 @@ export default function JobCardsPage() {
 
                       {/* Right Column Bottom Actions */}
                       <div className="space-y-2.5 font-sans pt-2">
-                        {selectedMovementJob.status === 'IN_PROGRESS' && (
-                          <button
-                            onClick={() => handleMarkAsCompleted(selectedMovementJob.id)}
-                            className="w-full py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold rounded-xl text-xs flex items-center justify-center gap-2 cursor-pointer shadow-xs transition-all active:scale-98 border border-emerald-500/30"
-                          >
-                            <CheckCircle2 className="w-4 h-4" />
-                            <span>
-                              MARK JOB CARD AS COMPLETED ({(() => {
-                                const movStages = getFlowStagesForJob(selectedMovementJob);
-                                const lastSt = movStages[movStages.length - 1];
-                                return lastSt || (getCardCategory(selectedMovementJob) === 'M' ? '28. DISPATCH' : getCardCategory(selectedMovementJob) === 'S' ? '13. DISPATCH' : '20. PACKING');
-                              })()})
-                            </span>
-                          </button>
-                        )}
+                        {selectedMovementJob.status === 'IN_PROGRESS' && canUserMoveStage(selectedMovementJob.currentStageName) && (() => {
+                          const movStages = getFlowStagesForJob(selectedMovementJob);
+                          const movCat = getCardCategory(selectedMovementJob);
+                          const lastIdx = Math.max(0, movStages.length - 1);
+                          const lastSt = movStages[lastIdx] || (movCat === 'M' ? '28. DISPATCH' : movCat === 'S' ? '13. DISPATCH' : '20. PACKING');
+                          const currIdx = (movCat === 'S' || movCat === 'M')
+                            ? resolveStageIndexInFlow(movStages, selectedMovementJob.currentStageName, selectedMovementJob.currentStageIndex ?? 0)
+                            : (selectedMovementJob.currentStageIndex !== undefined && selectedMovementJob.currentStageIndex >= 0
+                              ? selectedMovementJob.currentStageIndex
+                              : normalizeStageIndex(selectedMovementJob.currentStageName));
+                          const isAtFinalStage = currIdx >= lastIdx;
+
+                          return (
+                            <button
+                              type="button"
+                              onClick={() => handleMarkAsCompleted(selectedMovementJob.id)}
+                              className="w-full py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold rounded-xl text-xs flex items-center justify-center gap-2 cursor-pointer shadow-xs transition-all active:scale-98 border border-emerald-500/30"
+                            >
+                              <CheckCircle2 className="w-4 h-4 shrink-0" />
+                              <span>
+                                {isAtFinalStage
+                                  ? `MARK JOB CARD AS COMPLETED (${lastSt})`
+                                  : `DIRECT COMPLETE & READY FOR DISPATCH (From ${selectedMovementJob.currentStageName})`}
+                              </span>
+                            </button>
+                          );
+                        })()}
 
                         <div className="grid grid-cols-2 gap-2.5">
                           <button
@@ -7801,16 +8032,31 @@ export default function JobCardsPage() {
                             </span>
                           </button>
 
-                          {selectedMovementJob.status === 'IN_PROGRESS' && (
-                            <button
-                              type="button"
-                              onClick={() => handleMarkAsCompleted(selectedMovementJob.id)}
-                              className="hidden md:flex w-full py-2.5 sm:py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold rounded-xl sm:rounded-2xl text-xs items-center justify-center gap-1.5 shadow-xs transition-all cursor-pointer active:scale-98 border border-emerald-500/40"
-                            >
-                              <CheckCircle2 className="w-4 h-4 shrink-0" />
-                              <span>MARK AS COMPLETED & READY FOR DISPATCH</span>
-                            </button>
-                          )}
+                          {selectedMovementJob.status === 'IN_PROGRESS' && canUserMoveStage(selectedMovementJob.currentStageName) && (() => {
+                            const movStages = getFlowStagesForJob(selectedMovementJob);
+                            const movCat = getCardCategory(selectedMovementJob);
+                            const lastIdx = Math.max(0, movStages.length - 1);
+                            const currIdx = (movCat === 'S' || movCat === 'M')
+                              ? resolveStageIndexInFlow(movStages, selectedMovementJob.currentStageName, selectedMovementJob.currentStageIndex ?? 0)
+                              : (selectedMovementJob.currentStageIndex !== undefined && selectedMovementJob.currentStageIndex >= 0
+                                ? selectedMovementJob.currentStageIndex
+                                : normalizeStageIndex(selectedMovementJob.currentStageName));
+                            const isAtFinalStage = currIdx >= lastIdx;
+                            return (
+                              <button
+                                type="button"
+                                onClick={() => handleMarkAsCompleted(selectedMovementJob.id)}
+                                className="hidden md:flex w-full py-2.5 sm:py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold rounded-xl sm:rounded-2xl text-xs items-center justify-center gap-1.5 shadow-xs transition-all cursor-pointer active:scale-98 border border-emerald-500/40"
+                              >
+                                <CheckCircle2 className="w-4 h-4 shrink-0" />
+                                <span>
+                                  {isAtFinalStage
+                                    ? 'MARK AS COMPLETED & READY FOR DISPATCH'
+                                    : `DIRECT COMPLETE & READY FOR DISPATCH (From ${selectedMovementJob.currentStageName})`}
+                                </span>
+                              </button>
+                            );
+                          })()}
                         </div>
                       </div>
                     </div>
@@ -8085,6 +8331,17 @@ export default function JobCardsPage() {
 
         const drawerInProgressCards = drawerActiveCards.filter((j) => j.status === 'IN_PROGRESS');
         const drawerTotalLots = drawerActiveCards.reduce((acc, j) => acc + (j.subJobCards?.length || 1), 0);
+        const drawerWipPcb = drawerInProgressCards.reduce(
+          (acc, j) =>
+            acc +
+            (j.totalPcbQty ||
+              (j.custPnlQty && j.custPnlQty > 0 ? j.custPnlQty : (j.prodPnlQty || 0) * 4)),
+          0,
+        );
+        const drawerWipSqm = drawerInProgressCards.reduce(
+          (acc, j) => acc + Number(j.custPnlAreaSqm || j.prodPnlAreaSqm || 0),
+          0,
+        );
         const drawerTotalPcb = drawerActiveCards.reduce(
           (acc, j) =>
             acc +
@@ -8092,7 +8349,10 @@ export default function JobCardsPage() {
               (j.custPnlQty && j.custPnlQty > 0 ? j.custPnlQty : (j.prodPnlQty || 0) * 4)),
           0,
         );
-        const drawerTotalSqm = drawerActiveCards.reduce((acc, j) => acc + (j.prodPnlAreaSqm || 0), 0);
+        const drawerTotalSqm = drawerActiveCards.reduce(
+          (acc, j) => acc + Number(j.custPnlAreaSqm || j.prodPnlAreaSqm || 0),
+          0,
+        );
 
         const buildAllStagesList = () => {
           const seen = new Set<string>();
@@ -8220,7 +8480,7 @@ export default function JobCardsPage() {
             stageBucketMap.set(stgKey, {
               jobs: prev.jobs + 1,
               pcb: prev.pcb + jcPcb,
-              sqm: prev.sqm + Number(j.prodPnlAreaSqm || 0),
+              sqm: prev.sqm + Number(j.custPnlAreaSqm || j.prodPnlAreaSqm || 0),
             });
           }
         });
@@ -8314,8 +8574,8 @@ export default function JobCardsPage() {
 
                     <div className="bg-purple-50/70 border border-purple-200 p-2.5 rounded-xl">
                       <p className="text-[10px] font-bold text-purple-800 uppercase font-mono">WIP ({drawerInProgressCards.length})</p>
-                      <p className="text-xs sm:text-sm font-black text-purple-950 mt-0.5 font-mono">{drawerTotalPcb.toLocaleString()} PCBs</p>
-                      <p className="text-[11px] font-bold text-purple-700 font-mono">{drawerTotalSqm.toFixed(2)} Sqm</p>
+                      <p className="text-xs sm:text-sm font-black text-purple-950 mt-0.5 font-mono">{drawerWipPcb.toLocaleString()} PCBs</p>
+                      <p className="text-[11px] font-bold text-purple-700 font-mono">{drawerWipSqm.toFixed(2)} Sqm</p>
                     </div>
 
                     <div className="bg-emerald-50/70 border border-emerald-200 p-2.5 rounded-xl col-span-2 sm:col-span-1">
@@ -8721,11 +8981,6 @@ export default function JobCardsPage() {
                   {/* Top Row: Logo + Badge + Action Buttons (Refresh + Close) */}
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2 min-w-0">
-                      <img
-                        src="/Assets/logo-1.png"
-                        alt="RF Electro Tech"
-                        className="h-7 w-auto object-contain shrink-0"
-                      />
                       <span className="font-mono text-xs px-2 py-0.5 rounded bg-slate-800 text-amber-400 border border-slate-700 font-bold truncate">
                         #{historyModalJob.jobCardNo}
                       </span>
@@ -8895,9 +9150,13 @@ export default function JobCardsPage() {
                   const totalScrapQty = defectLogs.reduce((acc: number, l: any) => acc + (Number(l.qtyRejected) || 0), 0) || (historyModalJob.rejectedPcbQty || 0);
                   const totalBatchQty = historyModalJob.totalPcbQty || historyModalJob.custPnlQty || historyModalJob.totalQty || 0;
                   const goodQty = Math.max(0, totalBatchQty - totalScrapQty);
-                  const yieldPercent = totalBatchQty > 0 ? ((goodQty / totalBatchQty) * 100).toFixed(1) : '100.0';
+                  const yieldPercent = totalBatchQty > 0 ? ((goodQty / totalBatchQty) * 100).toFixed(1) : '—';
                   const activeStage = historyModalJob.currentStageName || getFlowStagesForJob(historyModalJob)[historyModalJob.currentStageIndex || 0] || '1. SHEARING';
-                  const isCompleted = historyModalJob.status === 'COMPLETED';
+                  const isCompleted =
+                    historyModalJob.status === 'COMPLETED' ||
+                    historyModalJob.status === 'READY_FOR_DISPATCH' ||
+                    historyModalJob.status === 'DISPATCHED' ||
+                    historyModalJob.status === 'DELIVERED';
                   const isUnlaunched = historyModalJob.status === 'UNLAUNCHED';
 
                   return (
@@ -9234,7 +9493,11 @@ export default function JobCardsPage() {
                   }
 
                   const activeStage = historyModalJob.currentStageName || getFlowStagesForJob(historyModalJob)[historyModalJob.currentStageIndex || 0] || '1. SHEARING';
-                  const isCompleted = historyModalJob.status === 'COMPLETED';
+                  const isCompleted =
+                    historyModalJob.status === 'COMPLETED' ||
+                    historyModalJob.status === 'READY_FOR_DISPATCH' ||
+                    historyModalJob.status === 'DISPATCHED' ||
+                    historyModalJob.status === 'DELIVERED';
 
                   // ── VIEW 1: TIMELINE VIEW (Wide & Spacious) ──
                   if (historyViewMode === 'timeline') {
@@ -9638,7 +9901,12 @@ export default function JobCardsPage() {
                         type="number"
                         required
                         min={1}
-                        max={Math.max(1, (dispatchTargetJob.totalPcbQty || 0) - (dispatchTargetJob.rejectedPcbQty || 0))}
+                        max={Math.max(
+                          1,
+                          (dispatchTargetJob.totalPcbQty || 0) -
+                            (dispatchTargetJob.rejectedPcbQty || 0) -
+                            (dispatchTargetJob.dispatches || []).reduce((sum: number, d: any) => sum + Number(d.dispatchedQty || 0), 0),
+                        )}
                         value={dispatchForm.dispatchedQty}
                         onChange={(e) => setDispatchForm({ ...dispatchForm, dispatchedQty: Number(e.target.value) })}
                         className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-mono font-bold focus:outline-none focus:border-blue-500 focus:bg-white"

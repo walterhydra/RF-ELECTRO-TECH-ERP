@@ -137,29 +137,40 @@ export class SubJobCardsService {
       };
     }
 
-    // 2. Check Parent JobCard
-    const jobCard = await this.prisma.jobCard.findFirst({
+    // 2. Check Parent JobCard (prefer exact match before contains so "26-27-10" never grabs "26-27-100")
+    const jobCardInclude = {
+      product: true,
+      customerPO: { include: { customer: true } },
+      processFlowMaster: {
+        include: {
+          steps: { include: { stage: true }, orderBy: { stepOrder: 'asc' as const } },
+        },
+      },
+      subJobCards: {
+        include: { currentStage: true },
+        orderBy: { subJobCardNo: 'asc' as const },
+      },
+    };
+    let jobCard = await this.prisma.jobCard.findFirst({
       where: {
         OR: [
           { qrCodeValue: { equals: cleanQuery, mode: 'insensitive' } },
           { jobCardNo: { equals: cleanQuery, mode: 'insensitive' } },
-          { jobCardNo: { contains: cleanQuery, mode: 'insensitive' } },
         ],
       },
-      include: {
-        product: true,
-        customerPO: { include: { customer: true } },
-        processFlowMaster: {
-          include: {
-            steps: { include: { stage: true }, orderBy: { stepOrder: 'asc' } },
-          },
-        },
-        subJobCards: {
-          include: { currentStage: true },
-          orderBy: { subJobCardNo: 'asc' },
-        },
-      },
+      include: jobCardInclude,
     });
+    if (!jobCard) {
+      jobCard = await this.prisma.jobCard.findFirst({
+        where: {
+          OR: [
+            { jobCardNo: { contains: cleanQuery, mode: 'insensitive' } },
+            { qrCodeValue: { contains: cleanQuery, mode: 'insensitive' } },
+          ],
+        },
+        include: jobCardInclude,
+      });
+    }
 
     if (jobCard) {
       if (expectedCategory) {
@@ -609,6 +620,7 @@ export class SubJobCardsService {
               qtyHold: 0,
               qtyRejected: 0,
               status: SubJobCardStatus.IN_STAGE,
+              isRework: Boolean(subCard.isRework),
               qrCodeValue: `RFE-JC-${newSubJobCardNo}-${nextStep.stageId.slice(0, 4)}-${Date.now().toString().slice(-4)}`,
               createdById: userId,
             },
@@ -672,8 +684,14 @@ export class SubJobCardsService {
 
   private async checkAndUpdateParentJobCard(tx: any, jobCardId: string) {
     const allSubCards = await tx.subJobCard.findMany({ where: { jobCardId } });
-    const allCompleted = allSubCards.every((c: any) => c.status === SubJobCardStatus.COMPLETED);
-    if (allCompleted) {
+    const allDone =
+      allSubCards.length > 0 &&
+      allSubCards.every(
+        (c: any) =>
+          c.status === SubJobCardStatus.COMPLETED ||
+          c.status === SubJobCardStatus.REJECTED_SCRAP,
+      );
+    if (allDone) {
       await tx.jobCard.update({
         where: { id: jobCardId },
         data: { status: 'COMPLETED', completedAt: new Date() },

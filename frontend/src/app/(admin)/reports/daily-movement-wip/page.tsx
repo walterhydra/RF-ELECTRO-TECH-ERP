@@ -120,16 +120,23 @@ export default function DailyJobMovementWipReportPage() {
 
   const handleExportCsv = () => {
     if (!report) return;
-    let csv = 'Stage-Wise Job Status\n';
-    csv += 'Stage,Total Jobs at Stage,Total PNL Qty,Total Sqm,Current WIP Sqm\n';
+    let csv = `PCB & SQM Summary (${report.selectedDate || selectedDate})\n`;
+    csv += 'Metric,PCB Qty,Area (SQM)\n';
+    csv += `Production,${report.summary?.production?.pcb ?? 0},${(report.summary?.production?.sqm ?? 0).toFixed(2)}\n`;
+    csv += `Rejection,${report.summary?.rejection?.pcb ?? 0},${(report.summary?.rejection?.sqm ?? 0).toFixed(2)}\n`;
+    csv += `Pending Launch,${report.summary?.pending?.pcb ?? 0},${(report.summary?.pending?.sqm ?? 0).toFixed(2)}\n`;
+    csv += `WIP (Active Floor),${report.summary?.wip?.pcb ?? 0},${(report.summary?.wip?.sqm ?? 0).toFixed(2)}\n`;
+    csv += `Completed,${report.summary?.completed?.pcb ?? 0},${(report.summary?.completed?.sqm ?? 0).toFixed(2)}\n\n`;
+    csv += 'Stage-Wise Job Status\n';
+    csv += 'Stage,Total Jobs at Stage,Total PCB Qty,Total PNL Qty,Total Sqm,Current WIP Sqm\n';
     const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
     (report.section1_stageStatusTable ?? []).forEach((row) => {
-      csv += `${esc(row.stageName)},${row.totalJobs},${row.totalPnlQty},${row.totalSqm},${row.currentWipSqm}\n`;
+      csv += `${esc(row.stageName)},${row.totalJobs},${row.totalPcbQty ?? 0},${row.totalPnlQty},${row.totalSqm},${row.currentWipSqm}\n`;
     });
 
     csv += '\nQuality & Loss Monitoring for Date: ' + (report.selectedDate || '') + '\n';
-    csv += `Total Rework Movements,${report.section3_qualityLossMonitoring?.totalReworkCount ?? 0},Qty,${report.section3_qualityLossMonitoring?.totalReworkQty ?? 0}\n`;
-    csv += `Total Rejection Movements,${report.section3_qualityLossMonitoring?.totalRejectionCount ?? 0},Qty,${report.section3_qualityLossMonitoring?.totalRejectionQty ?? 0}\n`;
+    csv += `Total Rework Movements,${report.section3_qualityLossMonitoring?.totalReworkCount ?? 0},Qty (PCBs),${report.section3_qualityLossMonitoring?.totalReworkQty ?? 0},SQM,${(report.section3_qualityLossMonitoring?.totalReworkSqm ?? 0).toFixed(2)}\n`;
+    csv += `Total Rejection Movements,${report.section3_qualityLossMonitoring?.totalRejectionCount ?? 0},Qty (PCBs),${report.section3_qualityLossMonitoring?.totalRejectionQty ?? 0},SQM,${(report.section3_qualityLossMonitoring?.totalRejectionSqm ?? 0).toFixed(2)}\n`;
 
     const blob = new Blob([csv], { type: 'text/csv' });
     const url = window.URL.createObjectURL(blob);
@@ -137,6 +144,7 @@ export default function DailyJobMovementWipReportPage() {
     a.href = url;
     a.download = `Daily_Movement_WIP_Report_${selectedDate}.csv`;
     a.click();
+    window.URL.revokeObjectURL(url);
   };
 
   return (

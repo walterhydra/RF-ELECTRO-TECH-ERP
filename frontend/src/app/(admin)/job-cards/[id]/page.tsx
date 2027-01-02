@@ -131,7 +131,7 @@ export default function JobCardDetailPage() {
     setDeleting(true);
 
     try {
-      const res = await fetch(`${getApi()}/job-cards/${id}`, {
+      const res = await fetch(`${getApi()}/job-cards/${encodeURIComponent(id)}`, {
         method: 'DELETE',
         headers: getAuthHeaders(),
       });
@@ -153,13 +153,13 @@ export default function JobCardDetailPage() {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch(`${getApi()}/job-cards/${id}`, { headers: getAuthHeaders() }).catch(() => null);
+      const res = await fetch(`${getApi()}/job-cards/${encodeURIComponent(id)}`, { headers: getAuthHeaders() }).catch(() => null);
       if (res && res.ok) {
         const data = await res.json();
         setJobCard(data);
 
         // Fetch traceability history
-        const histRes = await fetch(`${getApi()}/job-cards/${id}/history`, { headers: getAuthHeaders() }).catch(() => null);
+        const histRes = await fetch(`${getApi()}/job-cards/${encodeURIComponent(id)}/history`, { headers: getAuthHeaders() }).catch(() => null);
         if (histRes && histRes.ok) {
           setHistory(await histRes.json());
         }
@@ -185,7 +185,7 @@ export default function JobCardDetailPage() {
 
     setLaunching(true);
     try {
-      const res = await fetch(`${getApi()}/job-cards/${id}/launch`, {
+      const res = await fetch(`${getApi()}/job-cards/${encodeURIComponent(id)}/launch`, {
         method: 'POST',
         headers: getAuthHeaders(),
         body: JSON.stringify({
@@ -209,7 +209,7 @@ export default function JobCardDetailPage() {
   const handleFetchQr = async () => {
     if (!jobCard) return;
     try {
-      const res = await fetch(`${getApi()}/job-cards/${id}/qr`, { headers: getAuthHeaders() });
+      const res = await fetch(`${getApi()}/job-cards/${encodeURIComponent(id)}/qr`, { headers: getAuthHeaders() });
       let dataUrl = `https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=${encodeURIComponent(jobCard.qrCodeValue || jobCard.jobCardNo)}`;
       let qrVal = jobCard.qrCodeValue || jobCard.jobCardNo;
 

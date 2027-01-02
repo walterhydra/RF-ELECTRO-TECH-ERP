@@ -23,8 +23,6 @@ import {
   Lock,
 } from 'lucide-react';
 
-const API = getApiBaseUrl();
-
 interface StageInfo {
   subJobCardId: string;
   subJobCardNo: string;
@@ -131,7 +129,7 @@ function StageUpdateContent() {
     setError('');
     try {
       const qs = expectedCategory ? `?category=${encodeURIComponent(expectedCategory)}` : '';
-      const res = await fetchApi(`/sub-job-cards/${id}/current-stage${qs}`);
+      const res = await fetchApi(`/sub-job-cards/${encodeURIComponent(id)}/current-stage${qs}`);
       if (!res.ok) throw new Error(`Failed to load stage info (${res.status})`);
       const data: StageInfo = await res.json();
       setStageInfo(data);
@@ -144,19 +142,19 @@ function StageUpdateContent() {
     } finally {
       setLoading(false);
     }
-  }, [id]);
+  }, [id, expectedCategory]);
 
   const loadHistory = useCallback(async () => {
     try {
       const qs = expectedCategory ? `?category=${encodeURIComponent(expectedCategory)}` : '';
-      const res = await fetchApi(`/sub-job-cards/${id}/history${qs}`);
+      const res = await fetchApi(`/sub-job-cards/${encodeURIComponent(id)}/history${qs}`);
       if (res.ok) {
         setHistory(await res.json());
       }
     } catch {
       // Silent fail for history
     }
-  }, [id]);
+  }, [id, expectedCategory]);
 
   useEffect(() => {
     if (id) {
@@ -199,7 +197,7 @@ function StageUpdateContent() {
       const isIncomplete = qtyForwarded < qtyReceived;
       const clientRequestId = `mobile-${id}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
-      const res = await fetchApi(`/sub-job-cards/${id}/stage-update`, {
+      const res = await fetchApi(`/sub-job-cards/${encodeURIComponent(id)}/stage-update`, {
         method: 'POST',
         body: JSON.stringify({
           qtyReceived,

@@ -162,8 +162,10 @@ export class RejectionsService {
         const parentJc = movement.subJobCard.jobCard;
         const basePcb = Number(parentJc.totalPcbQty || parentJc.custPnlQty || movement.subJobCard.totalPcbQty || movement.subJobCard.qty || 1);
         const ratio = basePcb > 0 ? movement.qtyRejected / basePcb : 0;
-        const rwProdArea = parentJc.prodPnlAreaSqm ? Number((parentJc.prodPnlAreaSqm * ratio).toFixed(2)) : null;
-        const rwCustArea = parentJc.custPnlAreaSqm ? Number((parentJc.custPnlAreaSqm * ratio).toFixed(2)) : rwProdArea;
+        const baseArea = Number(parentJc.custPnlAreaSqm || parentJc.prodPnlAreaSqm || 0);
+        const rwArea = baseArea > 0 ? Number((baseArea * ratio).toFixed(2)) : null;
+        const rwProdArea = rwArea;
+        const rwCustArea = rwArea;
         
         const newReworkCard = await tx.subJobCard.create({
           data: {
@@ -188,20 +190,23 @@ export class RejectionsService {
           }
         });
 
-        // Reopen parent JobCard if it was previously marked COMPLETED (clear completedAt)
-        if (parentJc.status === 'COMPLETED') {
+        // Reopen parent JobCard if it was previously marked COMPLETED or READY_FOR_DISPATCH (clear completedAt)
+        if (parentJc.status === 'COMPLETED' || parentJc.status === 'READY_FOR_DISPATCH') {
           await tx.jobCard.update({
             where: { id: parentJc.id },
             data: { status: 'IN_PROGRESS', completedAt: null },
           });
         }
 
-        // We also need to decrement the rejected quantity from the original subjobcard 
-        // because it's no longer 'rejected/scrap', it's active WIP again as rework.
+        // Re-read fresh sub-lot qtyRejected inside tx to avoid race overwrites on concurrent QC actions
+        const freshSub = await tx.subJobCard.findUnique({
+          where: { id: movement.subJobCardId },
+          select: { qtyRejected: true },
+        });
         await tx.subJobCard.update({
           where: { id: movement.subJobCardId },
           data: {
-            qtyRejected: Math.max(0, movement.subJobCard.qtyRejected - movement.qtyRejected)
+            qtyRejected: Math.max(0, Number(freshSub?.qtyRejected || 0) - movement.qtyRejected),
           }
         });
 
