@@ -1773,18 +1773,34 @@ export class JobCardsService {
   }
 
   async updateJobCard(id: string, data: any) {
-    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
+    const rawId = String(id || '').trim();
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(rawId);
     const where: any = isUuid
-      ? { OR: [{ id }, { jobCardNo: { equals: id, mode: 'insensitive' } }] }
-      : { jobCardNo: { equals: id, mode: 'insensitive' } };
+      ? { OR: [{ id: rawId }, { jobCardNo: { equals: rawId, mode: 'insensitive' } }] }
+      : { jobCardNo: { equals: rawId, mode: 'insensitive' } };
 
-    const existing = await this.prisma.jobCard.findFirst({
+    let existing: any = await this.prisma.jobCard.findFirst({
       where,
       include: { processFlowMaster: true },
     });
 
+    // Fallback: if caller passed a SubJobCard UUID or subJobCardNo, resolve its parent JobCard
     if (!existing) {
-      throw new NotFoundException(`Job Card "${id}" not found.`);
+      const sub = await this.prisma.subJobCard.findFirst({
+        where: isUuid
+          ? { OR: [{ id: rawId }, { subJobCardNo: { equals: rawId, mode: 'insensitive' } }] }
+          : { subJobCardNo: { equals: rawId, mode: 'insensitive' } },
+        include: {
+          jobCard: { include: { processFlowMaster: true } },
+        },
+      });
+      if (sub?.jobCard) {
+        existing = sub.jobCard;
+      }
+    }
+
+    if (!existing) {
+      throw new NotFoundException(`Job Card "${rawId}" not found.`);
     }
 
     const reqCatForGuard = normalizeCategory(data.expectedCategory || data.category);
@@ -1935,7 +1951,9 @@ export class JobCardsService {
           ...(specMaterial ? { materialType: String(specMaterial) } : {}),
           ...(nextPcbSize ? { pcbSize: normUpper(nextPcbSize) } : {}),
         },
-      }).catch(() => {});
+      }).catch((err) => {
+        console.warn('updateJobCard product spec sync warning:', err?.message || err);
+      });
     }
 
     // Keep single unsplit sub-lot in sync when parent qty/area/jobCardNo is edited
@@ -1958,7 +1976,9 @@ export class JobCardsService {
           prodPnlAreaSqm: nextProdPnlAreaSqm ?? onlySub.prodPnlAreaSqm,
           custPnlAreaSqm: nextCustPnlAreaSqm ?? onlySub.custPnlAreaSqm,
         },
-      }).catch(() => {});
+      }).catch((err) => {
+        console.warn('updateJobCard sub-lot sync warning:', err?.message || err);
+      });
     }
 
     return this.findOne(existing.id);

@@ -881,6 +881,7 @@ export default function JobCardsPage() {
   const existingCardAlertRef = useRef<string | null>(null);
   existingCardAlertRef.current = existingCardAlert;
   const [highlightedCardNo, setHighlightedCardNo] = useState<string | null>(null);
+  const [updatedCardAlert, setUpdatedCardAlert] = useState<{ jobCardNo: string; timestamp: string } | null>(null);
   const pinnedJobCardNo = useRef<string | null>(null);
 
   // Available Products from Master for Live Specs & Auto-population
@@ -1271,16 +1272,24 @@ export default function JobCardsPage() {
     const cardQty = Number(card.totalPcbQty || card.custPnlQty || 0);
     const cardArea = Number(card.custPnlAreaSqm || card.prodPnlAreaSqm || 0);
     setUnitPcbAreaSqm(cardQty > 0 && cardArea > 0 ? cardArea / cardQty : 0);
-    const launchDateStr = card.launchedAt ? String(card.launchedAt).split('T')[0] : new Date().toISOString().split('T')[0];
-    const targetDateStr = card.targetDate ? String(card.targetDate).split('T')[0] : '';
+    const launchDateRaw = card.launchedAt ? String(card.launchedAt).split('T')[0] : '';
+    const launchDateStr = /^\d{4}-\d{2}-\d{2}$/.test(launchDateRaw) ? launchDateRaw : new Date().toISOString().split('T')[0];
+    const targetDateRaw = card.targetDate ? String(card.targetDate).split('T')[0] : '';
+    const targetDateStr = /^\d{4}-\d{2}-\d{2}$/.test(targetDateRaw) ? targetDateRaw : '';
     const parsedDims = parsePcbSizeDimensions(card.product?.pcbSize);
+    const cleanField = (v?: string) => (v && v.trim() !== '—' ? v.trim().toUpperCase() : '');
+    const matchedFlowForEdit = availableFlows.find((f) => {
+      const fName = String(f.name || '').trim().toUpperCase();
+      const cName = String(card.jobFlowSelection || card.processFlowMaster?.name || '').trim().toUpperCase();
+      return fName && cName && (fName === cName || cName.startsWith(fName));
+    });
     setLaunchForm({
       category: cardCat,
-      jobCardNo: (card.jobCardNo || '').toUpperCase(),
+      jobCardNo: cleanField(card.jobCardNo),
       photoUrl: card.photoUrl || '',
-      customerPartNo: (card.customerPartNo || '').toUpperCase(),
-      rfePartCode: (card.rfePartCode || '').toUpperCase(),
-      customerCode: (card.customerCode || '').toUpperCase(),
+      customerPartNo: cleanField(card.customerPartNo),
+      rfePartCode: cleanField(card.rfePartCode),
+      customerCode: cleanField(card.customerCode),
       targetDate: targetDateStr,
       launchDate: launchDateStr,
       priority: card.priority || 'NORMAL',
@@ -1291,7 +1300,7 @@ export default function JobCardsPage() {
       custPnlAreaSqm: card.custPnlAreaSqm || 0,
       lengthMm: parsedDims.lengthMm,
       widthMm: parsedDims.widthMm,
-      jobFlowSelection: card.jobFlowSelection || JOB_CATEGORY_META[cardCat].defaultFlow,
+      jobFlowSelection: matchedFlowForEdit?.name || card.jobFlowSelection || JOB_CATEGORY_META[cardCat].defaultFlow,
       autoLaunch: card.status === 'IN_PROGRESS',
       enablePreSplit: false,
       splitCount: card.subJobCards?.length || 1,
@@ -2475,17 +2484,17 @@ export default function JobCardsPage() {
         (j) => (j.jobCardNo || '').trim().toUpperCase() === jcNo
       );
 
-    if (existingIndex !== -1) {
-      const existing = jobCards[existingIndex];
+    if (isEditMode || existingIndex !== -1) {
+      const existing = existingIndex !== -1 ? jobCards[existingIndex] : null;
       const finalStatus = launchForm.autoLaunch
         ? 'IN_PROGRESS'
-        : (existing.status && existing.status !== 'UNLAUNCHED' && existing.status !== 'CREATED' ? existing.status : 'UNLAUNCHED');
+        : (existing?.status && existing.status !== 'UNLAUNCHED' && existing.status !== 'CREATED' ? existing.status : 'UNLAUNCHED');
 
       const preservedSubCards = (launchForm.enablePreSplit && launchForm.customSplits.length > 0)
         ? subJobCardsList
-        : (existing.subJobCards && existing.subJobCards.length > 1
+        : (existing?.subJobCards && existing.subJobCards.length > 1
           ? existing.subJobCards
-          : existing.subJobCards && existing.subJobCards.length === 1
+          : existing?.subJobCards && existing.subJobCards.length === 1
             ? existing.subJobCards.map((s) => ({
               ...s,
               totalPcbQty: totalPcb,
@@ -2494,8 +2503,11 @@ export default function JobCardsPage() {
             }))
             : subJobCardsList);
 
+      const updateTargetId = existing?.parentJobCardId || editingCardId || existing?.id || jcNo;
+      const effectivePcbSize = pcbSizeStr || existing?.product?.pcbSize || '';
       const updatedJobCard: JobCard = {
-        ...existing,
+        ...(existing || {} as JobCard),
+        id: existing?.id || updateTargetId,
         jobCardNo: jcNo,
         category: selectedCategory,
         flowStages: selectedFlowStages,
@@ -2504,8 +2516,9 @@ export default function JobCardsPage() {
         rfePartCode: upperRfePartCode,
         customerCode: upperCustomerCode,
         targetDate: launchForm.targetDate,
-        launchedAt: existing.launchedAt || (finalStatus === 'IN_PROGRESS' ? launchIsoDate : undefined),
+        launchedAt: existing?.launchedAt || (finalStatus === 'IN_PROGRESS' ? launchIsoDate : undefined),
         priority: launchForm.priority,
+        totalQty: totalPcb,
         totalPcbQty: totalPcb,
         custPnlQty: totalPcb,
         prodPnlQty: Math.ceil(totalPcb / 4),
@@ -2516,38 +2529,53 @@ export default function JobCardsPage() {
         subJobCards: preservedSubCards,
         isNewlyCreated: finalStatus === 'UNLAUNCHED',
         product: {
-          ...existing.product,
-          name: upperCustomerPartNo || existing.product?.name || '—',
-          code: upperCustomerPartNo || existing.product?.code || '',
-          specCardNo: upperRfePartCode || existing.product?.specCardNo || '',
-          layers: Number(launchForm.layers) || existing.product?.layers || 2,
-          thicknessMm: Number(launchForm.thicknessMm) || existing.product?.thicknessMm || 1.6,
-          thickness: launchForm.thicknessMm ? `${Number(launchForm.thicknessMm).toFixed(2)} mm` : (existing.product?.thickness || '—'),
-          copper: launchForm.copperWeight || existing.product?.copper || '',
-          copperWeight: launchForm.copperWeight || existing.product?.copperWeight || '',
-          surfaceFinish: launchForm.surfaceFinish || existing.product?.surfaceFinish || '',
-          solderMask: launchForm.solderMask || existing.product?.solderMask || '',
-          materialType: launchForm.materialType || existing.product?.materialType || '',
-          pcbSize: pcbSizeStr || existing.product?.pcbSize || '',
+          ...(existing?.product || {}),
+          name: upperCustomerPartNo || existing?.product?.name || '—',
+          code: upperCustomerPartNo || existing?.product?.code || '',
+          specCardNo: upperRfePartCode || existing?.product?.specCardNo || '',
+          layers: Number(launchForm.layers) || existing?.product?.layers || 2,
+          thicknessMm: Number(launchForm.thicknessMm) || existing?.product?.thicknessMm || 1.6,
+          thickness: launchForm.thicknessMm ? `${Number(launchForm.thicknessMm).toFixed(2)} mm` : (existing?.product?.thickness || '—'),
+          copper: launchForm.copperWeight || existing?.product?.copper || '',
+          copperWeight: launchForm.copperWeight || existing?.product?.copperWeight || '',
+          surfaceFinish: launchForm.surfaceFinish || existing?.product?.surfaceFinish || '',
+          solderMask: launchForm.solderMask || existing?.product?.solderMask || '',
+          materialType: launchForm.materialType || existing?.product?.materialType || '',
+          pcbSize: effectivePcbSize,
         },
       };
 
       setIsSubmittingLaunch(true);
       try {
-        const updateTargetId = existing.parentJobCardId || existing.id || jcNo;
         const updateRes = await fetch(`${getApiBaseUrl()}/job-cards/${encodeURIComponent(updateTargetId)}`, {
           method: 'PUT',
           headers: getAuthHeaders(),
           body: JSON.stringify({
-            ...updatedJobCard,
-            layers: Number(launchForm.layers) || existing.product?.layers || 2,
-            thicknessMm: Number(launchForm.thicknessMm) || existing.product?.thicknessMm || 1.6,
-            copperWeight: launchForm.copperWeight || existing.product?.copperWeight || '',
-            surfaceFinish: launchForm.surfaceFinish || existing.product?.surfaceFinish || '',
-            solderMask: launchForm.solderMask || existing.product?.solderMask || '',
-            materialType: launchForm.materialType || existing.product?.materialType || '',
-            pcbSize: pcbSizeStr || existing.product?.pcbSize || '',
+            jobCardNo: jcNo,
+            category: selectedCategory,
             expectedCategory: selectedCategory,
+            customerPartNo: upperCustomerPartNo,
+            rfePartCode: upperRfePartCode,
+            customerCode: upperCustomerCode,
+            targetDate: launchForm.targetDate || undefined,
+            launchedAt: launchForm.launchDate ? launchIsoDate : undefined,
+            priority: launchForm.priority,
+            totalQty: totalPcb,
+            totalPcbQty: totalPcb,
+            custPnlQty: totalPcb,
+            prodPnlQty: Math.ceil(totalPcb / 4),
+            custPnlAreaSqm: computedTotalSqm,
+            prodPnlAreaSqm: computedTotalSqm,
+            jobFlowSelection: launchForm.jobFlowSelection,
+            status: finalStatus,
+            photoUrl: launchForm.photoUrl,
+            layers: Number(launchForm.layers) || existing?.product?.layers || 2,
+            thicknessMm: Number(launchForm.thicknessMm) || existing?.product?.thicknessMm || 1.6,
+            copperWeight: launchForm.copperWeight || existing?.product?.copperWeight || '',
+            surfaceFinish: launchForm.surfaceFinish || existing?.product?.surfaceFinish || '',
+            solderMask: launchForm.solderMask || existing?.product?.solderMask || '',
+            materialType: launchForm.materialType || existing?.product?.materialType || '',
+            pcbSize: effectivePcbSize,
           }),
         });
         if (!updateRes.ok) {
@@ -2561,7 +2589,12 @@ export default function JobCardsPage() {
         if (isEditMode) {
           setExistingCardAlert(null);
           setHighlightedCardNo(null);
+          setUpdatedCardAlert({
+            jobCardNo: jcNo,
+            timestamp: new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+          });
         } else {
+          setUpdatedCardAlert(null);
           setHighlightedCardNo(jcNo);
           setExistingCardAlert(jcNo);
         }
@@ -2570,10 +2603,11 @@ export default function JobCardsPage() {
         setShowColFilters(false);
         setCurrentPage(1);
         setJobCards((prev) => {
-          const rest = prev.filter((_, idx) => idx !== existingIndex);
-          return [{ ...updatedJobCard, isAlreadyExisting: !isEditMode }, ...rest];
+          const rest = existingIndex !== -1 ? prev.filter((_, idx) => idx !== existingIndex) : prev;
+          const next = [{ ...updatedJobCard, isAlreadyExisting: !isEditMode }, ...rest];
+          saveJobCardsToStorage(next);
+          return next;
         });
-        saveJobCardsToStorage([{ ...updatedJobCard, isAlreadyExisting: !isEditMode }, ...jobCards.filter((_, idx) => idx !== existingIndex)]);
         if (!isEditMode) {
           showToast(`⚠️ Job Card #${jcNo} already exists! Showing existing card at the top.`, 'info');
         } else {
@@ -2581,6 +2615,7 @@ export default function JobCardsPage() {
         }
         setShowGenerateModal(false);
         setEditingCardId(null);
+        forceFreshOnNextPoll.current = true;
         await fetchBackendJobCards();
       } catch (err: any) {
         showToast(`Error updating Job Card: ${err?.message || 'Server error'}`, 'error');
@@ -4824,6 +4859,39 @@ export default function JobCardsPage() {
 
           </div>
 
+          {/* Updated Card Confirmation Banner */}
+          {updatedCardAlert && (
+            <div className="bg-emerald-50 border-2 border-emerald-400 rounded-2xl p-4 flex items-center justify-between text-slate-900 shadow-sm animate-in fade-in slide-in-from-top-2">
+              <div className="flex items-center gap-3.5">
+                <div className="w-10 h-10 rounded-xl bg-emerald-500/20 text-emerald-800 flex items-center justify-center shrink-0 font-bold border border-emerald-400/40">
+                  <CheckCircle2 className="w-5 h-5 text-emerald-600" />
+                </div>
+                <div>
+                  <p className="font-black text-sm text-slate-900 flex items-center gap-2 flex-wrap">
+                    <span>Job Card #{updatedCardAlert.jobCardNo} updated successfully!</span>
+                    <span className="px-2 py-0.5 bg-emerald-600 text-white text-[10px] font-black rounded uppercase tracking-wider">
+                      ✓ UPDATED
+                    </span>
+                  </p>
+                  <p className="text-xs text-slate-600 mt-0.5 font-medium">
+                    Changes saved to database at {updatedCardAlert.timestamp}. Showing updated card at the top of Page 1.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setUpdatedCardAlert(null);
+                  pinnedJobCardNo.current = null;
+                }}
+                className="px-3 py-1.5 rounded-lg bg-emerald-200/70 hover:bg-emerald-300 text-emerald-950 text-xs font-bold transition-colors cursor-pointer flex items-center gap-1 shrink-0"
+              >
+                <X className="w-4 h-4" />
+                <span>Dismiss</span>
+              </button>
+            </div>
+          )}
+
           {/* Existing Card Alert Banner */}
           {existingCardAlert && (
             <div className="bg-amber-50 border-2 border-amber-400 rounded-2xl p-4 flex items-center justify-between text-slate-900 shadow-sm animate-in fade-in slide-in-from-top-2">
@@ -5096,17 +5164,22 @@ export default function JobCardsPage() {
                         jc.isAlreadyExisting ||
                         (highlightedCardNo && (jc.jobCardNo === highlightedCardNo || jc.subJobCardNo === highlightedCardNo))
                       );
+                      const isUpdatedTagVisible = Boolean(
+                        updatedCardAlert && (jc.jobCardNo === updatedCardAlert.jobCardNo || jc.subJobCardNo === updatedCardAlert.jobCardNo)
+                      );
 
                       return (
                         <tr
                           key={jc.id}
                           className={`hover:bg-amber-50/50 transition-colors ${isExistingTagVisible
                             ? 'bg-amber-50/90 border-l-4 border-l-amber-500 font-medium'
-                            : isNewTagVisible
-                              ? 'bg-emerald-50/80 border-l-4 border-l-emerald-500 font-medium'
-                              : idx % 2 === 0
-                                ? 'bg-white'
-                                : 'bg-slate-50/60'
+                            : isUpdatedTagVisible
+                              ? 'bg-emerald-50/90 border-l-4 border-l-emerald-600 font-medium'
+                              : isNewTagVisible
+                                ? 'bg-emerald-50/80 border-l-4 border-l-emerald-500 font-medium'
+                                : idx % 2 === 0
+                                  ? 'bg-white'
+                                  : 'bg-slate-50/60'
                             }`}
                         >
                           {/* WIP No. with Printer Icon */}
@@ -5140,6 +5213,10 @@ export default function JobCardsPage() {
                               {isExistingTagVisible ? (
                                 <span className="px-1.5 py-0.5 bg-amber-500 text-slate-950 font-black text-[9px] rounded uppercase tracking-wider animate-pulse shrink-0 border border-amber-600 shadow-2xs">
                                   ⚠️ ALREADY EXISTS
+                                </span>
+                              ) : isUpdatedTagVisible ? (
+                                <span className="px-1.5 py-0.5 bg-emerald-600 text-white font-black text-[9px] rounded uppercase tracking-wider shrink-0 shadow-2xs">
+                                  ✓ UPDATED
                                 </span>
                               ) : isNewTagVisible ? (
                                 <span className="px-1.5 py-0.5 bg-emerald-600 text-white font-black text-[9px] rounded uppercase tracking-wider animate-pulse shrink-0 shadow-2xs">
